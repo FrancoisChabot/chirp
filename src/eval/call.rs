@@ -157,7 +157,7 @@ pub fn resolve_callable_signature(
         }
         Value::Nature(nat) => Ok((
             Rc::new(construction_args_shape(nat)),
-            Rc::new(Record::empty()),
+            Rc::new(construction_defaults_record(nat)),
         )),
         other => Err(eval.trap_error(
             format!("value of nature {} is not callable", other.nature()),
@@ -187,6 +187,22 @@ pub fn construction_args_shape(nat: &Nature) -> Shape {
         fields,
         predicate: None,
     }
+}
+
+pub fn construction_defaults_record(nat: &Nature) -> Record {
+    if let Nature::Struct(def) = nat {
+        let all_defaulted = def
+            .shape
+            .fields
+            .keys()
+            .all(|k| def.defaults.0.contains_key(k));
+        if all_defaulted && def.shape.predicate.is_none() {
+            let mut m = BTreeMap::new();
+            m.insert("fields".to_string(), Value::Record(Rc::new(Record::empty())));
+            return Record(m);
+        }
+    }
+    Record::empty()
 }
 
 /// Calls `callee` with `args` (empty, single unnamed, or named arguments).
@@ -558,7 +574,13 @@ fn invoke_native(
             ))))
         }
         NativeId::NaturesConstructionDefaults => {
-            Ok(Completion::Value(Value::Record(Rc::new(Record::empty()))))
+            let v = rec.0.values().next().unwrap();
+            let Value::Nature(n) = v else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            Ok(Completion::Value(Value::Record(Rc::new(
+                construction_defaults_record(n),
+            ))))
         }
         NativeId::NaturesConstruct => {
             let nat = rec.0.get("nature").unwrap();
@@ -609,6 +631,158 @@ fn invoke_native(
             let v = rec.0.values().next().unwrap();
             eval.io.borrow_mut().write(&v.to_string());
             Ok(Completion::NoValue)
+        }
+        NativeId::TraitsMake => {
+            let factory = rec.0.values().next().unwrap().clone();
+            let tr = eval.make_trait(factory, span)?;
+            Ok(Completion::Value(Value::Trait(tr)))
+        }
+        NativeId::TraitsInterface => {
+            let tr_val = rec.0.values().next().unwrap().clone();
+            let Value::Trait(_) = &tr_val else {
+                return Err(eval.trap_error(
+                    format!("`_interface_of` expects a trait, got {}", tr_val.nature()),
+                    span,
+                ));
+            };
+            let mut fields = BTreeMap::new();
+            fields.insert("nature".to_string(), Value::Nature(Nature::Nature));
+            let curried = Computation::Native {
+                id: NativeId::TraitsInterfaceCurried,
+                origin: crate::syntax::OriginId::Builtin(200),
+                param_space: Rc::new(Shape {
+                    fields,
+                    predicate: None,
+                }),
+                param_defaults: Rc::new(Record::empty()),
+                captures: vec![tr_val],
+            };
+            Ok(Completion::Value(Value::Computation(Rc::new(curried))))
+        }
+        NativeId::TraitsInterfaceCurried => {
+            let nat_val = rec.0.values().next().unwrap();
+            let Value::Nature(nat) = nat_val else {
+                return Err(eval.trap_error(
+                    format!("expected a nature, got {}", nat_val.nature()),
+                    span,
+                ));
+            };
+            let Value::Trait(tr) = &_captures[0] else {
+                unreachable!()
+            };
+            let def = eval.resolve_interface(tr, nat, span)?;
+            Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
+        }
+        NativeId::TraitsImplement => {
+            let tr_val = rec.0.get("trait").unwrap();
+            let on_val = rec.0.get("on").unwrap();
+            let impl_val = rec.0.get("impl").unwrap().clone();
+            let Value::Trait(tr) = tr_val else {
+                return Err(eval.trap_error(
+                    format!("`_implement` `trait` must be a trait, got {}", tr_val.nature()),
+                    span,
+                ));
+            };
+            let Value::Nature(nat) = on_val else {
+                return Err(eval.trap_error(
+                    format!("`_implement` `on` must be a nature, got {}", on_val.nature()),
+                    span,
+                ));
+            };
+            eval.implement_trait(tr, nat, impl_val, span)?;
+            Ok(Completion::NoValue)
+        }
+        NativeId::TraitsSeal => {
+            let tr_val = rec.0.values().next().unwrap();
+            let Value::Trait(tr) = tr_val else {
+                return Err(eval.trap_error(
+                    format!("`_seal_trait` expects a trait, got {}", tr_val.nature()),
+                    span,
+                ));
+            };
+            eval.registry.seal_trait(tr);
+            Ok(Completion::NoValue)
+        }
+        NativeId::TraitsImplements => {
+            let tr_val = rec.0.get("trait").unwrap();
+            let nat_val = rec.0.get("nature").unwrap();
+            let Value::Trait(tr) = tr_val else {
+                return Err(eval.trap_error(
+                    format!("`_implements` `trait` must be a trait, got {}", tr_val.nature()),
+                    span,
+                ));
+            };
+            let Value::Nature(nat) = nat_val else {
+                return Err(eval.trap_error(
+                    format!("`_implements` `nature` must be a nature, got {}", nat_val.nature()),
+                    span,
+                ));
+            };
+            let implemented = eval.registry.implements(tr, nat);
+            if !implemented && !eval.registry.is_trait_sealed(tr) {
+                eval.stability.record_open_absence(tr);
+            }
+            Ok(Completion::Value(Value::Bool(implemented)))
+        }
+        NativeId::TraitsImplementation => {
+            let tr_val = rec.0.get("trait").unwrap();
+            let nat_val = rec.0.get("nature").unwrap();
+            let Value::Trait(tr) = tr_val else {
+                return Err(eval.trap_error(
+                    format!(
+                        "`_implementation` `trait` must be a trait, got {}",
+                        tr_val.nature()
+                    ),
+                    span,
+                ));
+            };
+            let Value::Nature(nat) = nat_val else {
+                return Err(eval.trap_error(
+                    format!(
+                        "`_implementation` `nature` must be a nature, got {}",
+                        nat_val.nature()
+                    ),
+                    span,
+                ));
+            };
+            let Some(sv) = eval.registry.get_implementation(tr, nat) else {
+                return Err(eval.trap_error(
+                    format!("nature {nat} does not implement trait@{}", tr.factory.origin()),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::StructValue(sv)))
+        }
+        NativeId::ComputeInvoke => {
+            let target = rec.0.get("self").unwrap().clone();
+            let params = rec.0.get("params").unwrap().clone();
+            invoke_value_direct(eval, &target, params, span)
+        }
+        NativeId::ComputeLambdaParamSpace => {
+            let target = rec.0.values().next().unwrap();
+            let Value::Computation(comp) = target else {
+                return Err(eval.trap_error("expected a lambda", span));
+            };
+            Ok(Completion::Value(Value::Shape(comp.param_space().clone())))
+        }
+        NativeId::ComputeLambdaParamDefaults => {
+            let target = rec.0.values().next().unwrap();
+            let Value::Computation(comp) = target else {
+                return Err(eval.trap_error("expected a lambda", span));
+            };
+            let defs = comp
+                .param_defaults()
+                .cloned()
+                .unwrap_or_else(|| Rc::new(Record::empty()));
+            Ok(Completion::Value(Value::Record(defs)))
+        }
+        NativeId::ComputeLambdaResultSpace => {
+            let target = rec.0.get("self").unwrap();
+            let params = rec.0.get("params").unwrap();
+            let Value::Computation(comp) = target else {
+                return Err(eval.trap_error("expected a lambda", span));
+            };
+            analysis::lambda_result_space(eval, comp, params, span).map(Completion::Value)
         }
         NativeId::ComputeIsPure => {
             let v = rec.0.values().next().unwrap();

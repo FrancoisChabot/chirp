@@ -465,7 +465,7 @@ pub fn lambda_result_space(
     }
 }
 
-fn native_result_space(_eval: &Evaluator, id: NativeId) -> Value {
+fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
     match id {
         NativeId::ValuesSame
         | NativeId::NaturesIsStructNature
@@ -483,7 +483,16 @@ fn native_result_space(_eval: &Evaluator, id: NativeId) -> Value {
         NativeId::NaturesConstructionDefaults | NativeId::ComputeLambdaParamDefaults => {
             Value::Nature(Nature::Record)
         }
-        NativeId::ComputeLambdaResultSpace | NativeId::SetsNaturesInSet => Value::UniversalSet,
+        NativeId::ComputeLambdaResultSpace => {
+            if let Some(st) = &eval.registry.set_trait {
+                Value::Trait(st.clone())
+            } else {
+                Value::UniversalSet
+            }
+        }
+        NativeId::SetsNaturesInSet => Value::UniversalSet,
+        NativeId::TraitsInterface => Value::Nature(Nature::Computation),
+        NativeId::TraitsInterfaceCurried => Value::Nature(Nature::Nature),
         NativeId::IoInput => Value::Nature(Nature::String),
         _ => Value::UniversalSet,
     }
@@ -793,16 +802,17 @@ pub fn check_callable_set_belongs(
             }
         }
     }
-    // If `cand_ps` has a whole-record predicate, require matching predicate unless trivial.
+    // If `cand_ps` has a whole-record predicate, check implication from `cs.input.predicate`.
     if let Some(cand_pred) = &cand_ps.predicate {
-        match &cs.input.predicate {
-            Some(cs_pred) if crate::model::same::same_computation(cs_pred, cand_pred) => {}
-            _ => {
-                return Err(eval.trap_error(
-                    "cannot establish candidate callable's whole-record parameter predicate over callable set input",
-                    span,
-                ));
-            }
+        let implied = match &cs.input.predicate {
+            Some(cs_pred) => predicate_implies(eval, &cs.input, cs_pred, cand_pred),
+            None => false,
+        };
+        if !implied {
+            return Err(eval.trap_error(
+                "cannot establish candidate callable's whole-record parameter predicate over callable set input",
+                span,
+            ));
         }
     }
 
@@ -864,25 +874,41 @@ pub fn check_callable_set_belongs(
         }
     };
 
-    // Check `reported ⊆ res_constraint`.
+    // For effectful callables, first check guaranteed post-registration return states.
+    if !is_pure(eval, candidate) {
+        if let Value::Computation(comp) = candidate {
+            let extra = collect_guaranteed_registrations(eval, comp);
+            if !extra.is_empty()
+                && check_subset_with_registrations(eval, &reported, res_constraint, &extra)
+            {
+                return Ok(true);
+            }
+        }
+    }
+
+    // Check `reported ⊆ res_constraint` in entry state.
     match sets::try_subset(eval, &reported, res_constraint, eval.config.proof_budget, span)? {
         Some(true) => {
-            // If `candidate` is pure, entry registry state == return registry state!
-            if is_pure(eval, candidate) || matches!(candidate, Value::Nature(_)) {
+            if is_pure(eval, candidate)
+                || matches!(candidate, Value::Nature(_))
+                || !constraint_depends_on_open_trait(eval, res_constraint)
+            {
                 return Ok(true);
             }
-            // If `res_constraint` does not depend on open-trait absences (e.g. `int`, `string`, sealed trait),
-            // or if `reported` holds in every extension, it holds in every return state!
-            if !constraint_depends_on_open_trait(eval, res_constraint) {
-                return Ok(true);
-            }
-            // Check if effectful body registers a trait before returning (Phase 4 expands this!).
             Err(eval.trap_error(
                 "cannot establish result constraint in all reachable return registry states for effectful callable",
                 span,
             ))
         }
-        Some(false) => Ok(false),
+        Some(false) => {
+            if !is_pure(eval, candidate) && constraint_depends_on_open_trait(eval, res_constraint) {
+                return Err(eval.trap_error(
+                    "cannot establish whether effectful callable registers open trait before returning",
+                    span,
+                ));
+            }
+            Ok(false)
+        }
         None => {
             // If `reported` and `res_constraint` are demonstrably disjoint (e.g., `{42}` vs `string`), return false!
             if let Ok(crate::eval::sets::BelongsRange::AlwaysFalse) = sets::belongs_range(
@@ -896,13 +922,245 @@ pub fn check_callable_set_belongs(
                     return Ok(false);
                 }
             }
-            // Check if candidate's body is a single literal or nature disjoint from `res_constraint`
             let _ = same_nature;
             Err(eval.trap_error(
                 format!("cannot establish whether callable result range `{reported}` is a subset of `{res_constraint}`"),
                 span,
             ))
         }
+    }
+}
+
+fn predicate_implies(
+    eval: &Evaluator,
+    input: &Shape,
+    cs_pred: &Computation,
+    cand_pred: &Computation,
+) -> bool {
+    if crate::model::same::same_computation(cs_pred, cand_pred) {
+        return true;
+    }
+    let (
+        Computation::PredicateLambda {
+            expr: cs_expr,
+            captures: cs_caps,
+            ..
+        },
+        Computation::PredicateLambda {
+            expr: cand_expr,
+            captures: cand_caps,
+            ..
+        },
+    ) = (cs_pred, cand_pred)
+    else {
+        return false;
+    };
+
+    // Pattern: `param ∈ f(receiver)` vs `param ∈ g(receiver)`
+    if let (
+        ExprKind::Binary {
+            op: BinaryOp::In,
+            left: l1,
+            right: r1,
+        },
+        ExprKind::Binary {
+            op: BinaryOp::In,
+            left: l2,
+            right: r2,
+        },
+    ) = (&cs_expr.kind, &cand_expr.kind)
+    {
+        if let (ExprKind::Ident(p1), ExprKind::Ident(p2)) = (&l1.kind, &l2.kind) {
+            if p1 == p2 {
+                if let (
+                    ExprKind::Call {
+                        callee: c1,
+                        args: CallArgs::Single(a1),
+                    },
+                    ExprKind::Call {
+                        callee: c2,
+                        args: CallArgs::Single(a2),
+                    },
+                ) = (&r1.kind, &r2.kind)
+                {
+                    if let (
+                        ExprKind::Ident(fn1),
+                        ExprKind::Ident(arg1),
+                        ExprKind::Ident(fn2),
+                        ExprKind::Ident(arg2),
+                    ) = (&c1.kind, &a1.kind, &c2.kind, &a2.kind)
+                    {
+                        if arg1 == arg2 {
+                            let v1 = lookup_cap_or_global(eval, cs_caps, fn1);
+                            let v2 = lookup_cap_or_global(eval, cand_caps, fn2);
+                            if let (Some(Value::Computation(n1)), Some(Value::Computation(n2))) =
+                                (v1, v2)
+                            {
+                                if let (
+                                    Computation::Native {
+                                        id: NativeId::ComputeParamSpace,
+                                        ..
+                                    },
+                                    Computation::Native { id: id2, .. },
+                                ) = (n1.as_ref(), n2.as_ref())
+                                {
+                                    let self_c = input.fields.get(arg1);
+                                    if *id2 == NativeId::ComputeLambdaParamSpace
+                                        && matches!(self_c, Some(Value::Nature(Nature::Computation)))
+                                    {
+                                        return true;
+                                    }
+                                    if *id2 == NativeId::NaturesConstructionArgs
+                                        && matches!(self_c, Some(Value::Nature(Nature::Nature)))
+                                    {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn lookup_cap_or_global<'a>(
+    eval: &'a Evaluator,
+    caps: &'a [(String, Value)],
+    name: &str,
+) -> Option<&'a Value> {
+    caps.iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v)
+        .or_else(|| eval.env.globals.get(name).map(|b| &b.value))
+}
+
+fn collect_guaranteed_registrations(
+    eval: &Evaluator,
+    comp: &Computation,
+) -> Vec<(Rc<crate::model::Trait>, Nature)> {
+    let Computation::UserLambda { body, captures, .. } = comp else {
+        return Vec::new();
+    };
+    let cap_map: HashMap<&str, Value> = captures.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let mut env = cap_map;
+    let mut out = Vec::new();
+    collect_stmt_registrations(eval, body, &mut env, &mut out);
+    out
+}
+
+fn collect_stmt_registrations(
+    eval: &Evaluator,
+    stmt: &Stmt,
+    env: &mut HashMap<&str, Value>,
+    out: &mut Vec<(Rc<crate::model::Trait>, Nature)>,
+) {
+    match &stmt.kind {
+        StmtKind::Expr(e) => collect_expr_registrations(eval, e, env, out),
+        StmtKind::Block { entries } => {
+            for s in entries {
+                collect_stmt_registrations(eval, s, env, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_expr_registrations(
+    eval: &Evaluator,
+    expr: &Expr,
+    env: &mut HashMap<&str, Value>,
+    out: &mut Vec<(Rc<crate::model::Trait>, Nature)>,
+) {
+    match &expr.kind {
+        ExprKind::DoBlock { entries, tail } => {
+            for s in entries {
+                collect_stmt_registrations(eval, s, env, out);
+            }
+            collect_expr_registrations(eval, tail, env, out);
+        }
+        ExprKind::Call { callee, args } => {
+            let is_impl = if let ExprKind::Ident(name) = &callee.kind {
+                env.get(name.as_str())
+                    .or_else(|| eval.env.globals.get(name).map(|b| &b.value))
+                    .is_some_and(|v| {
+                        matches!(
+                            v,
+                            Value::Computation(c)
+                                if matches!(
+                                    c.as_ref(),
+                                    Computation::Native {
+                                        id: NativeId::TraitsImplement,
+                                        ..
+                                    }
+                                )
+                        )
+                    })
+            } else {
+                false
+            };
+            if is_impl {
+                if let CallArgs::Named(fields) = args {
+                    let mut tr = None;
+                    let mut nat = None;
+                    for f in fields {
+                        let resolved = resolve_static_val(eval, &f.value, env);
+                        if f.name == "trait" {
+                            if let Some(Value::Trait(t)) = resolved {
+                                tr = Some(t);
+                            }
+                        } else if f.name == "on" {
+                            if let Some(Value::Nature(n)) = resolved {
+                                nat = Some(n);
+                            }
+                        }
+                    }
+                    if let (Some(t), Some(n)) = (tr, nat) {
+                        out.push((t, n));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn resolve_static_val(
+    eval: &Evaluator,
+    expr: &Expr,
+    env: &HashMap<&str, Value>,
+) -> Option<Value> {
+    match &expr.kind {
+        ExprKind::Ident(n) => env
+            .get(n.as_str())
+            .cloned()
+            .or_else(|| eval.env.globals.get(n).map(|b| b.value.clone())),
+        _ => None,
+    }
+}
+
+fn check_subset_with_registrations(
+    eval: &Evaluator,
+    reported: &Value,
+    target: &Value,
+    extra: &[(Rc<crate::model::Trait>, Nature)],
+) -> bool {
+    let Value::Trait(tr) = target else {
+        return false;
+    };
+    let check_nat = |nat: &Nature| {
+        eval.registry.implements(tr, nat)
+            || extra.iter().any(|(et, en)| {
+                crate::model::same_nature(en, nat)
+                    && crate::model::same::same_computation(&et.factory, &tr.factory)
+            })
+    };
+    match reported {
+        Value::Nature(n) => check_nat(n),
+        Value::EnumeratedSet(es) => es.0.iter().all(|v| check_nat(&v.nature())),
+        _ => false,
     }
 }
 

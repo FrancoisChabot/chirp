@@ -168,7 +168,39 @@ impl Evaluator {
             ("_coextensive", crate::model::NativeId::SetsCoextensive, two_any("left", "right")),
             ("_is_enumerable", crate::model::NativeId::SetsEnumerable, one_any("s")),
             ("_is_finite", crate::model::NativeId::SetsFinite, one_any("s")),
+            ("_make_trait", crate::model::NativeId::TraitsMake, one_any("factory")),
+            ("_interface_of", crate::model::NativeId::TraitsInterface, one_any("trait")),
+            ("_seal_trait", crate::model::NativeId::TraitsSeal, one_any("trait")),
+            ("_implements", crate::model::NativeId::TraitsImplements, two_any("trait", "nature")),
+            ("_implementation", crate::model::NativeId::TraitsImplementation, two_any("trait", "nature")),
+            ("_is_pure", crate::model::NativeId::ComputeIsPure, one_any("v")),
+            ("_is_terminating", crate::model::NativeId::ComputeIsTerminating, one_any("v")),
         ];
+        // `_implement` takes 3 args: trait, on, impl
+        let mut impl_fields = std::collections::BTreeMap::new();
+        impl_fields.insert("trait".to_string(), Value::UniversalSet);
+        impl_fields.insert("on".to_string(), Value::UniversalSet);
+        impl_fields.insert("impl".to_string(), Value::UniversalSet);
+        let implement_val = Value::Computation(Rc::new(Computation::Native {
+            id: crate::model::NativeId::TraitsImplement,
+            origin: OriginId::Builtin(120),
+            param_space: Rc::new(Shape {
+                fields: impl_fields,
+                predicate: None,
+            }),
+            param_defaults: Rc::new(Record::empty()),
+            captures: Vec::new(),
+        }));
+        self.env.globals.insert(
+            "_implement".to_string(),
+            Binding {
+                constraint: Value::Nature(Nature::Computation),
+                value: implement_val,
+                is_mut: false,
+                is_final: true,
+                is_pub: true,
+            },
+        );
         for (idx, (name, id, ps)) in natives.into_iter().enumerate() {
             let val = Value::Computation(Rc::new(Computation::Native {
                 id,

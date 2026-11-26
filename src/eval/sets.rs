@@ -522,7 +522,34 @@ pub fn belongs_range(
                     let rec = Value::Record(Rc::new(Record(args)));
                     let res = call::invoke_value_direct(eval, br_fn, rec, span)?;
                     return match res {
-                        Completion::Value(v) => BelongsRange::from_value(eval, &v, span),
+                        Completion::Value(v) => {
+                            let br = BelongsRange::from_value(eval, &v, span)?;
+                            // Dynamic obligation check when candidates is a finite enumerated set
+                            // and `belongs_range` claims a definite `{true}` or `{false}` answer.
+                            if br != BelongsRange::Unknown {
+                                if let Value::EnumeratedSet(cands) = candidates {
+                                    if let Some(b_fn) = impl_sv.members.get("belongs") {
+                                        if analysis::is_terminating(eval, b_fn)
+                                            && cands.0.len() <= 8
+                                        {
+                                            let expected = br == BelongsRange::AlwaysTrue;
+                                            for cand in &cands.0 {
+                                                let actual = belongs(eval, cand, set, span)?;
+                                                if actual != expected {
+                                                    return Err(eval.trap_error(
+                                                        format!(
+                                                            "obligation violation: `belongs_range` yielded `{{{expected}}}`, but `belongs` on {cand} yielded `{actual}`"
+                                                        ),
+                                                        span,
+                                                    ));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Ok(br)
+                        }
                         Completion::NoValue => Err(eval.trap_error(
                             "`_Set.belongs_range` completed without yielding a result",
                             span,
