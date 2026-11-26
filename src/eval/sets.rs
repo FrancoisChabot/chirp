@@ -1,0 +1,1483 @@
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use crate::diag::Span;
+use crate::eval::stability::StabilityMode;
+use crate::eval::{analysis, call, Completion, Evaluator, Signal};
+use crate::model::{
+    same, same_nature, ChirpInt, CodePoint, ComposedSet, EnumValue, EnumeratedSet, FiniteValue,
+    Nature, RangeKind, RangeSet, Record, Shape, StructDef, Trait, Value,
+};
+
+/// Result of a conservative `belongs_range` query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BelongsRange {
+    AlwaysTrue,
+    AlwaysFalse,
+    Unknown,
+}
+
+impl BelongsRange {
+    pub fn to_value(self) -> Value {
+        let items = match self {
+            BelongsRange::AlwaysTrue => vec![Value::Bool(true)],
+            BelongsRange::AlwaysFalse => vec![Value::Bool(false)],
+            BelongsRange::Unknown => vec![Value::Bool(true), Value::Bool(false)],
+        };
+        Value::EnumeratedSet(Rc::new(EnumeratedSet(items)))
+    }
+
+    pub fn from_value(eval: &Evaluator, v: &Value, span: Option<Span>) -> Result<Self, Signal> {
+        let Value::EnumeratedSet(es) = v else {
+            return Err(eval.trap_error(
+                format!("`belongs_range` must yield an enumerated set, got {}", v.nature()),
+                span,
+            ));
+        };
+        let mut has_t = false;
+        let mut has_f = false;
+        for elem in &es.0 {
+            match elem {
+                Value::Bool(true) => has_t = true,
+                Value::Bool(false) => has_f = true,
+                _ => {
+                    return Err(eval.trap_error(
+                        "`belongs_range` result must be a subset of `{true, false}`",
+                        span,
+                    ));
+                }
+            }
+        }
+        match (has_t, has_f) {
+            (true, false) => Ok(BelongsRange::AlwaysTrue),
+            (false, true) => Ok(BelongsRange::AlwaysFalse),
+            (true, true) => Ok(BelongsRange::Unknown),
+            (false, false) => Err(eval.trap_error(
+                "`belongs_range` must yield `{true}`, `{false}`, or `{true, false}` (got `{}`)",
+                span,
+            )),
+        }
+    }
+}
+
+pub fn is_universal_or_nature(eval: &Evaluator, v: &Value) -> bool {
+    matches!(v, Value::UniversalSet | Value::Nature(Nature::Nature))
+        || is_universal_value(eval, v)
+}
+
+pub fn is_universal_value(eval: &Evaluator, v: &Value) -> bool {
+    if matches!(v, Value::UniversalSet) {
+        return true;
+    }
+    // Check if `v` is `_any` (a FiniteValue whose nature implements `_Set` and whose `belongs_range` returns `{true}`).
+    if let (Some(set_trait), Value::FiniteValue(_)) = (&eval.registry.set_trait, v) {
+        if eval.registry.implements(set_trait, &v.nature()) {
+            // In bootstrap, `_any` is the unique value of a 1-element finite nature implementing `_Set`.
+            if let Nature::Finite(f) = v.nature() {
+                if f.count == 1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Checks whether `v` is a valid set in the current environment (`v ∈ _Set`).
+pub fn is_set(eval: &Evaluator, v: &Value) -> bool {
+    let nat = v.nature();
+    if let Some(set_trait) = &eval.registry.set_trait {
+        return eval.registry.implements(set_trait, &nat);
+    }
+    // Pre-bootstrap set natures:
+    nat.is_builtin_set_nature()
+        || matches!(nat, Nature::Nature | Nature::Trait)
+        || matches!(v, Value::UniversalSet)
+}
+
+pub fn require_set(eval: &Evaluator, v: &Value, span: Option<Span>) -> Result<(), Signal> {
+    if is_set(eval, v) {
+        Ok(())
+    } else {
+        Err(eval.trap_error(
+            format!("expected a set, got value of nature {}", v.nature()),
+            span,
+        ))
+    }
+}
+
+/// Evaluates `candidate ∈ set` under the current [`StabilityTracker`] mode.
+pub fn belongs(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    set: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    require_set(eval, set, span)?;
+
+    if eval.belongs_depth > eval.config.max_call_depth {
+        return Err(eval.trap_error(
+            "maximum belonging evaluation depth exceeded (possible non-terminating predicate set)",
+            span,
+        ));
+    }
+    eval.belongs_depth += 1;
+    let res = belongs_inner(eval, candidate, set, span);
+    eval.belongs_depth -= 1;
+    res
+}
+
+fn belongs_inner(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    set: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    match set {
+        Value::UniversalSet => Ok(true),
+        Value::Nature(target_nat) => Ok(same_nature(&candidate.nature(), target_nat)),
+        Value::Trait(tr) => Ok(check_trait_belongs(eval, tr, &candidate.nature())),
+        Value::EnumeratedSet(es) => Ok(es.contains(candidate)),
+        Value::Shape(sh) => belongs_shape(eval, candidate, sh, span),
+        Value::PredicateSet(ps) => {
+            let mut fields = BTreeMap::new();
+            fields.insert(ps.field_name().to_string(), candidate.clone());
+            let rec = Value::Record(Rc::new(Record(fields)));
+            belongs_shape(eval, &rec, &ps.shape, span)
+        }
+        Value::ComposedSet(cs) => belongs_composed(eval, candidate, cs, span),
+        Value::RangeSet(rs) => belongs_range_set(eval, candidate, rs, span),
+        Value::StructInputSet(def) => belongs_struct_input(eval, candidate, &def.0, span),
+        Value::CallableSet(cs) => analysis::check_callable_set_belongs(eval, candidate, cs, span),
+        Value::DerefSet(_) => Err(eval.trap_error(
+            "`_Dereferenceable` deref sets are not yet supported in this version",
+            span,
+        )),
+        other => {
+            // User-defined `_Set` implementation (or `_any` after registration).
+            if let Some(set_trait) = eval.registry.set_trait.clone() {
+                let nat = other.nature();
+                if let Some(impl_sv) = eval.registry.get_implementation(&set_trait, &nat) {
+                    if let Some(belongs_fn) = impl_sv.members.get("belongs") {
+                        let mut args = BTreeMap::new();
+                        args.insert("self".to_string(), other.clone());
+                        args.insert("v".to_string(), candidate.clone());
+                        let rec = Value::Record(Rc::new(Record(args)));
+                        let res = call::invoke_value_direct(eval, belongs_fn, rec, span)?;
+                        return match res {
+                            Completion::Value(Value::Bool(b)) => Ok(b),
+                            Completion::Value(v) => Err(eval.trap_error(
+                                format!(
+                                    "`_Set.belongs` must return a bool, got {}",
+                                    v.nature()
+                                ),
+                                span,
+                            )),
+                            Completion::NoValue => Err(eval.trap_error(
+                                "`_Set.belongs` completed without returning a bool",
+                                span,
+                            )),
+                        };
+                    }
+                }
+            }
+            Err(eval.trap_error(
+                format!("value of nature {} is not a set", other.nature()),
+                span,
+            ))
+        }
+    }
+}
+
+pub fn check_trait_belongs(eval: &mut Evaluator, tr: &Rc<Trait>, cand_nat: &Nature) -> bool {
+    if eval.registry.implements(tr, cand_nat) {
+        true
+    } else {
+        if !eval.registry.is_trait_sealed(tr) {
+            eval.stability.record_open_absence(tr);
+        }
+        false
+    }
+}
+
+fn belongs_shape(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    sh: &Shape,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    // Step 1: candidate must be a Record or StructValue.
+    let get_field = |name: &str| -> Option<&Value> {
+        match candidate {
+            Value::Record(r) => r.0.get(name),
+            Value::StructValue(sv) => sv.members.get(name),
+            _ => None,
+        }
+    };
+    if !matches!(candidate, Value::Record(_) | Value::StructValue(_)) {
+        return Ok(false);
+    }
+
+    // Step 2: check all declared field identifiers exist BEFORE testing any constraints.
+    for key in sh.fields.keys() {
+        if get_field(key).is_none() {
+            return Ok(false);
+        }
+    }
+
+    // In CurrentRegistry mode, if a shape has a whole-record predicate, its field constraints
+    // and predicate invocation run under TransientPredicate.
+    let pushed_transient = if sh.predicate.is_some()
+        && eval.stability.mode() == StabilityMode::CurrentRegistry
+    {
+        eval.stability.push(StabilityMode::TransientPredicate);
+        true
+    } else {
+        false
+    };
+
+    let outcome = (|| -> Result<bool, Signal> {
+        // Step 3: test declared fields in canonical lexicographical order (`BTreeMap`).
+        for (key, constraint) in &sh.fields {
+            let val = get_field(key).unwrap();
+            if !belongs(eval, val, constraint, span)? {
+                return Ok(false);
+            }
+        }
+        // Step 4: invoke whole-record predicate on exact-field projected record.
+        if let Some(pred) = &sh.predicate {
+            let mut projected = BTreeMap::new();
+            for key in sh.fields.keys() {
+                projected.insert(key.clone(), get_field(key).unwrap().clone());
+            }
+            let rec = Value::Record(Rc::new(Record(projected)));
+            let res = call::invoke_computation_raw(eval, pred, rec, span)?;
+            match res {
+                Completion::Value(Value::Bool(b)) => Ok(b),
+                Completion::Value(other) => Err(eval.trap_error(
+                    format!("shape predicate must yield a bool, got {}", other.nature()),
+                    span,
+                )),
+                Completion::NoValue => Err(eval.trap_error(
+                    "shape predicate completed without yielding a bool",
+                    span,
+                )),
+            }
+        } else {
+            Ok(true)
+        }
+    })();
+
+    if pushed_transient {
+        let _ = eval.stability.pop();
+    }
+    outcome
+}
+
+fn belongs_composed(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    cs: &ComposedSet,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let cur_mode = eval.stability.mode();
+    match cs {
+        ComposedSet::Union(a, b) => {
+            eval.stability.push(cur_mode);
+            let res_a = belongs(eval, candidate, a, span);
+            let frame_a = eval.stability.pop();
+            match res_a? {
+                true => {
+                    if frame_a.open_absences.is_empty() {
+                        Ok(true)
+                    } else if cur_mode == StabilityMode::Strict && is_pure_builtin_check(b) {
+                        // In Strict mode, if the right branch proves stability without altering
+                        // runtime behavior for pure built-in sets, check it too (e.g., `(~T) ∪ int`).
+                        eval.stability.push(cur_mode);
+                        let res_b = belongs(eval, candidate, b, span);
+                        let frame_b = eval.stability.pop();
+                        if res_b? && frame_b.open_absences.is_empty() {
+                            Ok(true)
+                        } else {
+                            eval.stability.merge_absences(frame_a.open_absences);
+                            Ok(true)
+                        }
+                    } else {
+                        eval.stability.merge_absences(frame_a.open_absences);
+                        Ok(true)
+                    }
+                }
+                false => {
+                    // `a` did not hold; if `b` holds cleanly without open absences, `a ∪ b` holds
+                    // in every permitted extension (e.g., `T ∪ int`).
+                    belongs(eval, candidate, b, span)
+                }
+            }
+        }
+        ComposedSet::Intersection(a, b) => {
+            if !belongs(eval, candidate, a, span)? {
+                return Ok(false);
+            }
+            belongs(eval, candidate, b, span)
+        }
+        ComposedSet::Complement(s) => {
+            let inner = belongs(eval, candidate, s, span)?;
+            Ok(!inner)
+        }
+    }
+}
+
+fn is_pure_builtin_check(v: &Value) -> bool {
+    matches!(
+        v,
+        Value::Nature(_)
+            | Value::EnumeratedSet(_)
+            | Value::RangeSet(_)
+            | Value::UniversalSet
+    )
+}
+
+fn belongs_range_set(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    rs: &RangeSet,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    if !same_nature(&candidate.nature(), &rs.lower.nature()) {
+        return Ok(false);
+    }
+    let ord_low = orderable_cmp(eval, &rs.lower, candidate, span)?;
+    if ord_low == Ordering::Greater {
+        return Ok(false);
+    }
+    let ord_high = orderable_cmp(eval, candidate, &rs.upper, span)?;
+    Ok(match rs.kind {
+        RangeKind::Closed => ord_high != Ordering::Greater,
+        RangeKind::HalfOpen => ord_high == Ordering::Less,
+    })
+}
+
+fn belongs_struct_input(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    def: &StructDef,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let Value::Record(rec) = candidate else {
+        return Ok(false);
+    };
+    // Unknown field check
+    for key in rec.0.keys() {
+        if !def.shape.fields.contains_key(key) {
+            return Ok(false);
+        }
+    }
+    // Build completed record
+    let mut completed = BTreeMap::new();
+    for key in def.shape.fields.keys() {
+        if let Some(val) = rec.0.get(key) {
+            completed.insert(key.clone(), val.clone());
+        } else if let Some(dval) = def.defaults.0.get(key) {
+            completed.insert(key.clone(), dval.clone());
+        } else {
+            return Ok(false);
+        }
+    }
+    belongs_shape(eval, &Value::Record(Rc::new(Record(completed))), &def.shape, span)
+}
+
+/// Built-in `_Orderable` comparison (`int`, `char`, and future `_Orderable` trait dispatch).
+pub fn orderable_cmp(
+    eval: &Evaluator,
+    a: &Value,
+    b: &Value,
+    span: Option<Span>,
+) -> Result<Ordering, Signal> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
+        (Value::Char(x), Value::Char(y)) => Ok(x.cmp(y)),
+        _ if same_nature(&a.nature(), &b.nature()) => Err(eval.trap_error(
+            format!("nature {} does not implement `_Orderable`", a.nature()),
+            span,
+        )),
+        _ => Err(eval.trap_error(
+            format!(
+                "ordered comparison requires values of the same nature, got {} and {}",
+                a.nature(),
+                b.nature()
+            ),
+            span,
+        )),
+    }
+}
+
+pub fn is_orderable_nature(nat: &Nature) -> bool {
+    matches!(nat, Nature::Int | Nature::Char)
+}
+
+/// Sound over-approximation of the natures possibly present in `set` (`_natures_in_set`).
+pub fn natures_in_set(
+    eval: &mut Evaluator,
+    set: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Value, Signal> {
+    require_set(eval, set, span)?;
+    if budget == 0 {
+        return Ok(Value::Nature(Nature::Nature));
+    }
+    match set {
+        Value::Nature(n) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::Nature(n.clone()),
+        ])))),
+        Value::EnumeratedSet(es) => {
+            let nats: Vec<Value> = es.0.iter().map(|v| Value::Nature(v.nature())).collect();
+            Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(nats))))
+        }
+        Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::Nature(rs.lower.nature()),
+        ])))),
+        Value::PredicateSet(ps) => natures_in_set(eval, ps.domain(), budget - 1, span),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => {
+                let na = natures_in_set(eval, a, budget - 1, span)?;
+                let nb = natures_in_set(eval, b, budget - 1, span)?;
+                match (na, nb) {
+                    (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) => {
+                        let mut merged = sa.0.clone();
+                        merged.extend(sb.0.iter().cloned());
+                        Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                            merged,
+                        ))))
+                    }
+                    _ => Ok(Value::Nature(Nature::Nature)),
+                }
+            }
+            ComposedSet::Intersection(a, b) => {
+                let na = natures_in_set(eval, a, budget - 1, span)?;
+                let nb = natures_in_set(eval, b, budget - 1, span)?;
+                match (na, nb) {
+                    (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) => {
+                        let kept: Vec<Value> = sa
+                            .0
+                            .iter()
+                            .filter(|x| sb.contains(x))
+                            .cloned()
+                            .collect();
+                        Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(kept))))
+                    }
+                    (e @ Value::EnumeratedSet(_), _) => Ok(e),
+                    (_, e @ Value::EnumeratedSet(_)) => Ok(e),
+                    _ => Ok(Value::Nature(Nature::Nature)),
+                }
+            }
+            ComposedSet::Complement(_) => Ok(Value::Nature(Nature::Nature)),
+        },
+        Value::Trait(tr) => {
+            if eval.registry.is_trait_sealed(tr) {
+                let nats: Vec<Value> = eval
+                    .registry
+                    .implementing_natures(tr)
+                    .into_iter()
+                    .map(Value::Nature)
+                    .collect();
+                Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(nats))))
+            } else {
+                Ok(Value::Nature(Nature::Nature))
+            }
+        }
+        // Shapes, CallableSets, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
+        _ => Ok(Value::Nature(Nature::Nature)),
+    }
+}
+
+/// Conservative `belongs_range` query bounded by `budget`.
+pub fn belongs_range(
+    eval: &mut Evaluator,
+    set: &Value,
+    candidates: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<BelongsRange, Signal> {
+    require_set(eval, set, span)?;
+    require_set(eval, candidates, span)?;
+
+    if budget == 0 {
+        return Ok(BelongsRange::Unknown);
+    }
+    if candidates.is_empty_enumerated_set() {
+        return Ok(BelongsRange::AlwaysFalse);
+    }
+
+    // Dispatch to custom `_Set` implementation (including `_any`, `_nature`, `_trait` after registration)
+    if let Some(set_trait) = eval.registry.set_trait.clone() {
+        let nat = set.nature();
+        if !nat.is_builtin_set_nature() {
+            if let Some(impl_sv) = eval.registry.get_implementation(&set_trait, &nat) {
+                if let Some(br_fn) = impl_sv.members.get("belongs_range") {
+                    let mut args = BTreeMap::new();
+                    args.insert("self".to_string(), set.clone());
+                    args.insert("candidates".to_string(), candidates.clone());
+                    let rec = Value::Record(Rc::new(Record(args)));
+                    let res = call::invoke_value_direct(eval, br_fn, rec, span)?;
+                    return match res {
+                        Completion::Value(v) => BelongsRange::from_value(eval, &v, span),
+                        Completion::NoValue => Err(eval.trap_error(
+                            "`_Set.belongs_range` completed without yielding a result",
+                            span,
+                        )),
+                    };
+                }
+            }
+        }
+    }
+
+    match set {
+        Value::UniversalSet => Ok(BelongsRange::AlwaysTrue),
+        Value::Nature(target_nat) => {
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            match ns {
+                Value::EnumeratedSet(es) => {
+                    let has_target = es.contains(&Value::Nature(target_nat.clone()));
+                    if !has_target {
+                        Ok(BelongsRange::AlwaysFalse)
+                    } else if es.0.len() == 1 {
+                        Ok(BelongsRange::AlwaysTrue)
+                    } else {
+                        Ok(BelongsRange::Unknown)
+                    }
+                }
+                _ => Ok(BelongsRange::Unknown),
+            }
+        }
+        Value::Trait(tr) => {
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            match ns {
+                Value::EnumeratedSet(es) => {
+                    let mut saw_t = false;
+                    let mut saw_f = false;
+                    for n_val in &es.0 {
+                        if let Value::Nature(n) = n_val {
+                            if eval.registry.implements(tr, n) {
+                                saw_t = true;
+                            } else if eval.registry.is_trait_sealed(tr) {
+                                saw_f = true;
+                            } else {
+                                // Open trait absence could become true later; current state saw false
+                                saw_f = true;
+                            }
+                        } else {
+                            return Ok(BelongsRange::Unknown);
+                        }
+                    }
+                    match (saw_t, saw_f) {
+                        (true, false) => Ok(BelongsRange::AlwaysTrue),
+                        (false, true) => Ok(BelongsRange::AlwaysFalse),
+                        _ => Ok(BelongsRange::Unknown),
+                    }
+                }
+                _ => Ok(BelongsRange::Unknown),
+            }
+        }
+        Value::EnumeratedSet(es) if es.0.is_empty() => Ok(BelongsRange::AlwaysFalse),
+        Value::EnumeratedSet(es) => {
+            if let Value::EnumeratedSet(cands) = candidates {
+                if cands.0.len() <= budget {
+                    let mut saw_t = false;
+                    let mut saw_f = false;
+                    for c in &cands.0 {
+                        if es.contains(c) {
+                            saw_t = true;
+                        } else {
+                            saw_f = true;
+                        }
+                    }
+                    return Ok(match (saw_t, saw_f) {
+                        (true, false) => BelongsRange::AlwaysTrue,
+                        (false, true) => BelongsRange::AlwaysFalse,
+                        _ => BelongsRange::Unknown,
+                    });
+                }
+            }
+            Ok(BelongsRange::Unknown)
+        }
+        Value::RangeSet(rs) => {
+            if let Value::RangeSet(cand_rs) = candidates {
+                if same_nature(&rs.lower.nature(), &cand_rs.lower.nature()) {
+                    if let (Ok(l_cmp), Ok(u_cmp)) = (
+                        orderable_cmp(eval, &rs.lower, &cand_rs.lower, span),
+                        orderable_cmp(eval, &cand_rs.upper, &rs.upper, span),
+                    ) {
+                        let lower_ok = l_cmp != Ordering::Greater;
+                        let upper_ok = match (cand_rs.kind, rs.kind) {
+                            (RangeKind::Closed, RangeKind::Closed) => u_cmp != Ordering::Greater,
+                            (RangeKind::HalfOpen, RangeKind::HalfOpen) => {
+                                u_cmp != Ordering::Greater
+                            }
+                            (RangeKind::HalfOpen, RangeKind::Closed) => true_if_le_or_lt(u_cmp),
+                            (RangeKind::Closed, RangeKind::HalfOpen) => u_cmp == Ordering::Less,
+                        };
+                        if lower_ok && upper_ok {
+                            return Ok(BelongsRange::AlwaysTrue);
+                        }
+                    }
+                }
+            }
+            Ok(BelongsRange::Unknown)
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Complement(inner) => {
+                match belongs_range(eval, inner, candidates, budget - 1, span)? {
+                    BelongsRange::AlwaysTrue => Ok(BelongsRange::AlwaysFalse),
+                    BelongsRange::AlwaysFalse => Ok(BelongsRange::AlwaysTrue),
+                    BelongsRange::Unknown => Ok(BelongsRange::Unknown),
+                }
+            }
+            ComposedSet::Union(a, b) => {
+                let ra = belongs_range(eval, a, candidates, budget - 1, span)?;
+                let rb = belongs_range(eval, b, candidates, budget - 1, span)?;
+                match (ra, rb) {
+                    (BelongsRange::AlwaysTrue, _) | (_, BelongsRange::AlwaysTrue) => {
+                        Ok(BelongsRange::AlwaysTrue)
+                    }
+                    (BelongsRange::AlwaysFalse, BelongsRange::AlwaysFalse) => {
+                        Ok(BelongsRange::AlwaysFalse)
+                    }
+                    _ => Ok(BelongsRange::Unknown),
+                }
+            }
+            ComposedSet::Intersection(a, b) => {
+                let ra = belongs_range(eval, a, candidates, budget - 1, span)?;
+                let rb = belongs_range(eval, b, candidates, budget - 1, span)?;
+                match (ra, rb) {
+                    (BelongsRange::AlwaysFalse, _) | (_, BelongsRange::AlwaysFalse) => {
+                        Ok(BelongsRange::AlwaysFalse)
+                    }
+                    (BelongsRange::AlwaysTrue, BelongsRange::AlwaysTrue) => {
+                        Ok(BelongsRange::AlwaysTrue)
+                    }
+                    _ => Ok(BelongsRange::Unknown),
+                }
+            }
+        },
+        Value::PredicateSet(ps) => {
+            // If candidates are disjoint from domain, answer is AlwaysFalse; otherwise Unknown.
+            let dom_r = belongs_range(eval, ps.domain(), candidates, budget - 1, span)?;
+            if dom_r == BelongsRange::AlwaysFalse {
+                Ok(BelongsRange::AlwaysFalse)
+            } else {
+                Ok(BelongsRange::Unknown)
+            }
+        }
+        _ => Ok(BelongsRange::Unknown),
+    }
+}
+
+fn true_if_le_or_lt(u_cmp: Ordering) -> bool {
+    u_cmp != Ordering::Greater
+}
+
+pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
+    match set {
+        Value::EnumeratedSet(_)
+        | Value::Nature(Nature::Bool)
+        | Value::Nature(Nature::Int)
+        | Value::Nature(Nature::Char)
+        | Value::Nature(Nature::Enum(_))
+        | Value::Nature(Nature::Finite(_)) => true,
+        Value::RangeSet(rs) => is_orderable_nature(&rs.lower.nature()),
+        Value::PredicateSet(ps) => is_enumerable(eval, ps.domain()),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => is_enumerable(eval, a) && is_enumerable(eval, b),
+            ComposedSet::Intersection(a, b) => {
+                is_finite(eval, a) && is_enumerable(eval, a)
+                    || is_finite(eval, b) && is_enumerable(eval, b)
+            }
+            ComposedSet::Complement(_) => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
+    match set {
+        Value::EnumeratedSet(_)
+        | Value::Nature(Nature::Bool)
+        | Value::Nature(Nature::Char)
+        | Value::Nature(Nature::Enum(_))
+        | Value::Nature(Nature::Finite(_)) => true,
+        Value::RangeSet(rs) => is_orderable_nature(&rs.lower.nature()),
+        Value::PredicateSet(ps) => is_finite(eval, ps.domain()),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => is_finite(eval, a) && is_finite(eval, b),
+            ComposedSet::Intersection(a, b) => is_finite(eval, a) || is_finite(eval, b),
+            ComposedSet::Complement(_) => false,
+        },
+        Value::Trait(tr) => {
+            if eval.registry.is_trait_sealed(tr) {
+                eval.registry
+                    .implementing_natures(tr)
+                    .iter()
+                    .all(|n| is_finite(eval, &Value::Nature(n.clone())))
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Iterator over enumerable sets, ordering `_Orderable` finite/range sources when possible.
+pub enum SetIter {
+    Vec {
+        items: Vec<Value>,
+        idx: usize,
+    },
+    IntRange {
+        cur: ChirpInt,
+        upper: ChirpInt,
+        inclusive: bool,
+    },
+    CharRange {
+        cur: u32,
+        upper: u32,
+        inclusive: bool,
+    },
+    AllInts {
+        step: i64, // 0, 1, -1, 2, -2, ...
+    },
+    Filtered {
+        inner: Box<SetIter>,
+        filter_set: Value,
+    },
+}
+
+impl SetIter {
+    pub fn next_item(&mut self, eval: &mut Evaluator, span: Option<Span>) -> Result<Option<Value>, Signal> {
+        match self {
+            SetIter::Vec { items, idx } => {
+                if *idx < items.len() {
+                    let v = items[*idx].clone();
+                    *idx += 1;
+                    Ok(Some(v))
+                } else {
+                    Ok(None)
+                }
+            }
+            SetIter::IntRange {
+                cur,
+                upper,
+                inclusive,
+            } => {
+                let done = if *inclusive {
+                    *cur > *upper
+                } else {
+                    *cur >= *upper
+                };
+                if done {
+                    Ok(None)
+                } else {
+                    let v = Value::Int(cur.clone());
+                    *cur = cur.add(&ChirpInt::from_i64(1));
+                    Ok(Some(v))
+                }
+            }
+            SetIter::CharRange {
+                cur,
+                upper,
+                inclusive,
+            } => {
+                let done = if *inclusive {
+                    *cur > *upper
+                } else {
+                    *cur >= *upper
+                };
+                if done {
+                    Ok(None)
+                } else {
+                    let cp = CodePoint(*cur);
+                    *cur += 1;
+                    Ok(Some(Value::Char(cp)))
+                }
+            }
+            SetIter::AllInts { step } => {
+                let val = *step;
+                *step = if *step <= 0 { -*step + 1 } else { -*step };
+                Ok(Some(Value::Int(ChirpInt::from_i64(val))))
+            }
+            SetIter::Filtered { inner, filter_set } => {
+                while let Some(v) = inner.next_item(eval, span)? {
+                    if belongs(eval, &v, filter_set, span)? {
+                        return Ok(Some(v));
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+}
+
+pub fn make_set_iter(
+    eval: &mut Evaluator,
+    source: &Value,
+    span: Option<Span>,
+) -> Result<SetIter, Signal> {
+    require_set(eval, source, span)?;
+    match source {
+        Value::EnumeratedSet(es) => {
+            let mut items = es.0.clone();
+            sort_if_uniform_orderable(&mut items);
+            Ok(SetIter::Vec { items, idx: 0 })
+        }
+        Value::Nature(Nature::Bool) => Ok(SetIter::Vec {
+            items: vec![Value::Bool(false), Value::Bool(true)],
+            idx: 0,
+        }),
+        Value::Nature(Nature::Enum(def)) => {
+            let items = def
+                .symbols
+                .iter()
+                .map(|sym| {
+                    Value::EnumValue(Rc::new(EnumValue {
+                        def: def.clone(),
+                        symbol: sym.clone(),
+                    }))
+                })
+                .collect();
+            Ok(SetIter::Vec { items, idx: 0 })
+        }
+        Value::Nature(Nature::Finite(fin)) => {
+            let items = (0..fin.count)
+                .map(|index| {
+                    Value::FiniteValue(Rc::new(FiniteValue {
+                        nature: fin.clone(),
+                        index,
+                    }))
+                })
+                .collect();
+            Ok(SetIter::Vec { items, idx: 0 })
+        }
+        Value::Nature(Nature::Char) => Ok(SetIter::CharRange {
+            cur: 0,
+            upper: CodePoint::MAX,
+            inclusive: true,
+        }),
+        Value::Nature(Nature::Int) => Ok(SetIter::AllInts { step: 0 }),
+        Value::RangeSet(rs) => match (&rs.lower, &rs.upper) {
+            (Value::Int(l), Value::Int(u)) => Ok(SetIter::IntRange {
+                cur: l.clone(),
+                upper: u.clone(),
+                inclusive: rs.kind == RangeKind::Closed,
+            }),
+            (Value::Char(l), Value::Char(u)) => Ok(SetIter::CharRange {
+                cur: l.0,
+                upper: u.0,
+                inclusive: rs.kind == RangeKind::Closed,
+            }),
+            _ => Err(eval.trap_error(
+                format!("range of nature {} is not enumerable", rs.lower.nature()),
+                span,
+            )),
+        },
+        Value::PredicateSet(ps) => {
+            let inner = make_set_iter(eval, ps.domain(), span)?;
+            Ok(SetIter::Filtered {
+                inner: Box::new(inner),
+                filter_set: source.clone(),
+            })
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) if is_finite(eval, a) && is_finite(eval, b) => {
+                let mut ia = make_set_iter(eval, a, span)?;
+                let mut ib = make_set_iter(eval, b, span)?;
+                let mut items = Vec::new();
+                while let Some(v) = ia.next_item(eval, span)? {
+                    items.push(v);
+                }
+                while let Some(v) = ib.next_item(eval, span)? {
+                    if !items.iter().any(|x| same(x, &v)) {
+                        items.push(v);
+                    }
+                }
+                sort_if_uniform_orderable(&mut items);
+                Ok(SetIter::Vec { items, idx: 0 })
+            }
+            ComposedSet::Intersection(a, b) => {
+                if is_finite(eval, a) && is_enumerable(eval, a) {
+                    let inner = make_set_iter(eval, a, span)?;
+                    Ok(SetIter::Filtered {
+                        inner: Box::new(inner),
+                        filter_set: b.clone(),
+                    })
+                } else if is_finite(eval, b) && is_enumerable(eval, b) {
+                    let inner = make_set_iter(eval, b, span)?;
+                    Ok(SetIter::Filtered {
+                        inner: Box::new(inner),
+                        filter_set: a.clone(),
+                    })
+                } else {
+                    Err(eval.trap_error("set is not enumerable", span))
+                }
+            }
+            _ => Err(eval.trap_error("set is not enumerable", span)),
+        },
+        _ => Err(eval.trap_error(
+            format!("set of nature {} is not enumerable", source.nature()),
+            span,
+        )),
+    }
+}
+
+fn sort_if_uniform_orderable(items: &mut [Value]) {
+    if items.len() <= 1 {
+        return;
+    }
+    if items.iter().all(|v| matches!(v, Value::Int(_))) {
+        items.sort_by(|a, b| match (a, b) {
+            (Value::Int(x), Value::Int(y)) => x.cmp(y),
+            _ => Ordering::Equal,
+        });
+    } else if items.iter().all(|v| matches!(v, Value::Char(_))) {
+        items.sort_by(|a, b| match (a, b) {
+            (Value::Char(x), Value::Char(y)) => x.cmp(y),
+            _ => Ordering::Equal,
+        });
+    }
+}
+
+/// Evaluates `a ⊆ b`, returning `Err` if undecided.
+pub fn subset(
+    eval: &mut Evaluator,
+    a: &Value,
+    b: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    require_set(eval, a, span)?;
+    require_set(eval, b, span)?;
+
+    // Mandatory floor (independent of `proof_budget`, runs even at budget == 0):
+    // 1. Same sets -> `true`
+    if same(a, b) {
+        return Ok(true);
+    }
+    // 2. Two enumerated sets -> finite comparison by sameness
+    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
+        return Ok(sa.0.iter().all(|elem| sb.contains(elem)));
+    }
+
+    let budget = eval.config.proof_budget;
+    if budget == 0 {
+        return Err(eval.trap_error("cannot establish subset relation (proof budget is 0)", span));
+    }
+
+    match try_subset(eval, a, b, budget, span)? {
+        Some(ans) => Ok(ans),
+        None => Err(eval.trap_error(
+            format!("cannot establish whether `{a} ⊆ {b}`"),
+            span,
+        )),
+    }
+}
+
+pub fn proper_subset(
+    eval: &mut Evaluator,
+    a: &Value,
+    b: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    require_set(eval, a, span)?;
+    require_set(eval, b, span)?;
+
+    // Mandatory floor:
+    if same(a, b) {
+        return Ok(false);
+    }
+    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
+        let is_sub = sa.0.iter().all(|elem| sb.contains(elem));
+        let has_extra = sb.0.iter().any(|elem| !sa.contains(elem));
+        return Ok(is_sub && has_extra);
+    }
+
+    let budget = eval.config.proof_budget;
+    if budget == 0 {
+        return Err(eval.trap_error("cannot establish proper subset relation (proof budget is 0)", span));
+    }
+
+    let is_sub = subset(eval, a, b, span)?;
+    if !is_sub {
+        return Ok(false);
+    }
+    match try_subset(eval, b, a, budget, span)? {
+        Some(b_sub_a) => Ok(!b_sub_a),
+        None => {
+            // Check if we can find a witness in `b` that is not in `a`.
+            if let Some(has_witness) = has_difference_witness(eval, b, a, budget, span)? {
+                Ok(has_witness)
+            } else {
+                Err(eval.trap_error(
+                    format!("cannot establish whether `{a} ⊂ {b}`"),
+                    span,
+                ))
+            }
+        }
+    }
+}
+
+pub fn coextensive(
+    eval: &mut Evaluator,
+    a: &Value,
+    b: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    require_set(eval, a, span)?;
+    require_set(eval, b, span)?;
+
+    // Mandatory floor:
+    if same(a, b) {
+        return Ok(true);
+    }
+    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
+        let ab = sa.0.iter().all(|elem| sb.contains(elem));
+        let ba = sb.0.iter().all(|elem| sa.contains(elem));
+        return Ok(ab && ba);
+    }
+
+    let budget = eval.config.proof_budget;
+    if budget == 0 {
+        return Err(eval.trap_error("cannot establish coextensiveness (proof budget is 0)", span));
+    }
+
+    match (
+        try_subset(eval, a, b, budget, span)?,
+        try_subset(eval, b, a, budget, span)?,
+    ) {
+        (Some(true), Some(true)) => Ok(true),
+        (Some(false), _) | (_, Some(false)) => Ok(false),
+        _ => Err(eval.trap_error(
+            format!("cannot establish whether `{a}` and `{b}` are coextensive"),
+            span,
+        )),
+    }
+}
+
+pub fn try_subset(
+    eval: &mut Evaluator,
+    a: &Value,
+    b: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Option<bool>, Signal> {
+    if budget == 0 {
+        return Ok(None);
+    }
+    if same(a, b) {
+        return Ok(Some(true));
+    }
+    if a.is_empty_enumerated_set() || is_universal_value(eval, b) {
+        return Ok(Some(true));
+    }
+
+    // Two enumerated sets
+    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
+        return Ok(Some(sa.0.iter().all(|elem| sb.contains(elem))));
+    }
+
+    // EnumeratedSet `a` (small finite) vs any set `b`
+    if let Value::EnumeratedSet(sa) = a {
+        if sa.0.len() <= budget {
+            for elem in &sa.0 {
+                if !belongs(eval, elem, b, span)? {
+                    return Ok(Some(false));
+                }
+            }
+            return Ok(Some(true));
+        }
+    }
+
+    // Bool vs EnumeratedSet / Bool
+    if matches!(a, Value::Nature(Nature::Bool)) {
+        if let Value::EnumeratedSet(sb) = b {
+            return Ok(Some(
+                sb.contains(&Value::Bool(true)) && sb.contains(&Value::Bool(false)),
+            ));
+        }
+    }
+    if let (Value::Nature(Nature::Bool), _) = (a, b) {
+        let t = belongs(eval, &Value::Bool(true), b, span)?;
+        let f = belongs(eval, &Value::Bool(false), b, span)?;
+        return Ok(Some(t && f));
+    }
+
+    // Small EnumDef / FiniteNature `a`
+    if let Value::Nature(Nature::Enum(ed)) = a {
+        if ed.symbols.is_empty() {
+            return Ok(Some(true));
+        }
+        if ed.symbols.len() <= budget {
+            for sym in &ed.symbols {
+                let ev = Value::EnumValue(Rc::new(EnumValue {
+                    def: ed.clone(),
+                    symbol: sym.clone(),
+                }));
+                if !belongs(eval, &ev, b, span)? {
+                    return Ok(Some(false));
+                }
+            }
+            return Ok(Some(true));
+        }
+    }
+    if let Value::Nature(Nature::Finite(fin)) = a {
+        if fin.count == 0 {
+            return Ok(Some(true));
+        }
+        if fin.count <= budget {
+            for idx in 0..fin.count {
+                let fv = Value::FiniteValue(Rc::new(FiniteValue {
+                    nature: fin.clone(),
+                    index: idx,
+                }));
+                if !belongs(eval, &fv, b, span)? {
+                    return Ok(Some(false));
+                }
+            }
+            return Ok(Some(true));
+        }
+    }
+
+    // Nature vs Nature
+    if let (Value::Nature(na), Value::Nature(nb)) = (a, b) {
+        if same_nature(na, nb) {
+            return Ok(Some(true));
+        }
+        if !is_possibly_empty_nature(na) {
+            return Ok(Some(false));
+        }
+    }
+
+    // Nature vs Trait
+    if let (Value::Nature(na), Value::Trait(tr)) = (a, b) {
+        if eval.registry.implements(tr, na) {
+            return Ok(Some(true));
+        }
+        if eval.registry.is_trait_sealed(tr) && !is_possibly_empty_nature(na) {
+            return Ok(Some(false));
+        }
+    }
+
+    // RangeSet vs Nature / RangeSet / small EnumeratedSet
+    if let Value::RangeSet(ra) = a {
+        if let Value::Nature(nb) = b {
+            if same_nature(&ra.lower.nature(), nb) {
+                return Ok(Some(true));
+            }
+            if !is_empty_range(eval, ra, span)? {
+                return Ok(Some(false));
+            }
+            return Ok(Some(true));
+        }
+        if let Value::RangeSet(rb) = b {
+            if is_empty_range(eval, ra, span)? {
+                return Ok(Some(true));
+            }
+            if same_nature(&ra.lower.nature(), &rb.lower.nature()) {
+                return Ok(Some(range_subset_range(eval, ra, rb, span)?));
+            }
+            return Ok(Some(false));
+        }
+        // Small integer/char range against finite set `b`
+        if let Some(len) = small_range_len(ra, budget) {
+            let mut it = make_set_iter(eval, a, span)?;
+            let mut count = 0;
+            while let Some(elem) = it.next_item(eval, span)? {
+                count += 1;
+                if count > len {
+                    break;
+                }
+                if !belongs(eval, &elem, b, span)? {
+                    return Ok(Some(false));
+                }
+            }
+            return Ok(Some(true));
+        }
+    }
+
+    // Small EnumeratedSet `b` vs infinite non-empty `a`
+    if let Value::EnumeratedSet(sb) = b {
+        if sb.0.is_empty() && is_known_non_empty(eval, a, span)? {
+            return Ok(Some(false));
+        }
+    }
+
+    // Shape `a` vs Shape `b`
+    if let (Value::Shape(sa), Value::Shape(sb)) = (a, b) {
+        if shape_subset_shape(eval, sa, sb, budget - 1, span)? == Some(true) {
+            return Ok(Some(true));
+        }
+    }
+
+    // StructDef `a` vs Shape `b`
+    if let (Value::Nature(Nature::Struct(def)), Value::Shape(sb)) = (a, b) {
+        if shape_subset_shape(eval, &def.shape, sb, budget - 1, span)? == Some(true) {
+            return Ok(Some(true));
+        }
+    }
+
+    // PredicateSet `{ x: D | P }` vs `D`
+    if let Value::PredicateSet(ps) = a {
+        if try_subset(eval, ps.domain(), b, budget - 1, span)? == Some(true) {
+            return Ok(Some(true));
+        }
+    }
+
+    // Composed sets algebraic structural rules
+    if let Value::ComposedSet(ca) = a {
+        match ca.as_ref() {
+            ComposedSet::Union(x, y) => {
+                if try_subset(eval, x, b, budget - 1, span)? == Some(true)
+                    && try_subset(eval, y, b, budget - 1, span)? == Some(true)
+                {
+                    return Ok(Some(true));
+                }
+            }
+            ComposedSet::Intersection(x, y) => {
+                if try_subset(eval, x, b, budget - 1, span)? == Some(true)
+                    || try_subset(eval, y, b, budget - 1, span)? == Some(true)
+                {
+                    return Ok(Some(true));
+                }
+            }
+            ComposedSet::Complement(_) => {}
+        }
+    }
+    if let Value::ComposedSet(cb) = b {
+        match cb.as_ref() {
+            ComposedSet::Union(x, y) => {
+                if try_subset(eval, a, x, budget - 1, span)? == Some(true)
+                    || try_subset(eval, a, y, budget - 1, span)? == Some(true)
+                {
+                    return Ok(Some(true));
+                }
+            }
+            ComposedSet::Intersection(x, y) => {
+                if try_subset(eval, a, x, budget - 1, span)? == Some(true)
+                    && try_subset(eval, a, y, budget - 1, span)? == Some(true)
+                {
+                    return Ok(Some(true));
+                }
+            }
+            ComposedSet::Complement(s) => {
+                // `a ⊆ ~s` if `belongs_range(s, a) == AlwaysFalse` and `belongs` terminates
+                if belongs_range(eval, s, a, budget - 1, span)? == BelongsRange::AlwaysFalse {
+                    return Ok(Some(true));
+                }
+            }
+        }
+    }
+
+    // Fallback via `belongs_range(b, a)` when `b` is built-in or terminating `_Set`
+    if budget > 1 {
+        let br = belongs_range(eval, b, a, budget - 1, span)?;
+        if br == BelongsRange::AlwaysTrue && is_set_belongs_terminating(eval, b) {
+            return Ok(Some(true));
+        }
+    }
+
+    Ok(None)
+}
+
+fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
+    if is_universal_value(eval, set) {
+        return true;
+    }
+    if matches!(
+        set,
+        Value::Nature(_) | Value::Trait(_) | Value::EnumeratedSet(_) | Value::RangeSet(_)
+    ) {
+        return true;
+    }
+    if let Some(set_trait) = &eval.registry.set_trait {
+        if let Some(impl_sv) = eval.registry.get_implementation(set_trait, &set.nature()) {
+            if let Some(b_fn) = impl_sv.members.get("belongs") {
+                return analysis::is_terminating(eval, b_fn);
+            }
+        }
+    }
+    false
+}
+
+fn shape_subset_shape(
+    eval: &mut Evaluator,
+    sa: &Shape,
+    sb: &Shape,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Option<bool>, Signal> {
+    if budget == 0 {
+        return Ok(None);
+    }
+    // Every field in `sb` must exist in `sa` with `sa[k] ⊆ sb[k]`.
+    for (k, b_constraint) in &sb.fields {
+        let Some(a_constraint) = sa.fields.get(k) else {
+            return Ok(None);
+        };
+        if try_subset(eval, a_constraint, b_constraint, budget - 1, span)? != Some(true) {
+            return Ok(None);
+        }
+    }
+    // If `sb` has a whole-record predicate, require identical predicate when `sa` has one.
+    match &sb.predicate {
+        None => Ok(Some(true)),
+        Some(pb) => match &sa.predicate {
+            Some(pa) if crate::model::same::same_computation(pa, pb) => Ok(Some(true)),
+            _ => Ok(None),
+        },
+    }
+}
+
+fn has_difference_witness(
+    eval: &mut Evaluator,
+    b: &Value,
+    a: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Option<bool>, Signal> {
+    if is_finite(eval, b) && is_enumerable(eval, b) {
+        let mut it = make_set_iter(eval, b, span)?;
+        let mut steps = 0;
+        while let Some(elem) = it.next_item(eval, span)? {
+            steps += 1;
+            if steps > budget {
+                return Ok(None);
+            }
+            if !belongs(eval, &elem, a, span)? {
+                return Ok(Some(true));
+            }
+        }
+        return Ok(Some(false));
+    }
+    // If `b` is `int` and `a` is an integer `RangeSet`, `int` always has values outside any bounded range.
+    if matches!(b, Value::Nature(Nature::Int)) && matches!(a, Value::RangeSet(_)) {
+        return Ok(Some(true));
+    }
+    Ok(None)
+}
+
+fn is_possibly_empty_nature(n: &Nature) -> bool {
+    match n {
+        Nature::Enum(ed) => ed.symbols.is_empty(),
+        Nature::Finite(fin) => fin.count == 0,
+        Nature::Struct(_) => true, // invariant could be unsatisfiable
+        _ => false,
+    }
+}
+
+fn is_known_non_empty(
+    eval: &mut Evaluator,
+    s: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    match s {
+        Value::EnumeratedSet(es) => Ok(!es.0.is_empty()),
+        Value::Nature(n) => Ok(!is_possibly_empty_nature(n)),
+        Value::RangeSet(rs) => Ok(!is_empty_range(eval, rs, span)?),
+        Value::UniversalSet => Ok(true),
+        _ => Ok(false),
+    }
+}
+
+fn is_empty_range(
+    eval: &Evaluator,
+    rs: &RangeSet,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let cmp = orderable_cmp(eval, &rs.lower, &rs.upper, span)?;
+    Ok(match rs.kind {
+        RangeKind::Closed => cmp == Ordering::Greater,
+        RangeKind::HalfOpen => cmp != Ordering::Less,
+    })
+}
+
+fn range_subset_range(
+    eval: &Evaluator,
+    a: &RangeSet,
+    b: &RangeSet,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    if is_empty_range(eval, a, span)? {
+        return Ok(true);
+    }
+    if is_empty_range(eval, b, span)? {
+        return Ok(false);
+    }
+    // Both non-empty
+    if orderable_cmp(eval, &b.lower, &a.lower, span)? == Ordering::Greater {
+        return Ok(false);
+    }
+    // Compare effective exclusive/inclusive upper bounds for discrete `int`/`char`, or general orderable:
+    match (a.kind, b.kind) {
+        (RangeKind::Closed, RangeKind::Closed) | (RangeKind::HalfOpen, RangeKind::HalfOpen) => {
+            Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? != Ordering::Greater)
+        }
+        (RangeKind::HalfOpen, RangeKind::Closed) => {
+            // `a.upper - 1 <= b.upper` for discrete ints/chars
+            if let (Value::Int(au), Value::Int(bu)) = (&a.upper, &b.upper) {
+                Ok(au.sub(&ChirpInt::from_i64(1)) <= *bu)
+            } else if let (Value::Char(au), Value::Char(bu)) = (&a.upper, &b.upper) {
+                Ok(au.0.saturating_sub(1) <= bu.0)
+            } else {
+                Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? != Ordering::Greater)
+            }
+        }
+        (RangeKind::Closed, RangeKind::HalfOpen) => {
+            Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? == Ordering::Less)
+        }
+    }
+}
+
+fn small_range_len(rs: &RangeSet, max: usize) -> Option<usize> {
+    match (&rs.lower, &rs.upper) {
+        (Value::Int(l), Value::Int(u)) => {
+            let diff = u.sub(l);
+            let len = match rs.kind {
+                RangeKind::Closed => diff.add(&ChirpInt::from_i64(1)),
+                RangeKind::HalfOpen => diff,
+            };
+            if len <= ChirpInt::from_i64(0) {
+                Some(0)
+            } else {
+                len.to_usize_checked().filter(|&n| n <= max)
+            }
+        }
+        (Value::Char(l), Value::Char(u)) => {
+            let len = if rs.kind == RangeKind::Closed {
+                (u.0 as i64 - l.0 as i64 + 1).max(0) as usize
+            } else {
+                (u.0 as i64 - l.0 as i64).max(0) as usize
+            };
+            (len <= max).then_some(len)
+        }
+        _ => None,
+    }
+}
+
+/// Checks if `c` is a sound subset of `{true, false}` (for boolean expressions like `if`/`while`).
+pub fn check_is_bool(
+    eval: &mut Evaluator,
+    v: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    match v {
+        Value::Bool(b) => Ok(*b),
+        other => Err(eval.trap_error(
+            format!("expected boolean (`true` or `false`), got {}", other.nature()),
+            span,
+        )),
+    }
+}
+
+/// Helper for tests / diagnostics to display a set of natures cleanly.
+#[allow(dead_code)]
+pub fn collect_enum_names(syms: &BTreeSet<String>) -> String {
+    syms.iter().cloned().collect::<Vec<_>>().join(", ")
+}

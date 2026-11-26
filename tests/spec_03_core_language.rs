@@ -1,0 +1,314 @@
+mod common;
+
+use chirp::{EngineConfig, TrapKind};
+use common::{expect_core_error, run_core_stdout, run_core_with_config};
+
+#[test]
+fn closures_capture_by_value_and_isolate_mutations() {
+    let out = run_core_stdout(
+        r#"
+        let mut delta: int = 5;
+        let make_adder = (d: int) => (x: int) => x + d;
+        let add_five = make_adder(delta);
+        delta = 100;
+        _print(add_five(10));
+        _print(make_adder(5) == make_adder(5));
+        _print(make_adder(5) == make_adder(6));
+        "#,
+    );
+    assert_eq!(out, "15\ntrue\nfalse\n");
+
+    // Reassigning a captured binding inside a lambda is an error.
+    expect_core_error(
+        r#"
+        let mut x = 1;
+        let bad = () => do { x = 2; };
+        bad();
+        "#,
+    );
+}
+
+#[test]
+fn structs_defaults_invariants_and_origins() {
+    let out = run_core_stdout(
+        r#"
+        let vec3 = struct {
+            x: int = 0,
+            y: int,
+            z: int = 0,
+        };
+        let other_vec3 = struct {
+            x: int = 0,
+            y: int,
+            z: int = 0,
+        };
+        let v = vec3({y = 1});
+        _print(v.x);
+        _print(v.y);
+        _print(v.z);
+        _print(vec3 == other_vec3);
+
+        let vec3_of = (T: _nature) => struct { x: T, y: T, z: T };
+        _print(vec3_of(int) == vec3_of(int));
+        _print(vec3_of(int) == vec3_of(char));
+        let v1 = vec3_of(int)({x=0, y=1, z=2});
+        let v2 = vec3_of(int)({x=4, y=5, z=6});
+        _print(_nature_of(v1) == _nature_of(v2));
+
+        let ordered_pair = struct { min: int, max: int | min <= max };
+        let p = ordered_pair({min=2, max=5});
+        _print(p.max - p.min);
+        "#,
+    );
+    assert_eq!(out, "0\n1\n0\nfalse\ntrue\nfalse\ntrue\n3\n");
+
+    // Invariant violation on struct construction is an error.
+    expect_core_error(
+        r#"
+        let ordered_pair = struct { min: int, max: int | min <= max };
+        ordered_pair({min=10, max=5});
+        "#,
+    );
+    // Default failing slot constraint is an error.
+    expect_core_error(
+        r#"
+        let s = struct { x: 0..=10 = 99 };
+        "#,
+    );
+}
+
+#[test]
+fn enums_and_match_exhaustive() {
+    let out = run_core_stdout(
+        r#"
+        let colors = enum { red, green, blue };
+        let signals = enum { red, green, blue };
+        _print(colors.green ∈ colors);
+        _print(signals.red == colors.red);
+        let describe = (c: colors) => match (c) {
+            colors.red => "red",
+            colors.green => "green",
+            : colors => "blue",
+        };
+        _print(describe(colors.blue));
+        "#,
+    );
+    assert_eq!(out, "true\nfalse\nblue\n");
+
+    // Non-exhaustive match traps with error.
+    expect_core_error(
+        r#"
+        match (42) {
+            1 => "one",
+            2 => "two",
+        };
+        "#,
+    );
+
+    // Non-set `:` selector traps with error.
+    expect_core_error(
+        r#"
+        match (1) {
+            : 1 => "bad",
+            : _any => "ok",
+        };
+        "#,
+    );
+}
+
+#[test]
+fn shapes_deterministic_evaluation_and_predicate_sets() {
+    let out = run_core_stdout(
+        r#"
+        let named = shape { name: string };
+        let span = shape { min: int, max: int | min != max };
+        let person = struct { name: string, email: string };
+        let joe = person({name="Joe", email="joe@example.com"});
+
+        _print({name="Joe", age=34} ∈ named);
+        _print({age=34} ∈ named);
+        _print({name=34} ∈ named);
+        _print(joe ∈ named);
+        _print({min=0, max=10, step=2} ∈ span);
+        _print({min=5, max=5} ∈ span);
+        _print(42 ∈ shape {});
+        "#,
+    );
+    assert_eq!(out, "true\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\n");
+}
+
+#[test]
+fn fizzbuzz_and_for_ordered_iteration_and_loops() {
+    let out = run_core_stdout(
+        r#"
+        let fizz = { x: int | x % 3 == 0 };
+        let buzz = { x: int | x % 5 == 0 };
+
+        for (v ∈ 1..=15) do {
+            let out = match (v) {
+                : fizz ∩ buzz => "fizzbuzz",
+                : fizz        => "fizz",
+                : buzz        => "buzz",
+                : _any        => v
+            };
+            _print(out);
+        }
+
+        // Order of enumerated sets doesn't matter; int's order iterates ascending.
+        for (x ∈ {3, 1, 2}) do {
+            _print(x);
+        }
+
+        // While with continue & break
+        let mut i: int = 0;
+        let mut sum: int = 0;
+        while (i < 6) do {
+            i = i + 1;
+            if (i % 2 == 0) continue;
+            if (i > 5) break;
+            sum = sum + i;
+        }
+        _print(sum);
+        "#,
+    );
+    assert_eq!(
+        out,
+        "1\n2\nfizz\n4\nbuzz\nfizz\n7\n8\nfizz\nbuzz\n11\nfizz\n13\n14\nfizzbuzz\n1\n2\n3\n9\n"
+    );
+}
+
+#[test]
+fn composed_sets_short_circuit_and_ranges() {
+    let out = run_core_stdout(
+        r#"
+        let u8 = 0..=255;
+        _print(0 ∈ u8);
+        _print(255 ∈ u8);
+        _print(256 ∈ u8);
+        _print(3 ∈ (3..3));
+        _print(3 ∈ (3..=3));
+        _print('b' ∈ ('a'..'c'));
+        _print('c' ∈ ('a'..'c'));
+        _print((int \ {0}) == (int ∩ (~{0})));
+        _print(0 ∈ (int \ {0}));
+        _print(5 ∈ (int \ {0}));
+
+        // Left-to-right short circuit: `_any ∪ D` returns true even if D would fail/diverge on candidates
+        let bad = { x: int | 1 / x == 0 };
+        _print(0 ∈ (_any ∪ bad));
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\n"
+    );
+}
+
+#[test]
+fn composed_set_short_circuit_exact() {
+    let out = run_core_stdout(
+        r#"
+        let bad = { x: int | 1 / x == 0 };
+        _print(0 ∈ (_any ∪ bad));
+        _print(0 ∈ ({1} ∩ bad));
+        "#,
+    );
+    assert_eq!(out, "true\nfalse\n");
+
+    expect_core_error(
+        r#"
+        let bad = { x: int | 1 / x == 0 };
+        0 ∈ (bad ∪ _any);
+        "#,
+    );
+}
+
+#[test]
+fn single_argument_calls_and_value_context_rules() {
+    let out = run_core_stdout(
+        r#"
+        let square = (x: int) => x * x;
+        let greet  = (name: string = "world") => name;
+        let inc    = (x: int, step: int = 1) => x + step;
+        let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
+
+        _print(square(5));
+        _print(greet("Chirp"));
+        _print(greet());
+        _print(inc(5));
+        let v = vec3({y = 1});
+        _print(v.y);
+
+        // Statement call discards NoValue cleanly
+        let report = (v: int) => do { _print(v); };
+        report(42);
+        "#,
+    );
+    assert_eq!(out, "25\nChirp\nworld\n6\n1\n42\n");
+
+    // Two defaulted parameters -> ambiguous single-arg call is an error
+    expect_core_error(
+        r#"
+        let sum2 = (a: int = 0, b: int = 0) => a + b;
+        sum2(5);
+        "#,
+    );
+
+    // NoValue in a value context traps with error
+    expect_core_error(
+        r#"
+        let report = (v: int) => do { _print(v); };
+        let x = report(1);
+        "#,
+    );
+}
+
+#[test]
+fn set_comparisons_mandatory_floor_with_zero_budget() {
+    let mut cfg = EngineConfig::default();
+    cfg.proof_budget = 0;
+
+    let (res, stdout) = run_core_with_config(
+        r#"
+        _print(int ⊆ int);
+        _print(int ⊂ int);
+        _print(_coextensive(left=int, right=int));
+        _print({1, 2} ⊆ {3, 2, 1});
+        _print({1, 2} ⊂ {3, 2, 1});
+        _print({1, 2, 3} ⊂ {3, 2, 1});
+        _print(_coextensive(left={1, 2, 3}, right={3, 2, 1}));
+        "#,
+        cfg.clone(),
+    );
+    res.expect("mandatory floor must succeed even with proof_budget = 0");
+    assert_eq!(stdout, "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\n");
+
+    // Non-floor comparison fails when budget = 0
+    let (res2, _) = run_core_with_config("(0..=10) ⊆ int;", cfg);
+    assert_eq!(res2.unwrap_err().kind, TrapKind::Error);
+
+    // With normal budget, (0..=10) ⊆ int succeeds, while genuinely undecided comparison traps!
+    let out = run_core_stdout("_print((0..=10) ⊆ int); _print((0..=10) ⊂ int);");
+    assert_eq!(out, "true\ntrue\n");
+
+    expect_core_error(
+        r#"
+        let a = { x: int | x % 2 == 0 };
+        let b = { x: int | x % 4 == 0 };
+        b ⊆ a;
+        "#,
+    );
+}
+
+#[test]
+fn binding_modifiers_and_underscore_restrictions() {
+    // Underscore definitions forbidden outside boot
+    expect_core_error("let _my_secret = 1;");
+    // Final cannot be shadowed
+    expect_core_error("let true = false;");
+    expect_core_error("let final k = 1; let k = 2;");
+    // Immutable cannot be reassigned
+    expect_core_error("let x = 1; x = 2;");
+    // Reassignment failing constraint traps with error
+    expect_core_error("let mut x: 0..=10 = 5; x = 20;");
+}

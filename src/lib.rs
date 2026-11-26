@@ -1,4 +1,5 @@
 pub mod diag;
+pub mod eval;
 pub mod model;
 pub mod syntax;
 
@@ -8,6 +9,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub use diag::{SourceMap, Trap, TrapKind};
+use eval::{Completion, Evaluator};
+use syntax::{lex, parse};
 
 /// Abstraction over host standard I/O used by `_print`, `_write`, and `_input`.
 pub trait IoHandler {
@@ -124,25 +127,39 @@ pub struct RunOutcome {
 
 /// The Dynamic Chirp execution engine.
 pub struct Engine {
-    pub config: EngineConfig,
-    pub sources: SourceMap,
-    pub io: Rc<RefCell<dyn IoHandler>>,
+    pub evaluator: Evaluator,
 }
 
 impl Engine {
     pub fn new(config: EngineConfig, io: Rc<RefCell<dyn IoHandler>>) -> Result<Self, Trap> {
         Ok(Self {
-            config,
-            sources: SourceMap::new(),
-            io,
+            evaluator: Evaluator::new(config, io),
         })
     }
 
+    pub fn sources(&self) -> &SourceMap {
+        &self.evaluator.sources
+    }
+
+    pub fn seed_core_prelude(&mut self) {
+        self.evaluator.seed_core_prelude();
+    }
+
     pub fn eval_source(&mut self, name: &str, src: &str) -> Result<RunOutcome, Trap> {
-        let _file = self.sources.add_file(name, None, src);
-        Err(Trap::error(
-            "interpreter execution is not implemented yet",
-            None,
-        ))
+        let file = self.evaluator.sources.add_file(name, None, src);
+        let tokens = lex(file, src)?;
+        let mod_id = self.evaluator.alloc_module_id();
+        let module = parse(mod_id, &tokens)?;
+        match self.evaluator.eval_module(&module) {
+            Ok(Completion::Value(v)) => Ok(RunOutcome {
+                last_value: Some(v.to_string()),
+            }),
+            Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
+            Err(sig) => Err(self.evaluator.finish_trap(sig)),
+        }
+    }
+
+    pub fn freeze(&mut self) -> model::FrozenWorld {
+        self.evaluator.freeze()
     }
 }

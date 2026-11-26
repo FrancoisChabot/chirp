@@ -1,0 +1,417 @@
+pub mod analysis;
+pub mod call;
+pub mod env;
+pub mod exec;
+pub mod sets;
+pub mod stability;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use crate::diag::{Span, StackFrame, Trap};
+use crate::model::{
+    Computation, EnumDef, FiniteNature, MintId, Nature, Record, Shape, StructDef, Trait,
+    TraitRegistry, Value,
+};
+use crate::syntax::{ast, OriginId};
+use crate::{EngineConfig, IoHandler, SourceMap};
+
+use env::{Binding, Env};
+use stability::StabilityTracker;
+
+/// Normal completion outcome of evaluating a Chirp expression or statement.
+#[derive(Debug, Clone)]
+pub enum Completion {
+    Value(Value),
+    NoValue,
+}
+
+/// Non-local control flow or runtime trap.
+#[derive(Debug, Clone)]
+pub enum Signal {
+    Break(Span),
+    Continue(Span),
+    Trap(Trap),
+}
+
+impl From<Trap> for Signal {
+    fn from(t: Trap) -> Self {
+        Signal::Trap(t)
+    }
+}
+
+pub type EvalResult = Result<Completion, Signal>;
+
+/// Core Dynamic Chirp evaluator state.
+pub struct Evaluator {
+    pub config: EngineConfig,
+    pub sources: SourceMap,
+    pub io: Rc<RefCell<dyn IoHandler>>,
+    pub registry: TraitRegistry,
+    pub env: Env,
+    pub stability: StabilityTracker,
+    pub call_stack: Vec<StackFrame>,
+    pub next_mint_id: u64,
+    pub next_module_id: u32,
+    pub in_boot_mode: bool,
+    pub loaded_modules: HashMap<PathBuf, Value>,
+    pub loading_modules: HashSet<PathBuf>,
+    pub current_dir: Vec<PathBuf>,
+
+    /// Cached struct-definition returned by `_mint_finite(n)` (`{ nature: _nature, values: _list }`).
+    pub mint_finite_result_def: Option<Rc<StructDef>>,
+    /// Active recursion guard for set belonging / belongs_range (paradox protection).
+    pub belongs_depth: usize,
+}
+
+impl Evaluator {
+    pub fn new(config: EngineConfig, io: Rc<RefCell<dyn IoHandler>>) -> Self {
+        Self {
+            config,
+            sources: SourceMap::new(),
+            io,
+            registry: TraitRegistry::new(),
+            env: Env::new(),
+            stability: StabilityTracker::new(),
+            call_stack: Vec::new(),
+            next_mint_id: 1,
+            next_module_id: 0,
+            in_boot_mode: false,
+            loaded_modules: HashMap::new(),
+            loading_modules: HashSet::new(),
+            current_dir: Vec::new(),
+            mint_finite_result_def: None,
+            belongs_depth: 0,
+        }
+    }
+
+    pub fn alloc_module_id(&mut self) -> crate::syntax::ModuleId {
+        let id = crate::syntax::ModuleId(self.next_module_id);
+        self.next_module_id += 1;
+        id
+    }
+
+    pub fn trap_error(&self, msg: impl Into<String>, span: Option<Span>) -> Signal {
+        Signal::Trap(Trap::error(msg, span).with_backtrace(self.call_stack.clone()))
+    }
+
+    pub fn trap_panic(&self, msg: impl Into<String>, span: Option<Span>) -> Signal {
+        Signal::Trap(Trap::panic(msg, span).with_backtrace(self.call_stack.clone()))
+    }
+
+    pub fn finish_trap(&self, sig: Signal) -> Trap {
+        match sig {
+            Signal::Trap(mut t) => {
+                if t.backtrace.is_empty() {
+                    t.backtrace = self.call_stack.clone();
+                }
+                t
+            }
+            Signal::Break(sp) => Trap::error("`break` used outside loop", Some(sp)),
+            Signal::Continue(sp) => Trap::error("`continue` used outside loop", Some(sp)),
+        }
+    }
+
+    /// Seeds basic core names (`int`, `bool`, `char`, `string`, `true`, `false`, `_any`, `_nature`,
+    /// `_trait`, `_lambda`, `_record`, `_shape`) for running core-language tests without `boot/`.
+    pub fn seed_core_prelude(&mut self) {
+        let defs = [
+            ("int", Value::Nature(Nature::Int)),
+            ("bool", Value::Nature(Nature::Bool)),
+            ("char", Value::Nature(Nature::Char)),
+            ("string", Value::Nature(Nature::String)),
+            ("true", Value::Bool(true)),
+            ("false", Value::Bool(false)),
+            ("_any", Value::UniversalSet),
+            ("_nature", Value::Nature(Nature::Nature)),
+            ("_trait", Value::Nature(Nature::Trait)),
+            ("_lambda", Value::Nature(Nature::Computation)),
+            ("_record", Value::Nature(Nature::Record)),
+            ("_shape", Value::Nature(Nature::Shape)),
+        ];
+        for (name, val) in defs {
+            self.env.globals.insert(
+                name.to_string(),
+                Binding {
+                    constraint: Value::Nature(val.nature()),
+                    value: val,
+                    is_mut: false,
+                    is_final: true,
+                    is_pub: true,
+                },
+            );
+        }
+        // Seed `_print`, `_same`, `_nature_of`, `_coextensive` for `--no-boot` core language tests.
+        let one_any = |field: &str| {
+            let mut m = std::collections::BTreeMap::new();
+            m.insert(field.to_string(), Value::UniversalSet);
+            Rc::new(Shape {
+                fields: m,
+                predicate: None,
+            })
+        };
+        let two_any = |a: &str, b: &str| {
+            let mut m = std::collections::BTreeMap::new();
+            m.insert(a.to_string(), Value::UniversalSet);
+            m.insert(b.to_string(), Value::UniversalSet);
+            Rc::new(Shape {
+                fields: m,
+                predicate: None,
+            })
+        };
+        let natives = [
+            ("_print", crate::model::NativeId::IoPrint, one_any("v")),
+            ("_same", crate::model::NativeId::ValuesSame, two_any("left", "right")),
+            ("_nature_of", crate::model::NativeId::NaturesNatureOf, one_any("v")),
+            ("_coextensive", crate::model::NativeId::SetsCoextensive, two_any("left", "right")),
+            ("_is_enumerable", crate::model::NativeId::SetsEnumerable, one_any("s")),
+            ("_is_finite", crate::model::NativeId::SetsFinite, one_any("s")),
+        ];
+        for (idx, (name, id, ps)) in natives.into_iter().enumerate() {
+            let val = Value::Computation(Rc::new(Computation::Native {
+                id,
+                origin: OriginId::Builtin(100 + idx as u32),
+                param_space: ps,
+                param_defaults: Rc::new(Record::empty()),
+                captures: Vec::new(),
+            }));
+            self.env.globals.insert(
+                name.to_string(),
+                Binding {
+                    constraint: Value::Nature(Nature::Computation),
+                    value: val,
+                    is_mut: false,
+                    is_final: true,
+                    is_pub: true,
+                },
+            );
+        }
+    }
+
+    pub fn mint_finite(&mut self, count: usize) -> (Rc<FiniteNature>, Vec<Value>) {
+        let id = MintId(self.next_mint_id);
+        self.next_mint_id += 1;
+        let nat = Rc::new(FiniteNature { id, count });
+        let values = (0..count)
+            .map(|index| {
+                Value::FiniteValue(Rc::new(crate::model::FiniteValue {
+                    nature: nat.clone(),
+                    index,
+                }))
+            })
+            .collect();
+        (nat, values)
+    }
+
+    pub fn get_mint_finite_result_def(&mut self) -> Rc<StructDef> {
+        if let Some(def) = &self.mint_finite_result_def {
+            return def.clone();
+        }
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("nature".to_string(), Value::Nature(Nature::Nature));
+        fields.insert("values".to_string(), Value::Nature(Nature::List));
+        let shape = Rc::new(Shape {
+            fields,
+            predicate: None,
+        });
+        let def = Rc::new(StructDef {
+            origin: OriginId::MINT_FINITE_RESULT,
+            shape,
+            defaults: Rc::new(Record::empty()),
+        });
+        self.mint_finite_result_def = Some(def.clone());
+        def
+    }
+
+    pub fn eval_module(&mut self, module: &ast::Module) -> EvalResult {
+        let mut last = Completion::NoValue;
+        for stmt in &module.entries {
+            last = self.eval_stmt(stmt)?;
+        }
+        Ok(last)
+    }
+
+    /// Evaluates a predicate-lambda expression or statement body inside a fresh frame.
+    pub fn make_trait(&mut self, factory: Value, span: Option<Span>) -> Result<Rc<Trait>, Signal> {
+        let comp = match factory {
+            Value::Computation(c) => c,
+            other => {
+                return Err(self.trap_error(
+                    format!("`_make_trait` expects a computation, got {}", other.nature()),
+                    span,
+                ));
+            }
+        };
+        let ps = comp.param_space();
+        if ps.fields.len() != 1 || ps.predicate.is_some() {
+            return Err(self.trap_error(
+                "`_make_trait` factory must accept a single `_nature` parameter with no whole-record predicate",
+                span,
+            ));
+        }
+        let param_constraint = ps.fields.values().next().unwrap();
+        if !sets::is_universal_or_nature(self, param_constraint) {
+            return Err(self.trap_error(
+                "`_make_trait` factory parameter constraint must accept every `_nature`",
+                span,
+            ));
+        }
+        if !analysis::is_pure(self, &Value::Computation(comp.clone()))
+            || !analysis::is_value_producer(self, &Value::Computation(comp.clone()))
+        {
+            return Err(self.trap_error(
+                "`_make_trait` factory must be a pure value producer",
+                span,
+            ));
+        }
+        Ok(Rc::new(Trait { factory: comp }))
+    }
+
+    pub fn resolve_interface(
+        &mut self,
+        tr: &Rc<Trait>,
+        nat: &Nature,
+        span: Option<Span>,
+    ) -> Result<Rc<StructDef>, Signal> {
+        if let Some(def) = self.registry.get_interface(tr, nat) {
+            return Ok(def);
+        }
+        if self.registry.is_resolving(tr, nat) {
+            return Err(self.trap_error(
+                format!(
+                    "cyclic interface resolution for trait@{} and nature {nat}",
+                    tr.factory.origin()
+                ),
+                span,
+            ));
+        }
+
+        let factory_val = Value::Computation(tr.factory.clone());
+        let param_name = tr
+            .factory
+            .param_space()
+            .fields
+            .keys()
+            .next()
+            .cloned()
+            .ok_or_else(|| self.trap_error("trait factory has no parameter", span))?;
+        let mut rec = std::collections::BTreeMap::new();
+        rec.insert(param_name, Value::Nature(nat.clone()));
+        let arg_rec = Value::Record(Rc::new(Record(rec)));
+
+        self.registry.push_resolving(tr.clone(), nat.clone());
+        // Fresh interface resolution must be registry-stable!
+        self.stability.push(stability::StabilityMode::Strict);
+        let res = call::invoke_computation_raw(self, &tr.factory, arg_rec, span);
+        let stab_res = self.stability.finish_strict(span);
+        self.registry.pop_resolving();
+
+        let val = match res? {
+            Completion::Value(v) => v,
+            Completion::NoValue => {
+                return Err(self.trap_error(
+                    "trait interface factory completed without yielding a struct-definition",
+                    span,
+                ));
+            }
+        };
+        stab_res?;
+
+        let _ = factory_val;
+        match val {
+            Value::Nature(Nature::Struct(def)) => {
+                self.registry.cache_interface(tr, nat, def.clone());
+                Ok(def)
+            }
+            other => Err(self.trap_error(
+                format!(
+                    "trait interface factory must yield a struct-definition, got {}",
+                    other.nature()
+                ),
+                span,
+            )),
+        }
+    }
+
+    pub fn implement_trait(
+        &mut self,
+        tr: &Rc<Trait>,
+        nat: &Nature,
+        impl_val: Value,
+        span: Option<Span>,
+    ) -> Result<(), Signal> {
+        let iface = self.resolve_interface(tr, nat, span)?;
+        let sv = match impl_val {
+            Value::StructValue(s) => s,
+            other => {
+                return Err(self.trap_error(
+                    format!(
+                        "`_implement` expects a struct-value of the resolved interface, got {}",
+                        other.nature()
+                    ),
+                    span,
+                ));
+            }
+        };
+        if !crate::model::same::same_struct_def(&sv.def, &iface) {
+            return Err(self.trap_error(
+                format!(
+                    "`_implement` implementation has nature {}, expected resolved interface {}",
+                    Nature::Struct(sv.def.clone()),
+                    Nature::Struct(iface)
+                ),
+                span,
+            ));
+        }
+
+        if let Some(existing) = self.registry.get_implementation(tr, nat) {
+            if crate::model::same(
+                &Value::StructValue(existing),
+                &Value::StructValue(sv),
+            ) {
+                return Ok(());
+            }
+            return Err(self.trap_error(
+                format!(
+                    "conflicting implementation for trait@{} on nature {nat}",
+                    tr.factory.origin()
+                ),
+                span,
+            ));
+        }
+
+        if self.registry.is_trait_sealed(tr) {
+            return Err(self.trap_error(
+                format!(
+                    "cannot implement sealed trait@{} on nature {nat}",
+                    tr.factory.origin()
+                ),
+                span,
+            ));
+        }
+        self.registry.insert_implementation(tr, nat, sv);
+        Ok(())
+    }
+
+    /// Freezes the trait registry and exports a [`FrozenWorld`] snapshot for Static Chirp.
+    pub fn freeze(&mut self) -> crate::model::FrozenWorld {
+        self.registry.freeze();
+        let globals = self
+            .env
+            .globals
+            .iter()
+            .map(|(k, b)| (k.clone(), b.value.clone()))
+            .collect();
+        crate::model::FrozenWorld {
+            registry: self.registry.clone(),
+            globals,
+        }
+    }
+}
+
+/// Helper for `enum` / `struct` validation in callers.
+pub fn enum_has_symbol(def: &EnumDef, sym: &str) -> bool {
+    def.symbols.contains(sym)
+}

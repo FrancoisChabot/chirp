@@ -1,0 +1,632 @@
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use crate::diag::{Span, StackFrame};
+use crate::eval::env::Binding;
+use crate::eval::stability::StabilityMode;
+use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
+use crate::model::set::StructInputSet;
+use crate::model::{
+    same, same_nature, Computation, NativeId, Nature, Record, Shape, StructValue, Value,
+};
+
+#[derive(Debug, Clone)]
+pub enum ResolvedCallArgs {
+    Empty,
+    SingleUnnamed(Value),
+    Named(BTreeMap<String, Value>),
+}
+
+/// Completes `supplied` against `shape` and `defaults` under strict registry stability (`02_exec_model.md`).
+pub fn record_completion(
+    eval: &mut Evaluator,
+    shape: &Shape,
+    defaults: &Record,
+    supplied: &BTreeMap<String, Value>,
+    span: Option<Span>,
+) -> Result<Record, Signal> {
+    // 1. Each supplied key MUST name a declared field of `shape`.
+    for key in supplied.keys() {
+        if !shape.fields.contains_key(key) {
+            return Err(eval.trap_error(
+                format!("unknown field `{key}` in record completion"),
+                span,
+            ));
+        }
+    }
+
+    // 2. Fill omitted fields from `defaults`.
+    let mut completed = BTreeMap::new();
+    for key in shape.fields.keys() {
+        if let Some(val) = supplied.get(key) {
+            completed.insert(key.clone(), val.clone());
+        } else if let Some(def_val) = defaults.0.get(key) {
+            completed.insert(key.clone(), def_val.clone());
+        } else {
+            return Err(eval.trap_error(
+                format!("missing required argument/field `{key}`"),
+                span,
+            ));
+        }
+    }
+
+    // 3. Validate completed record belongs to `shape` under strict registry stability.
+    let rec_val = Value::Record(Rc::new(Record(completed.clone())));
+    eval.stability.push(StabilityMode::Strict);
+    let ok = sets::belongs(eval, &rec_val, &Value::Shape(Rc::new(shape.clone())), span);
+    let stab = eval.stability.finish_strict(span);
+    let passed = ok?;
+    stab?;
+
+    if !passed {
+        return Err(eval.trap_error(
+            format!("record {rec_val} does not belong to target parameter/struct shape"),
+            span,
+        ));
+    }
+
+    Ok(Record(completed))
+}
+
+/// Resolves `(param_space, param_defaults)` for any callable value.
+pub fn resolve_callable_signature(
+    eval: &mut Evaluator,
+    callee: &Value,
+    span: Option<Span>,
+) -> Result<(Rc<Shape>, Rc<Record>), Signal> {
+    // Post-bootstrap protocol dispatch when `_Callable` is registered:
+    if let Some(callable_trait) = eval.registry.callable_trait.clone() {
+        let nat = callee.nature();
+        let Some(impl_sv) = eval.registry.get_implementation(&callable_trait, &nat) else {
+            return Err(eval.trap_error(
+                format!("value of nature {nat} does not implement `_Callable`"),
+                span,
+            ));
+        };
+        // Fast path for core `_lambda` / `_nature` avoids infinite recursion when calling `_Callable`'s own wrappers
+        // unless overridden by a user-defined struct nature.
+        if !matches!(callee, Value::Computation(_) | Value::Nature(_)) {
+            let mut args = BTreeMap::new();
+            args.insert("self".to_string(), callee.clone());
+            let arg_rec = Value::Record(Rc::new(Record(args)));
+
+            let ps_fn = impl_sv.members.get("param_space").ok_or_else(|| {
+                eval.trap_error("`_Callable` implementation missing `param_space`", span)
+            })?;
+            let pd_fn = impl_sv.members.get("param_defaults").ok_or_else(|| {
+                eval.trap_error("`_Callable` implementation missing `param_defaults`", span)
+            })?;
+
+            let ps_val = match invoke_value_direct(eval, ps_fn, arg_rec.clone(), span)? {
+                Completion::Value(Value::Shape(s)) => s,
+                Completion::Value(other) => {
+                    return Err(eval.trap_error(
+                        format!("`_Callable.param_space` must yield a shape, got {}", other.nature()),
+                        span,
+                    ));
+                }
+                Completion::NoValue => {
+                    return Err(eval.trap_error(
+                        "`_Callable.param_space` completed without yielding a shape",
+                        span,
+                    ));
+                }
+            };
+
+            let pd_val = match invoke_value_direct(eval, pd_fn, arg_rec, span)? {
+                Completion::Value(Value::Record(r)) => r,
+                Completion::Value(other) => {
+                    return Err(eval.trap_error(
+                        format!("`_Callable.param_defaults` must yield a record, got {}", other.nature()),
+                        span,
+                    ));
+                }
+                Completion::NoValue => {
+                    return Err(eval.trap_error(
+                        "`_Callable.param_defaults` completed without yielding a record",
+                        span,
+                    ));
+                }
+            };
+            // Obligation check: every default key must be a field of `ps_val` and belong to its constraint.
+            for (k, dv) in &pd_val.0 {
+                let Some(fc) = ps_val.fields.get(k) else {
+                    return Err(eval.trap_error(
+                        format!("`_Callable.param_defaults` contains undeclared field `{k}`"),
+                        span,
+                    ));
+                };
+                if !sets::belongs(eval, dv, fc, span)? {
+                    return Err(eval.trap_error(
+                        format!("`_Callable.param_defaults` value for `{k}` does not belong to its field constraint"),
+                        span,
+                    ));
+                }
+            }
+            return Ok((ps_val, pd_val));
+        }
+    }
+
+    match callee {
+        Value::Computation(c) => {
+            let defaults = c
+                .param_defaults()
+                .cloned()
+                .unwrap_or_else(|| Rc::new(Record::empty()));
+            Ok((c.param_space().clone(), defaults))
+        }
+        Value::Nature(nat) => Ok((
+            Rc::new(construction_args_shape(nat)),
+            Rc::new(Record::empty()),
+        )),
+        other => Err(eval.trap_error(
+            format!("value of nature {} is not callable", other.nature()),
+            span,
+        )),
+    }
+}
+
+pub fn construction_args_shape(nat: &Nature) -> Shape {
+    let mut fields = BTreeMap::new();
+    match nat {
+        Nature::Struct(def) => {
+            fields.insert(
+                "fields".to_string(),
+                Value::StructInputSet(Rc::new(StructInputSet(def.clone()))),
+            );
+        }
+        _ => {
+            // Non-struct natures cannot be constructed (`{}` has zero values).
+            fields.insert(
+                "fields".to_string(),
+                Value::EnumeratedSet(Rc::new(crate::model::EnumeratedSet::empty())),
+            );
+        }
+    }
+    Shape {
+        fields,
+        predicate: None,
+    }
+}
+
+/// Calls `callee` with `args` (empty, single unnamed, or named arguments).
+pub fn call_callable(
+    eval: &mut Evaluator,
+    callee: &Value,
+    args: ResolvedCallArgs,
+    span: Option<Span>,
+) -> EvalResult {
+    let (param_space, param_defaults) = resolve_callable_signature(eval, callee, span)?;
+
+    let supplied = match args {
+        ResolvedCallArgs::Empty => BTreeMap::new(),
+        ResolvedCallArgs::Named(map) => map,
+        ResolvedCallArgs::SingleUnnamed(arg_val) => {
+            let target_param = resolve_single_arg_param(eval, &param_space, &param_defaults, span)?;
+            let mut map = BTreeMap::new();
+            map.insert(target_param, arg_val);
+            map
+        }
+    };
+
+    let completed = record_completion(eval, &param_space, &param_defaults, &supplied, span)?;
+    let arg_record = Value::Record(Rc::new(completed));
+
+    invoke_value_direct(eval, callee, arg_record, span)
+}
+
+/// Resolves the single-argument shorthand target parameter (`03_core_language.md#single-argument-calls`).
+pub fn resolve_single_arg_param(
+    eval: &Evaluator,
+    param_space: &Shape,
+    param_defaults: &Record,
+    span: Option<Span>,
+) -> Result<String, Signal> {
+    if param_space.fields.len() == 1 {
+        return Ok(param_space.fields.keys().next().unwrap().clone());
+    }
+    let non_default: Vec<&String> = param_space
+        .fields
+        .keys()
+        .filter(|k| !param_defaults.0.contains_key(*k))
+        .collect();
+    if non_default.len() == 1 {
+        Ok(non_default[0].clone())
+    } else {
+        Err(eval.trap_error(
+            format!(
+                "ambiguous or invalid single-argument call: callable has {} parameters and {} non-default parameters",
+                param_space.fields.len(),
+                non_default.len()
+            ),
+            span,
+        ))
+    }
+}
+
+/// Invokes a callable directly with an already-constructed argument record (checking `param_space` admission).
+pub fn invoke_value_direct(
+    eval: &mut Evaluator,
+    callee: &Value,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    if eval.call_stack.len() >= eval.config.max_call_depth {
+        return Err(eval.trap_error(
+            format!(
+                "maximum call depth ({}) exceeded",
+                eval.config.max_call_depth
+            ),
+            span,
+        ));
+    }
+
+    match callee {
+        Value::Computation(comp) => {
+            // Check argument belongs to parameter space under Strict stability.
+            eval.stability.push(StabilityMode::Strict);
+            let ok = sets::belongs(
+                eval,
+                &arg_record,
+                &Value::Shape(comp.param_space().clone()),
+                span,
+            );
+            let stab = eval.stability.finish_strict(span);
+            if !ok? {
+                return Err(eval.trap_error(
+                    format!("argument {arg_record} does not belong to callable's parameter space"),
+                    span,
+                ));
+            }
+            stab?;
+            invoke_computation_raw(eval, comp, arg_record, span)
+        }
+        Value::Nature(nat) => {
+            let space = construction_args_shape(nat);
+            eval.stability.push(StabilityMode::Strict);
+            let ok = sets::belongs(eval, &arg_record, &Value::Shape(Rc::new(space)), span);
+            let stab = eval.stability.finish_strict(span);
+            if !ok? {
+                return Err(eval.trap_error(
+                    format!("argument {arg_record} is invalid for constructing nature {nat}"),
+                    span,
+                ));
+            }
+            stab?;
+            construct_nature(eval, nat, &arg_record, span).map(Completion::Value)
+        }
+        other => {
+            // Post-bootstrap user-defined `_Callable` nature dispatch.
+            let Some(callable_trait) = eval.registry.callable_trait.clone() else {
+                return Err(eval.trap_error(
+                    format!("value of nature {} is not callable", other.nature()),
+                    span,
+                ));
+            };
+            let nat = other.nature();
+            let Some(impl_sv) = eval.registry.get_implementation(&callable_trait, &nat) else {
+                return Err(eval.trap_error(
+                    format!("value of nature {nat} does not implement `_Callable`"),
+                    span,
+                ));
+            };
+            let (ps, _) = resolve_callable_signature(eval, other, span)?;
+            eval.stability.push(StabilityMode::Strict);
+            let ok = sets::belongs(eval, &arg_record, &Value::Shape(ps), span);
+            let stab = eval.stability.finish_strict(span);
+            if !ok? {
+                return Err(eval.trap_error(
+                    format!("argument {arg_record} does not belong to callable's parameter space"),
+                    span,
+                ));
+            }
+            stab?;
+
+            // Query `result_space` at entry for dynamic obligation verification when invoke returns a value.
+            let rs_fn = impl_sv.members.get("result_space").cloned();
+            let invoke_fn = impl_sv.members.get("invoke").ok_or_else(|| {
+                eval.trap_error("`_Callable` implementation missing `invoke`", span)
+            })?;
+
+            let mut wrapper_args = BTreeMap::new();
+            wrapper_args.insert("self".to_string(), other.clone());
+            wrapper_args.insert("params".to_string(), arg_record.clone());
+            let wrapper_rec = Value::Record(Rc::new(Record(wrapper_args)));
+
+            let res = invoke_value_direct(eval, invoke_fn, wrapper_rec, span)?;
+            if let (Completion::Value(yielded), Some(rs_callable)) = (&res, rs_fn) {
+                let mut rs_args = BTreeMap::new();
+                rs_args.insert("self".to_string(), other.clone());
+                rs_args.insert(
+                    "params".to_string(),
+                    Value::EnumeratedSet(Rc::new(crate::model::EnumeratedSet(vec![arg_record]))),
+                );
+                let rs_rec = Value::Record(Rc::new(Record(rs_args)));
+                if let Completion::Value(reported_range) =
+                    invoke_value_direct(eval, &rs_callable, rs_rec, span)?
+                {
+                    if !sets::belongs(eval, yielded, &reported_range, span)? {
+                        return Err(eval.trap_error(
+                            format!(
+                                "obligation violation: `_Callable.invoke` yielded {yielded}, which does not belong to reported `result_space` {reported_range}"
+                            ),
+                            span,
+                        ));
+                    }
+                }
+            }
+            Ok(res)
+        }
+    }
+}
+
+/// Executes a `Computation` directly given a validated `arg_record` (does NOT re-check `param_space`).
+pub fn invoke_computation_raw(
+    eval: &mut Evaluator,
+    comp: &Rc<Computation>,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    if eval.call_stack.len() >= eval.config.max_call_depth {
+        return Err(eval.trap_error(
+            format!(
+                "maximum call depth ({}) exceeded",
+                eval.config.max_call_depth
+            ),
+            span,
+        ));
+    }
+
+    match comp.as_ref() {
+        Computation::UserLambda {
+            origin,
+            param_space,
+            captures,
+            body,
+            ..
+        } => {
+            let Value::Record(rec) = &arg_record else {
+                return Err(eval.trap_error("expected record argument for lambda", span));
+            };
+            eval.call_stack.push(StackFrame {
+                name: format!("lambda@{origin}"),
+                span,
+            });
+            eval.env.push_frame();
+            for (cname, cval) in captures {
+                let constraint = eval
+                    .env
+                    .globals
+                    .get(cname)
+                    .map(|b| b.constraint.clone())
+                    .unwrap_or_else(|| Value::Nature(cval.nature()));
+                eval.env.declare_internal(
+                    cname.clone(),
+                    Binding {
+                        value: cval.clone(),
+                        constraint,
+                        is_mut: false,
+                        is_final: false,
+                        is_pub: false,
+                    },
+                );
+            }
+            for (pname, pconstraint) in &param_space.fields {
+                let pval = rec
+                    .0
+                    .get(pname)
+                    .ok_or_else(|| eval.trap_error(format!("missing parameter `{pname}`"), span))?
+                    .clone();
+                eval.env.declare_internal(
+                    pname.clone(),
+                    Binding {
+                        value: pval,
+                        constraint: pconstraint.clone(),
+                        is_mut: false,
+                        is_final: false,
+                        is_pub: false,
+                    },
+                );
+            }
+
+            let res = eval.eval_lambda_body_stmt(body);
+            eval.env.pop_frame();
+            eval.call_stack.pop();
+            res
+        }
+        Computation::PredicateLambda {
+            origin,
+            param_space,
+            captures,
+            expr,
+        } => {
+            let Value::Record(rec) = &arg_record else {
+                return Err(eval.trap_error("expected record argument for predicate", span));
+            };
+            eval.call_stack.push(StackFrame {
+                name: format!("predicate@{origin}"),
+                span,
+            });
+            eval.env.push_frame();
+            for (cname, cval) in captures {
+                eval.env.declare_internal(
+                    cname.clone(),
+                    Binding {
+                        value: cval.clone(),
+                        constraint: Value::Nature(cval.nature()),
+                        is_mut: false,
+                        is_final: false,
+                        is_pub: false,
+                    },
+                );
+            }
+            for (pname, pconstraint) in &param_space.fields {
+                let pval = rec
+                    .0
+                    .get(pname)
+                    .ok_or_else(|| eval.trap_error(format!("missing field `{pname}`"), span))?
+                    .clone();
+                eval.env.declare_internal(
+                    pname.clone(),
+                    Binding {
+                        value: pval,
+                        constraint: pconstraint.clone(),
+                        is_mut: false,
+                        is_final: false,
+                        is_pub: false,
+                    },
+                );
+            }
+
+            let res = eval.eval_value(expr).map(Completion::Value);
+            eval.env.pop_frame();
+            eval.call_stack.pop();
+            res
+        }
+        Computation::Native { id, captures, .. } => {
+            eval.call_stack.push(StackFrame {
+                name: id.name().to_string(),
+                span,
+            });
+            let res = invoke_native(eval, *id, captures, arg_record, span);
+            eval.call_stack.pop();
+            res
+        }
+    }
+}
+
+pub fn construct_nature(
+    eval: &mut Evaluator,
+    nat: &Nature,
+    arg_record: &Value,
+    span: Option<Span>,
+) -> Result<Value, Signal> {
+    let Nature::Struct(def) = nat else {
+        return Err(eval.trap_error(
+            format!("nature {nat} cannot be constructed directly"),
+            span,
+        ));
+    };
+    let Value::Record(wrapper) = arg_record else {
+        return Err(eval.trap_error("expected constructor argument record", span));
+    };
+    let Some(Value::Record(fields_rec)) = wrapper.0.get("fields") else {
+        return Err(eval.trap_error("constructor missing `fields` record", span));
+    };
+
+    let completed = record_completion(eval, &def.shape, &def.defaults, &fields_rec.0, span)?;
+    Ok(Value::StructValue(Rc::new(StructValue {
+        def: def.clone(),
+        members: completed.0,
+    })))
+}
+
+/// Core native dispatch (populated with full `__chirp_boot` intrinsics in Phase 5).
+fn invoke_native(
+    eval: &mut Evaluator,
+    id: NativeId,
+    _captures: &[Value],
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    let Value::Record(rec) = &arg_record else {
+        return Err(eval.trap_error("expected record argument for native call", span));
+    };
+    match id {
+        NativeId::ValuesSame => {
+            let l = rec.0.get("left").unwrap();
+            let r = rec.0.get("right").unwrap();
+            Ok(Completion::Value(Value::Bool(same(l, r))))
+        }
+        NativeId::NaturesNatureOf => {
+            let v = rec.0.get("v").or_else(|| rec.0.values().next()).unwrap();
+            Ok(Completion::Value(Value::Nature(v.nature())))
+        }
+        NativeId::NaturesIsStructNature => {
+            let v = rec.0.get("v").or_else(|| rec.0.values().next()).unwrap();
+            Ok(Completion::Value(Value::Bool(
+                matches!(v, Value::Nature(n) if n.is_struct()),
+            )))
+        }
+        NativeId::NaturesConstructionArgs => {
+            let v = rec.0.values().next().unwrap();
+            let Value::Nature(n) = v else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            Ok(Completion::Value(Value::Shape(Rc::new(
+                construction_args_shape(n),
+            ))))
+        }
+        NativeId::NaturesConstructionDefaults => {
+            Ok(Completion::Value(Value::Record(Rc::new(Record::empty()))))
+        }
+        NativeId::NaturesConstruct => {
+            let nat = rec.0.get("nature").unwrap();
+            let params = rec.0.get("params").unwrap();
+            let Value::Nature(n) = nat else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            construct_nature(eval, n, params, span).map(Completion::Value)
+        }
+        NativeId::SetsNaturesInSet => {
+            let s = rec.0.values().next().unwrap();
+            sets::natures_in_set(eval, s, eval.config.proof_budget, span).map(Completion::Value)
+        }
+        NativeId::SetsEnumerable => {
+            let s = rec.0.values().next().unwrap();
+            Ok(Completion::Value(Value::Bool(sets::is_enumerable(eval, s))))
+        }
+        NativeId::SetsFinite => {
+            let s = rec.0.values().next().unwrap();
+            Ok(Completion::Value(Value::Bool(sets::is_finite(eval, s))))
+        }
+        NativeId::SetsCoextensive => {
+            let l = rec.0.get("left").unwrap();
+            let r = rec.0.get("right").unwrap();
+            Ok(Completion::Value(Value::Bool(sets::coextensive(eval, l, r, span)?)))
+        }
+        NativeId::SetsIsSet => {
+            let v = rec.0.values().next().unwrap();
+            Ok(Completion::Value(Value::Bool(sets::is_set(eval, v))))
+        }
+        NativeId::ComputePromise => {
+            let cond = rec.0.values().next().unwrap();
+            match cond {
+                Value::Bool(true) => Ok(Completion::NoValue),
+                Value::Bool(false) => Err(eval.trap_panic("promise failed", span)),
+                other => Err(eval.trap_error(
+                    format!("`_promise` requires a bool, got {}", other.nature()),
+                    span,
+                )),
+            }
+        }
+        NativeId::IoPrint => {
+            let v = rec.0.values().next().unwrap();
+            eval.io.borrow_mut().print(&v.to_string());
+            Ok(Completion::NoValue)
+        }
+        NativeId::IoWrite => {
+            let v = rec.0.values().next().unwrap();
+            eval.io.borrow_mut().write(&v.to_string());
+            Ok(Completion::NoValue)
+        }
+        NativeId::ComputeIsPure => {
+            let v = rec.0.values().next().unwrap();
+            Ok(Completion::Value(Value::Bool(analysis::is_pure(eval, v))))
+        }
+        NativeId::ComputeIsTerminating => {
+            let v = rec.0.values().next().unwrap();
+            Ok(Completion::Value(Value::Bool(analysis::is_terminating(
+                eval, v,
+            ))))
+        }
+        _ => {
+            // Check equality helper on Nature when needed
+            let _ = same_nature;
+            Err(eval.trap_error(
+                format!("native intrinsic `{}` is not registered yet", id.name()),
+                span,
+            ))
+        }
+    }
+}

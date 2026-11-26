@@ -41,7 +41,7 @@ fn trap_kind_display() {
 }
 
 #[test]
-fn harness_reports_error_on_stub_eval() {
-    let trap = common::expect_error("let x = 1;");
+fn harness_reports_error_on_undefined_binding() {
+    let trap = common::expect_error("let x = undefined_name;");
     assert_eq!(trap.kind, TrapKind::Error);
 }

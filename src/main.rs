@@ -190,7 +190,7 @@ fn main() {
             }
         }
         Err(trap) => {
-            eprintln!("{}", trap.render(&engine.sources));
+            eprintln!("{}", trap.render(engine.sources()));
             let code = match trap.kind {
                 TrapKind::Error => 1,
                 TrapKind::Panic => 101,

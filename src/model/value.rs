@@ -274,6 +274,7 @@ pub enum Value {
     RangeSet(Rc<RangeSet>),
     StructInputSet(Rc<StructInputSet>),
     DerefSet(Rc<DerefSet>),
+    UniversalSet,
 }
 
 impl Value {
@@ -299,6 +300,7 @@ impl Value {
             Value::RangeSet(_) => Nature::RangeSet,
             Value::StructInputSet(_) => Nature::StructInputSet,
             Value::DerefSet(_) => Nature::DerefSet,
+            Value::UniversalSet => Nature::UniversalSet,
         }
     }
 
@@ -406,6 +408,7 @@ impl fmt::Display for Value {
             }
             Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
             Value::DerefSet(inner) => write!(f, "->{}", inner.0),
+            Value::UniversalSet => write!(f, "_any"),
         }
     }
 }
