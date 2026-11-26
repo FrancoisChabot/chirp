@@ -11,10 +11,21 @@ use crate::syntax::ast::{BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, Una
 
 /// Conservative purity check (`_is_pure`).
 pub fn is_pure(eval: &Evaluator, v: &Value) -> bool {
-    let Value::Computation(comp) = v else {
-        return false;
-    };
-    is_comp_pure(eval, comp)
+    match v {
+        Value::Computation(comp) => is_comp_pure(eval, comp),
+        Value::Nature(_) => true,
+        other => {
+            if let Some(callable_trait) = &eval.registry.callable_trait {
+                if let Some(impl_sv) = eval.registry.get_implementation(callable_trait, &other.nature())
+                {
+                    if let Some(invoke_fn) = impl_sv.members.get("invoke") {
+                        return is_pure(eval, invoke_fn);
+                    }
+                }
+            }
+            false
+        }
+    }
 }
 
 pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
@@ -347,19 +358,27 @@ fn expr_is_terminating(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Valu
 /// Checks whether a value is definitively a value producer (`Some(true)`), definitively NOT
 /// a value producer (`Some(false)`), or undecided (`None`).
 pub fn classify_value_producer(eval: &Evaluator, v: &Value) -> Option<bool> {
-    let Value::Computation(comp) = v else {
-        if matches!(v, Value::Nature(_)) {
-            return Some(true);
-        }
-        return None;
-    };
-    match comp.as_ref() {
-        Computation::Native { id, .. } => Some(id.is_value_producer()),
-        Computation::PredicateLambda { .. } => Some(true),
-        Computation::UserLambda { body, captures, .. } => {
-            let cap_map: HashMap<&str, &Value> =
-                captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            classify_stmt_value_producer(eval, body, &cap_map)
+    match v {
+        Value::Computation(comp) => match comp.as_ref() {
+            Computation::Native { id, .. } => Some(id.is_value_producer()),
+            Computation::PredicateLambda { .. } => Some(true),
+            Computation::UserLambda { body, captures, .. } => {
+                let cap_map: HashMap<&str, &Value> =
+                    captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
+                classify_stmt_value_producer(eval, body, &cap_map)
+            }
+        },
+        Value::Nature(_) => Some(true),
+        other => {
+            if let Some(callable_trait) = &eval.registry.callable_trait {
+                if let Some(impl_sv) = eval.registry.get_implementation(callable_trait, &other.nature())
+                {
+                    if let Some(invoke_fn) = impl_sv.members.get("invoke") {
+                        return classify_value_producer(eval, invoke_fn);
+                    }
+                }
+            }
+            None
         }
     }
 }
@@ -429,6 +448,31 @@ fn classify_expr_value_producer(
     }
 }
 
+pub fn is_range_producer(eval: &Evaluator, v: &Value) -> bool {
+    is_pure(eval, v) && is_value_producer(eval, v)
+}
+
+pub fn is_predicate(eval: &mut Evaluator, v: &Value) -> bool {
+    if !is_range_producer(eval, v) {
+        return false;
+    }
+    let Value::Computation(comp) = v else {
+        return false;
+    };
+    let ps = Value::Shape(comp.param_space().clone());
+    let Ok(range) = lambda_result_space(eval, comp, &ps, None) else {
+        return false;
+    };
+    let bool_set = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+        Value::Bool(true),
+        Value::Bool(false),
+    ])));
+    matches!(
+        sets::try_subset(eval, &range, &bool_set, eval.config.proof_budget, None),
+        Ok(Some(true))
+    )
+}
+
 /// Conservative value-range analysis for a computation over argument set `params`.
 pub fn lambda_result_space(
     eval: &mut Evaluator,
@@ -475,7 +519,18 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::SetsEnumerable
         | NativeId::SetsFinite
         | NativeId::SetsCoextensive
-        | NativeId::SetsIsSet => Value::Nature(Nature::Bool),
+        | NativeId::SetsIsSet
+        | NativeId::ComputeIsPredicate
+        | NativeId::ComputeIsRangeProducer
+        | NativeId::BuiltinSetBelongs => Value::Nature(Nature::Bool),
+        NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                Value::Bool(true),
+                Value::Bool(false),
+            ]))),
+        ]))),
         NativeId::NaturesNatureOf | NativeId::TraitsMake => Value::Nature(Nature::Nature),
         NativeId::NaturesConstructionArgs | NativeId::ComputeLambdaParamSpace => {
             Value::Nature(Nature::Shape)

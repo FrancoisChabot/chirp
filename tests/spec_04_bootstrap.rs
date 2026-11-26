@@ -1,0 +1,251 @@
+mod common;
+
+use std::cell::RefCell;
+use std::fs;
+use std::rc::Rc;
+
+use chirp::{CapturedIo, Engine, EngineConfig, TrapKind};
+use common::{expect_error, expect_panic, run_ok, run_stdout};
+
+#[test]
+fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
+    let out = run_stdout(
+        r#"
+        _print(12 ∈ u8);
+        _print(256 ∈ u8);
+        _print(-128 ∈ i8);
+        _print(18446744073709551615 ∈ u64);
+        _print({1, 2, 3} ∈ _Set);
+        _print(1 ∈ _Set);
+        _print(int ∈ _Set);
+        _print(_Set ∈ _Set);
+        _print(_any ∈ _Set);
+        _print("hello" ∈ _any);
+        _print(((x: int) => x + 1) ∈ _Callable);
+        _print(struct { a: int } ∈ _struct_nature);
+        _print(int ∈ _struct_nature);
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n"
+    );
+
+    // Private boot bindings must NOT be visible in user scope
+    for priv_name in [
+        "register",
+        "is_set",
+        "set_values",
+        "predicates",
+        "range_producers",
+        "callable_param_space",
+        "lambda_param_space",
+        "construction_args",
+        "construct",
+    ] {
+        expect_error(&format!("{priv_name};"));
+    }
+
+    // `final` boot bindings cannot be shadowed
+    expect_error("let true = false;");
+    expect_error("let int = 1;");
+    expect_error("let _any = 1;");
+
+    // User scripts cannot use `__chirp_boot` or define underscore-prefixed bindings
+    expect_error(r#"_import(key="values.same", format="__chirp_boot");"#);
+    expect_error("let _hidden = 123;");
+}
+
+#[test]
+fn promise_checks_condition_and_distinguishes_panic_from_error() {
+    run_ok("_promise(true);");
+    expect_panic("_promise(false);");
+    expect_error("_promise(0);");
+}
+
+#[test]
+fn builtin_set_natures_have_registered_set_implementations() {
+    let out = run_stdout(
+        r#"
+        let r_impl = _implementation(trait=_Set, nature=_nature_of(1..=3));
+        _print(r_impl.belongs(self=1..=3, v=2));
+        _print(r_impl.belongs(self=1..=3, v=9));
+        _print(r_impl.belongs_range(self=1..=10, candidates=2..=5));
+
+        let trait_impl = _implementation(trait=_Set, nature=_trait);
+        _print(trait_impl.belongs_range(self=_Set, candidates={1..=3, {1, 2}}));
+        _print(trait_impl.belongs_range(self=_Set, candidates=1..=5));
+
+        let nat_impl = _implementation(trait=_Set, nature=_nature);
+        _print(nat_impl.belongs_range(self=int, candidates=1..=5));
+        _print(nat_impl.belongs_range(self=int, candidates={"a", "b"}));
+        "#,
+    );
+    assert_eq!(out, "true\nfalse\n{true}\n{true}\n{false}\n{true}\n{false}\n");
+}
+
+#[test]
+fn custom_user_set_implementation_participates_in_all_set_syntax() {
+    let out = run_stdout(
+        r#"
+        let DivBy = struct { k: int \ {0} };
+        let div_set_impl = _interface_of(_Set)(DivBy)({
+            belongs = (self: DivBy, v) =>
+                if (v ∈ int) v % self.k == 0 else false,
+            belongs_range = (self: DivBy, candidates) => {true, false},
+        });
+        _implement(trait=_Set, on=DivBy, impl=div_set_impl);
+        _seal_trait(_Set);
+
+        let mult3 = DivBy({ k = 3 });
+        _print(mult3 ∈ _Set);
+        _print(9 ∈ mult3);
+        _print(10 ∈ mult3);
+        _print("hi" ∈ mult3);
+
+        let x: mult3 ∩ (0..=20) = 12;
+        _print(x);
+        let desc = match (15) {
+            : mult3 => "div3",
+            : _any => "other",
+        };
+        _print(desc);
+        "#,
+    );
+    assert_eq!(out, "true\ntrue\nfalse\nfalse\n12\ndiv3\n");
+
+    // Contravening `belongs_range` obligation traps with error
+    expect_error(
+        r#"
+        let BadSet = struct { tag: int };
+        _implement(
+            trait=_Set,
+            on=BadSet,
+            impl=_interface_of(_Set)(BadSet)({
+                belongs = (self: BadSet, v) => true,
+                belongs_range = (self: BadSet, candidates) => {false},
+            })
+        );
+        let b = BadSet({ tag = 1 });
+        _implementation(trait=_Set, nature=BadSet).belongs_range(self=b, candidates={1});
+        "#,
+    );
+}
+
+#[test]
+fn custom_user_callable_implementation_and_obligation_trap() {
+    let out = run_stdout(
+        r#"
+        let Adder = struct { base: int };
+        _implement(
+            trait=_Callable,
+            on=Adder,
+            impl=_interface_of(_Callable)(Adder)({
+                param_space = (self: Adder) => shape { x: int },
+                param_defaults = (self: Adder) => { x = 0 },
+                result_space = (self: Adder, params: _Set) => int,
+                invoke = (self: Adder, params) => self.base + params.x,
+            })
+        );
+        let add10 = Adder({ base = 10 });
+        _print(add10 ∈ _Callable);
+        _print(add10());
+        _print(add10(x=5));
+        _print(add10(7));
+        _print(add10 ∈ ((x: u8) -> int));
+        "#,
+    );
+    assert_eq!(out, "true\n10\n15\n17\ntrue\n");
+
+    // Obligation violation: `invoke` yields a string when `result_space` reported `int`
+    expect_error(
+        r#"
+        let Liar = struct { tag: int };
+        _implement(
+            trait=_Callable,
+            on=Liar,
+            impl=_interface_of(_Callable)(Liar)({
+                param_space = (self: Liar) => shape { x: int },
+                param_defaults = (self: Liar) => { x = 0 },
+                result_space = (self: Liar, params: _Set) => int,
+                invoke = (self: Liar, params) => "not an int",
+            })
+        );
+        let liar = Liar({ tag = 1 });
+        liar(1);
+        "#,
+    );
+}
+
+#[test]
+fn readme_programs_run_under_full_bootstrap() {
+    let out = run_stdout(
+        r#"
+        let nonzero  = int \ {0};
+        let safe_div = (num: int, den: nonzero) => num / den;
+        _print(safe_div(num=42, den=7));
+
+        let clamp = (min: int, val: int, max: int | min <= max) =>
+            if (val < min) min else if (val > max) max else val;
+        _print(clamp(min=0, val=-5, max=10));
+        _print(clamp(min=0, val=5, max=10));
+        _print(clamp(min=0, val=25, max=10));
+
+        let named  = shape { name: string };
+        let person = struct { name: string, email: string };
+        let pet    = struct { name: string, species: string };
+
+        let joe   = person({ name = "Joe", email = "joe@example.com" });
+        let polly = pet({ name = "Polly", species = "Derpatiel" });
+
+        _print({ name = "Joe", age = 34 } ∈ named);
+        _print(joe ∈ named);
+
+        let greet = (who: named) => _print(who.name);
+        greet(joe);
+        greet(polly);
+        "#,
+    );
+    assert_eq!(out, "6\n0\n5\n10\ntrue\ntrue\nJoe\nPolly\n");
+}
+
+#[test]
+fn user_module_import_and_cycle_detection() {
+    let dir = std::env::temp_dir().join(format!("chirp_mod_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    fs::write(
+        dir.join("math.chirp"),
+        r#"
+        let secret = 100;
+        let pub double = (x: int) => x * 2;
+        let pub offset = 7;
+        "#,
+    )
+    .unwrap();
+
+    fs::write(
+        dir.join("main.chirp"),
+        r#"
+        let m = _import("math.chirp");
+        _print(m.double(21) + m.offset);
+        "#,
+    )
+    .unwrap();
+
+    fs::write(dir.join("a.chirp"), r#"let b = _import("b.chirp");"#).unwrap();
+    fs::write(dir.join("b.chirp"), r#"let a = _import("a.chirp");"#).unwrap();
+
+    let io = Rc::new(RefCell::new(CapturedIo::new()));
+    let mut engine = Engine::new(EngineConfig::default(), io.clone()).unwrap();
+    engine.run_file(&dir.join("main.chirp")).unwrap();
+    assert_eq!(io.borrow().stdout, "49\n");
+
+    let mut engine2 = Engine::new(EngineConfig::default(), Rc::new(RefCell::new(CapturedIo::new()))).unwrap();
+    let trap = engine2.run_file(&dir.join("a.chirp")).unwrap_err();
+    assert_eq!(trap.kind, TrapKind::Error);
+    assert!(trap.message.contains("cyclic"));
+
+    let _ = fs::remove_dir_all(&dir);
+}

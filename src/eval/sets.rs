@@ -492,6 +492,37 @@ pub fn natures_in_set(
     }
 }
 
+/// Verifies the `belongs_range` obligation against `belongs_fn` on small finite `EnumeratedSet`s.
+pub fn verify_belongs_range_obligation(
+    eval: &mut Evaluator,
+    set_val: &Value,
+    candidates: &Value,
+    br: BelongsRange,
+    belongs_fn: &Value,
+    span: Option<Span>,
+) -> Result<(), Signal> {
+    if br == BelongsRange::Unknown {
+        return Ok(());
+    }
+    if let Value::EnumeratedSet(cands) = candidates {
+        if analysis::is_terminating(eval, belongs_fn) && cands.0.len() <= 8 {
+            let expected = br == BelongsRange::AlwaysTrue;
+            for cand in &cands.0 {
+                let actual = belongs(eval, cand, set_val, span)?;
+                if actual != expected {
+                    return Err(eval.trap_error(
+                        format!(
+                            "obligation violation: `belongs_range` yielded `{{{expected}}}`, but `belongs` on {cand} yielded `{actual}`"
+                        ),
+                        span,
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Conservative `belongs_range` query bounded by `budget`.
 pub fn belongs_range(
     eval: &mut Evaluator,
@@ -524,29 +555,10 @@ pub fn belongs_range(
                     return match res {
                         Completion::Value(v) => {
                             let br = BelongsRange::from_value(eval, &v, span)?;
-                            // Dynamic obligation check when candidates is a finite enumerated set
-                            // and `belongs_range` claims a definite `{true}` or `{false}` answer.
-                            if br != BelongsRange::Unknown {
-                                if let Value::EnumeratedSet(cands) = candidates {
-                                    if let Some(b_fn) = impl_sv.members.get("belongs") {
-                                        if analysis::is_terminating(eval, b_fn)
-                                            && cands.0.len() <= 8
-                                        {
-                                            let expected = br == BelongsRange::AlwaysTrue;
-                                            for cand in &cands.0 {
-                                                let actual = belongs(eval, cand, set, span)?;
-                                                if actual != expected {
-                                                    return Err(eval.trap_error(
-                                                        format!(
-                                                            "obligation violation: `belongs_range` yielded `{{{expected}}}`, but `belongs` on {cand} yielded `{actual}`"
-                                                        ),
-                                                        span,
-                                                    ));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                            if let Some(b_fn) = impl_sv.members.get("belongs") {
+                                verify_belongs_range_obligation(
+                                    eval, set, candidates, br, b_fn, span,
+                                )?;
                             }
                             Ok(br)
                         }

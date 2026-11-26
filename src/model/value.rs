@@ -38,6 +38,8 @@ pub enum NativeId {
     ComputePromise,
     ComputeIsPure,
     ComputeIsTerminating,
+    ComputeIsPredicate,
+    ComputeIsRangeProducer,
     ComputePredicates,
     ComputeRangeProducers,
     ComputeLambdaParamSpace,
@@ -89,6 +91,8 @@ impl NativeId {
             | NativeId::ComputePromise
             | NativeId::ComputeIsPure
             | NativeId::ComputeIsTerminating
+            | NativeId::ComputeIsPredicate
+            | NativeId::ComputeIsRangeProducer
             | NativeId::ComputePredicates
             | NativeId::ComputeRangeProducers
             | NativeId::ComputeLambdaParamSpace
@@ -153,6 +157,8 @@ impl NativeId {
             NativeId::ComputePromise => "_promise",
             NativeId::ComputeIsPure => "_is_pure",
             NativeId::ComputeIsTerminating => "_is_terminating",
+            NativeId::ComputeIsPredicate => "compute.is_predicate",
+            NativeId::ComputeIsRangeProducer => "compute.is_range_producer",
             NativeId::ComputePredicates => "compute.predicates",
             NativeId::ComputeRangeProducers => "compute.range_producers",
             NativeId::ComputeLambdaParamSpace => "compute.lambda_param_space",

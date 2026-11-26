@@ -133,11 +133,11 @@ fn main() {
         cfg.max_call_depth = depth;
     }
 
-    let (name, src) = if let Some(code) = cli.eval_expr {
-        ("<eval>".to_string(), code)
+    let (name, src, file_path) = if let Some(code) = cli.eval_expr {
+        ("<eval>".to_string(), code, None)
     } else if let Some(path) = cli.file {
         match fs::read_to_string(&path) {
-            Ok(s) => (path.display().to_string(), s),
+            Ok(s) => (path.display().to_string(), s, Some(path)),
             Err(e) => {
                 eprintln!("error: could not read {}: {e}", path.display());
                 process::exit(1);
@@ -183,7 +183,11 @@ fn main() {
         }
     };
 
-    match engine.eval_source(&name, &src) {
+    let run_res = match file_path {
+        Some(path) => engine.run_file(&path),
+        None => engine.eval_source(&name, &src),
+    };
+    match run_res {
         Ok(outcome) => {
             if let Some(val) = outcome.last_value {
                 println!("{val}");

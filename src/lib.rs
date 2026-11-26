@@ -1,11 +1,13 @@
+pub mod boot;
 pub mod diag;
 pub mod eval;
 pub mod model;
 pub mod syntax;
 
 use std::cell::RefCell;
+use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 pub use diag::{SourceMap, Trap, TrapKind};
@@ -132,9 +134,13 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(config: EngineConfig, io: Rc<RefCell<dyn IoHandler>>) -> Result<Self, Trap> {
-        Ok(Self {
-            evaluator: Evaluator::new(config, io),
-        })
+        let load_boot = config.load_boot;
+        let boot_dir = config.boot_dir.clone();
+        let mut evaluator = Evaluator::new(config, io);
+        if load_boot {
+            boot::load_bootstrap(&mut evaluator, &boot_dir)?;
+        }
+        Ok(Self { evaluator })
     }
 
     pub fn sources(&self) -> &SourceMap {
@@ -157,6 +163,36 @@ impl Engine {
             Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
             Err(sig) => Err(self.evaluator.finish_trap(sig)),
         }
+    }
+
+    pub fn run_file(&mut self, path: &Path) -> Result<RunOutcome, Trap> {
+        let src = fs::read_to_string(path).map_err(|e| {
+            Trap::error(format!("could not read {}: {e}", path.display()), None)
+        })?;
+        let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(parent) = canon.parent() {
+            self.evaluator.current_dir.push(parent.to_path_buf());
+        }
+        let file = self
+            .evaluator
+            .sources
+            .add_file(path.display().to_string(), Some(canon), &src);
+        let res = (|| {
+            let tokens = lex(file, &src)?;
+            let mod_id = self.evaluator.alloc_module_id();
+            let module = parse(mod_id, &tokens)?;
+            match self.evaluator.eval_module(&module) {
+                Ok(Completion::Value(v)) => Ok(RunOutcome {
+                    last_value: Some(v.to_string()),
+                }),
+                Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
+                Err(sig) => Err(self.evaluator.finish_trap(sig)),
+            }
+        })();
+        if path.parent().is_some() || res.is_ok() || res.is_err() {
+            self.evaluator.current_dir.pop();
+        }
+        res
     }
 
     pub fn freeze(&mut self) -> model::FrozenWorld {

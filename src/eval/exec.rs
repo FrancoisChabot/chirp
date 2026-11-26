@@ -288,48 +288,7 @@ impl Evaluator {
             ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right, expr.span),
             ExprKind::Member { object, field } => {
                 let obj = self.eval_value(object)?;
-                match &obj {
-                    Value::Record(r) => r.0.get(field).cloned().map(Completion::Value).ok_or_else(|| {
-                        self.trap_error(
-                            format!("record has no field `{field}`"),
-                            Some(expr.span),
-                        )
-                    }),
-                    Value::StructValue(sv) => sv
-                        .members
-                        .get(field)
-                        .cloned()
-                        .map(Completion::Value)
-                        .ok_or_else(|| {
-                            self.trap_error(
-                                format!(
-                                    "struct-value of {} has no member `{field}`",
-                                    Nature::Struct(sv.def.clone())
-                                ),
-                                Some(expr.span),
-                            )
-                        }),
-                    Value::Nature(Nature::Enum(ed)) => {
-                        if ed.symbols.contains(field) {
-                            Ok(Completion::Value(Value::EnumValue(Rc::new(EnumValue {
-                                def: ed.clone(),
-                                symbol: field.clone(),
-                            }))))
-                        } else {
-                            Err(self.trap_error(
-                                format!("enum has no symbol `{field}`"),
-                                Some(expr.span),
-                            ))
-                        }
-                    }
-                    other => Err(self.trap_error(
-                        format!(
-                            "cannot access member `.{field}` on value of nature {}",
-                            other.nature()
-                        ),
-                        Some(expr.span),
-                    )),
-                }
+                self.eval_member(&obj, field, expr.span).map(Completion::Value)
             }
             ExprKind::Index { object, index } => {
                 let obj = self.eval_value(object)?;
@@ -373,7 +332,22 @@ impl Evaluator {
                 }
             }
             ExprKind::Call { callee, args } => {
-                let callee_val = self.eval_value(callee)?;
+                let mut set_impl_for_br: Option<Rc<crate::model::StructValue>> = None;
+                let callee_val = if let ExprKind::Member { object, field } = &callee.kind {
+                    let obj_val = self.eval_value(object)?;
+                    if field == "belongs_range" {
+                        if let Value::StructValue(sv) = &obj_val {
+                            if sv.members.contains_key("belongs")
+                                && sv.members.contains_key("belongs_range")
+                            {
+                                set_impl_for_br = Some(sv.clone());
+                            }
+                        }
+                    }
+                    self.eval_member(&obj_val, field, callee.span)?
+                } else {
+                    self.eval_value(callee)?
+                };
                 let resolved = match args {
                     CallArgs::Empty => ResolvedCallArgs::Empty,
                     CallArgs::Single(e) => ResolvedCallArgs::SingleUnnamed(self.eval_value(e)?),
@@ -392,7 +366,32 @@ impl Evaluator {
                         ResolvedCallArgs::Named(map)
                     }
                 };
-                call::call_callable(self, &callee_val, resolved, Some(expr.span))
+                let res = call::call_callable(self, &callee_val, resolved.clone(), Some(expr.span))?;
+                if let (
+                    Some(sv),
+                    Completion::Value(br_val),
+                    ResolvedCallArgs::Named(arg_map),
+                ) = (set_impl_for_br, &res, &resolved)
+                {
+                    if let (Some(self_arg), Some(cands_arg), Some(b_fn)) = (
+                        arg_map.get("self"),
+                        arg_map.get("candidates"),
+                        sv.members.get("belongs"),
+                    ) {
+                        if sets::is_set(self, self_arg) {
+                            let br = sets::BelongsRange::from_value(self, br_val, Some(expr.span))?;
+                            sets::verify_belongs_range_obligation(
+                                self,
+                                self_arg,
+                                cands_arg,
+                                br,
+                                b_fn,
+                                Some(expr.span),
+                            )?;
+                        }
+                    }
+                }
+                Ok(res)
             }
             ExprKind::EnumeratedSet(items) => {
                 let mut vals = Vec::with_capacity(items.len());
@@ -898,5 +897,39 @@ impl Evaluator {
 impl Evaluator {
     pub fn eval_stmt_as_body(&mut self, stmt: &ast::Stmt) -> EvalResult {
         self.eval_lambda_body_stmt(stmt)
+    }
+
+    fn eval_member(&self, obj: &Value, field: &str, span: Span) -> Result<Value, Signal> {
+        match obj {
+            Value::Record(r) => r.0.get(field).cloned().ok_or_else(|| {
+                self.trap_error(format!("record has no field `{field}`"), Some(span))
+            }),
+            Value::StructValue(sv) => sv.members.get(field).cloned().ok_or_else(|| {
+                self.trap_error(
+                    format!(
+                        "struct-value of {} has no member `{field}`",
+                        Nature::Struct(sv.def.clone())
+                    ),
+                    Some(span),
+                )
+            }),
+            Value::Nature(Nature::Enum(ed)) => {
+                if ed.symbols.contains(field) {
+                    Ok(Value::EnumValue(Rc::new(EnumValue {
+                        def: ed.clone(),
+                        symbol: field.to_string(),
+                    })))
+                } else {
+                    Err(self.trap_error(format!("enum has no symbol `{field}`"), Some(span)))
+                }
+            }
+            other => Err(self.trap_error(
+                format!(
+                    "cannot access member `.{field}` on value of nature {}",
+                    other.nature()
+                ),
+                Some(span),
+            )),
+        }
     }
 }

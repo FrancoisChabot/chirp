@@ -794,11 +794,48 @@ fn invoke_native(
                 eval, v,
             ))))
         }
-        _ => {
-            // Check equality helper on Nature when needed
+        NativeId::Import => {
+            let key_val = rec.0.get("key").unwrap();
+            let fmt_val = rec.0.get("format").unwrap();
+            let (Value::String(ks), Value::String(fs)) = (key_val, fmt_val) else {
+                return Err(eval.trap_error("`_import` arguments must be strings", span));
+            };
+            let key = ks.to_string();
+            let fmt = fs.to_string();
+            crate::boot::intrinsics::exec_import(eval, &key, &fmt, span)
+        }
+        NativeId::SystemRegister => {
+            let key_val = rec.0.get("key").unwrap();
+            let val = rec.0.get("value").unwrap().clone();
+            let Value::String(ks) = key_val else {
+                return Err(eval.trap_error("`system.register` key must be a string", span));
+            };
+            crate::boot::intrinsics::exec_system_register(eval, &ks.to_string(), val, span)
+        }
+        NativeId::NaturesMintFinite => {
+            let count_val = rec.0.values().next().unwrap();
+            crate::boot::intrinsics::exec_mint_finite(eval, count_val, span)
+        }
+        NativeId::ComputeParamSpace => {
+            crate::boot::intrinsics::exec_param_space(eval, rec, span)
+        }
+        NativeId::ComputeIsPredicate => {
+            Ok(crate::boot::intrinsics::exec_is_predicate(eval, rec)?)
+        }
+        NativeId::ComputeIsRangeProducer => {
+            Ok(crate::boot::intrinsics::exec_is_range_producer(eval, rec)?)
+        }
+        NativeId::IoInput => crate::boot::intrinsics::exec_io_input(eval, span),
+        NativeId::BuiltinSetBelongs => {
+            crate::boot::intrinsics::exec_builtin_set_belongs(eval, rec, span)
+        }
+        NativeId::BuiltinSetBelongsRange => {
+            crate::boot::intrinsics::exec_builtin_set_belongs_range(eval, rec, span)
+        }
+        NativeId::ComputePredicates | NativeId::ComputeRangeProducers => {
             let _ = same_nature;
             Err(eval.trap_error(
-                format!("native intrinsic `{}` is not registered yet", id.name()),
+                format!("native intrinsic `{}` is a set value, not a callable", id.name()),
                 span,
             ))
         }
