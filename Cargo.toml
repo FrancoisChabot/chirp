@@ -1,0 +1,8 @@
+[package]
+name = "chirp"
+version = "0.1.0"
+edition = "2021"
+description = "Dynamic Chirp interpreter"
+
+[dependencies]
+unicode-ident = "1"
