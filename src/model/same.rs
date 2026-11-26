@@ -1,0 +1,472 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use crate::model::nature::{EnumDef, Nature, StructDef};
+use crate::model::set::{ComposedSet, Record, Shape};
+use crate::model::value::{Computation, Value};
+
+/// Intrinsic non-overridable Chirp sameness (`==` / `_same`).
+///
+/// Pure, always terminates, and independent of the trait registry.
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        // Base case for natures to prevent infinite recursion on nature-of-natures.
+        (Value::Nature(na), Value::Nature(nb)) => same_nature(na, nb),
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Char(x), Value::Char(y)) => x == y,
+        (Value::String(x), Value::String(y)) => x == y,
+        (Value::Record(x), Value::Record(y)) => same_record(x, y),
+        (Value::List(x), Value::List(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(va, vb)| same(va, vb))
+        }
+        (Value::StructValue(x), Value::StructValue(y)) => {
+            same_struct_def(&x.def, &y.def)
+                && x.members.len() == y.members.len()
+                && x.members
+                    .iter()
+                    .zip(y.members.iter())
+                    .all(|((ka, va), (kb, vb))| ka == kb && same(va, vb))
+        }
+        (Value::EnumValue(x), Value::EnumValue(y)) => {
+            x.symbol == y.symbol && same_enum_def(&x.def, &y.def)
+        }
+        (Value::FiniteValue(x), Value::FiniteValue(y)) => {
+            x.nature.id == y.nature.id && x.index == y.index
+        }
+        (Value::Trait(x), Value::Trait(y)) => same_computation(&x.factory, &y.factory),
+        (Value::Computation(x), Value::Computation(y)) => same_computation(x, y),
+        (Value::EnumeratedSet(x), Value::EnumeratedSet(y)) => {
+            // EnumeratedSet is deduplicated under `same` at construction time.
+            x.0.len() == y.0.len()
+                && x.0
+                    .iter()
+                    .all(|ea| y.0.iter().any(|eb| same(ea, eb)))
+        }
+        (Value::Shape(x), Value::Shape(y)) => same_shape(x, y),
+        (Value::CallableSet(x), Value::CallableSet(y)) => {
+            same_shape(&x.input, &y.input)
+                && match (&x.result, &y.result) {
+                    (None, None) => true,
+                    (Some(ra), Some(rb)) => same(ra, rb),
+                    _ => false,
+                }
+        }
+        (Value::PredicateSet(x), Value::PredicateSet(y)) => same_shape(&x.shape, &y.shape),
+        (Value::ComposedSet(x), Value::ComposedSet(y)) => match (x.as_ref(), y.as_ref()) {
+            (ComposedSet::Union(a1, b1), ComposedSet::Union(a2, b2))
+            | (ComposedSet::Intersection(a1, b1), ComposedSet::Intersection(a2, b2)) => {
+                same(a1, a2) && same(b1, b2)
+            }
+            (ComposedSet::Complement(s1), ComposedSet::Complement(s2)) => same(s1, s2),
+            _ => false,
+        },
+        (Value::RangeSet(x), Value::RangeSet(y)) => {
+            x.kind == y.kind && same(&x.lower, &y.lower) && same(&x.upper, &y.upper)
+        }
+        (Value::StructInputSet(x), Value::StructInputSet(y)) => same_struct_def(&x.0, &y.0),
+        (Value::DerefSet(x), Value::DerefSet(y)) => same(&x.0, &y.0),
+        _ => false,
+    }
+}
+
+pub fn same_nature(a: &Nature, b: &Nature) -> bool {
+    match (a, b) {
+        (Nature::Bool, Nature::Bool)
+        | (Nature::Int, Nature::Int)
+        | (Nature::Char, Nature::Char)
+        | (Nature::String, Nature::String)
+        | (Nature::Record, Nature::Record)
+        | (Nature::Nature, Nature::Nature)
+        | (Nature::Trait, Nature::Trait)
+        | (Nature::Computation, Nature::Computation)
+        | (Nature::List, Nature::List)
+        | (Nature::EnumeratedSet, Nature::EnumeratedSet)
+        | (Nature::Shape, Nature::Shape)
+        | (Nature::CallableSet, Nature::CallableSet)
+        | (Nature::PredicateSet, Nature::PredicateSet)
+        | (Nature::ComposedSet, Nature::ComposedSet)
+        | (Nature::RangeSet, Nature::RangeSet)
+        | (Nature::StructInputSet, Nature::StructInputSet)
+        | (Nature::DerefSet, Nature::DerefSet) => true,
+        (Nature::Struct(sa), Nature::Struct(sb)) => same_struct_def(sa, sb),
+        (Nature::Enum(ea), Nature::Enum(eb)) => same_enum_def(ea, eb),
+        (Nature::Finite(fa), Nature::Finite(fb)) => fa.id == fb.id,
+        _ => false,
+    }
+}
+
+pub fn same_struct_def(a: &StructDef, b: &StructDef) -> bool {
+    a.origin == b.origin && same_shape(&a.shape, &b.shape) && same_record(&a.defaults, &b.defaults)
+}
+
+pub fn same_enum_def(a: &EnumDef, b: &EnumDef) -> bool {
+    a.origin == b.origin && a.symbols == b.symbols
+}
+
+pub fn same_record(a: &Record, b: &Record) -> bool {
+    a.0.len() == b.0.len()
+        && a.0
+            .iter()
+            .zip(b.0.iter())
+            .all(|((ka, va), (kb, vb))| ka == kb && same(va, vb))
+}
+
+pub fn same_shape(a: &Shape, b: &Shape) -> bool {
+    if a.fields.len() != b.fields.len() {
+        return false;
+    }
+    let fields_same = a
+        .fields
+        .iter()
+        .zip(b.fields.iter())
+        .all(|((ka, va), (kb, vb))| ka == kb && same(va, vb));
+    if !fields_same {
+        return false;
+    }
+    match (&a.predicate, &b.predicate) {
+        (None, None) => true,
+        (Some(pa), Some(pb)) => same_computation(pa, pb),
+        _ => false,
+    }
+}
+
+pub fn same_computation(a: &Computation, b: &Computation) -> bool {
+    match (a, b) {
+        (
+            Computation::UserLambda {
+                origin: oa,
+                param_space: psa,
+                param_defaults: pda,
+                captures: ca,
+                ..
+            },
+            Computation::UserLambda {
+                origin: ob,
+                param_space: psb,
+                param_defaults: pdb,
+                captures: cb,
+                ..
+            },
+        ) => {
+            oa == ob
+                && same_shape(psa, psb)
+                && same_record(pda, pdb)
+                && ca.len() == cb.len()
+                && ca
+                    .iter()
+                    .zip(cb.iter())
+                    .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
+        }
+        (
+            Computation::PredicateLambda {
+                origin: oa,
+                param_space: psa,
+                captures: ca,
+                ..
+            },
+            Computation::PredicateLambda {
+                origin: ob,
+                param_space: psb,
+                captures: cb,
+                ..
+            },
+        ) => {
+            oa == ob
+                && same_shape(psa, psb)
+                && ca.len() == cb.len()
+                && ca
+                    .iter()
+                    .zip(cb.iter())
+                    .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
+        }
+        (
+            Computation::Native {
+                id: ida,
+                origin: oa,
+                param_space: psa,
+                param_defaults: pda,
+                captures: ca,
+            },
+            Computation::Native {
+                id: idb,
+                origin: ob,
+                param_space: psb,
+                param_defaults: pdb,
+                captures: cb,
+            },
+        ) => {
+            ida == idb
+                && oa == ob
+                && same_shape(psa, psb)
+                && same_record(pda, pdb)
+                && ca.len() == cb.len()
+                && ca.iter().zip(cb.iter()).all(|(va, vb)| same(va, vb))
+        }
+        _ => false,
+    }
+}
+
+/// Computes a hash strictly consistent with [`same`].
+pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
+    match v {
+        Value::Bool(b) => {
+            1u8.hash(state);
+            b.hash(state);
+        }
+        Value::Int(i) => {
+            2u8.hash(state);
+            i.hash(state);
+        }
+        Value::Char(c) => {
+            3u8.hash(state);
+            c.hash(state);
+        }
+        Value::String(s) => {
+            4u8.hash(state);
+            s.hash(state);
+        }
+        Value::Record(r) => {
+            5u8.hash(state);
+            hash_record(r, state);
+        }
+        Value::List(items) => {
+            6u8.hash(state);
+            items.len().hash(state);
+            for item in items.iter() {
+                same_hash(item, state);
+            }
+        }
+        Value::StructValue(s) => {
+            7u8.hash(state);
+            hash_struct_def(&s.def, state);
+            s.members.len().hash(state);
+            for (k, val) in &s.members {
+                k.hash(state);
+                same_hash(val, state);
+            }
+        }
+        Value::EnumValue(e) => {
+            8u8.hash(state);
+            hash_enum_def(&e.def, state);
+            e.symbol.hash(state);
+        }
+        Value::FiniteValue(f) => {
+            9u8.hash(state);
+            f.nature.id.hash(state);
+            f.index.hash(state);
+        }
+        Value::Nature(n) => {
+            10u8.hash(state);
+            hash_nature(n, state);
+        }
+        Value::Trait(t) => {
+            11u8.hash(state);
+            hash_computation(&t.factory, state);
+        }
+        Value::Computation(c) => {
+            12u8.hash(state);
+            hash_computation(c, state);
+        }
+        Value::EnumeratedSet(s) => {
+            13u8.hash(state);
+            s.0.len().hash(state);
+            // Order-independent hash for unordered deduplicated sets.
+            let mut acc: u64 = 0;
+            for elem in &s.0 {
+                let mut h = DefaultHasher::new();
+                same_hash(elem, &mut h);
+                acc = acc.wrapping_add(h.finish());
+            }
+            acc.hash(state);
+        }
+        Value::Shape(sh) => {
+            14u8.hash(state);
+            hash_shape(sh, state);
+        }
+        Value::CallableSet(cs) => {
+            15u8.hash(state);
+            hash_shape(&cs.input, state);
+            match &cs.result {
+                None => 0u8.hash(state),
+                Some(r) => {
+                    1u8.hash(state);
+                    same_hash(r, state);
+                }
+            }
+        }
+        Value::PredicateSet(ps) => {
+            16u8.hash(state);
+            hash_shape(&ps.shape, state);
+        }
+        Value::ComposedSet(c) => {
+            17u8.hash(state);
+            match c.as_ref() {
+                ComposedSet::Union(a, b) => {
+                    0u8.hash(state);
+                    same_hash(a, state);
+                    same_hash(b, state);
+                }
+                ComposedSet::Intersection(a, b) => {
+                    1u8.hash(state);
+                    same_hash(a, state);
+                    same_hash(b, state);
+                }
+                ComposedSet::Complement(s) => {
+                    2u8.hash(state);
+                    same_hash(s, state);
+                }
+            }
+        }
+        Value::RangeSet(r) => {
+            18u8.hash(state);
+            r.kind.hash(state);
+            same_hash(&r.lower, state);
+            same_hash(&r.upper, state);
+        }
+        Value::StructInputSet(s) => {
+            19u8.hash(state);
+            hash_struct_def(&s.0, state);
+        }
+        Value::DerefSet(inner) => {
+            20u8.hash(state);
+            same_hash(&inner.0, state);
+        }
+    }
+}
+
+fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
+    match n {
+        Nature::Bool => 0u8.hash(state),
+        Nature::Int => 1u8.hash(state),
+        Nature::Char => 2u8.hash(state),
+        Nature::String => 3u8.hash(state),
+        Nature::Record => 4u8.hash(state),
+        Nature::Nature => 5u8.hash(state),
+        Nature::Trait => 6u8.hash(state),
+        Nature::Computation => 7u8.hash(state),
+        Nature::List => 8u8.hash(state),
+        Nature::EnumeratedSet => 9u8.hash(state),
+        Nature::Shape => 10u8.hash(state),
+        Nature::CallableSet => 11u8.hash(state),
+        Nature::PredicateSet => 12u8.hash(state),
+        Nature::ComposedSet => 13u8.hash(state),
+        Nature::RangeSet => 14u8.hash(state),
+        Nature::StructInputSet => 15u8.hash(state),
+        Nature::DerefSet => 16u8.hash(state),
+        Nature::Struct(s) => {
+            17u8.hash(state);
+            hash_struct_def(s, state);
+        }
+        Nature::Enum(e) => {
+            18u8.hash(state);
+            hash_enum_def(e, state);
+        }
+        Nature::Finite(f) => {
+            19u8.hash(state);
+            f.id.hash(state);
+        }
+    }
+}
+
+fn hash_struct_def<H: Hasher>(s: &StructDef, state: &mut H) {
+    s.origin.hash(state);
+    hash_shape(&s.shape, state);
+    hash_record(&s.defaults, state);
+}
+
+fn hash_enum_def<H: Hasher>(e: &EnumDef, state: &mut H) {
+    e.origin.hash(state);
+    e.symbols.hash(state);
+}
+
+fn hash_record<H: Hasher>(r: &Record, state: &mut H) {
+    r.0.len().hash(state);
+    for (k, v) in &r.0 {
+        k.hash(state);
+        same_hash(v, state);
+    }
+}
+
+fn hash_shape<H: Hasher>(sh: &Shape, state: &mut H) {
+    sh.fields.len().hash(state);
+    for (k, v) in &sh.fields {
+        k.hash(state);
+        same_hash(v, state);
+    }
+    match &sh.predicate {
+        None => 0u8.hash(state),
+        Some(p) => {
+            1u8.hash(state);
+            hash_computation(p, state);
+        }
+    }
+}
+
+fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
+    c.origin().hash(state);
+    match c {
+        Computation::UserLambda {
+            param_space,
+            param_defaults,
+            captures,
+            ..
+        } => {
+            0u8.hash(state);
+            hash_shape(param_space, state);
+            hash_record(param_defaults, state);
+            captures.len().hash(state);
+            for (n, v) in captures {
+                n.hash(state);
+                same_hash(v, state);
+            }
+        }
+        Computation::PredicateLambda {
+            param_space,
+            captures,
+            ..
+        } => {
+            1u8.hash(state);
+            hash_shape(param_space, state);
+            captures.len().hash(state);
+            for (n, v) in captures {
+                n.hash(state);
+                same_hash(v, state);
+            }
+        }
+        Computation::Native {
+            id,
+            param_space,
+            param_defaults,
+            captures,
+            ..
+        } => {
+            2u8.hash(state);
+            id.hash(state);
+            hash_shape(param_space, state);
+            hash_record(param_defaults, state);
+            captures.len().hash(state);
+            for v in captures {
+                same_hash(v, state);
+            }
+        }
+    }
+}
+
+/// Hashable key wrapper comparing values via intrinsic Chirp [`same`].
+#[derive(Debug, Clone)]
+pub struct SameKey(pub Value);
+
+impl PartialEq for SameKey {
+    fn eq(&self, other: &Self) -> bool {
+        same(&self.0, &other.0)
+    }
+}
+
+impl Eq for SameKey {}
+
+impl Hash for SameKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        same_hash(&self.0, state);
+    }
+}

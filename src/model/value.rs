@@ -1,0 +1,411 @@
+use std::collections::BTreeMap;
+use std::fmt;
+use std::rc::Rc;
+
+use crate::model::bigint::ChirpInt;
+use crate::model::codepoint::{ChirpString, CodePoint};
+use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
+use crate::model::set::{
+    CallableSet, ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeKind, RangeSet, Record,
+    Shape, StructInputSet,
+};
+use crate::syntax::{ast, OriginId};
+
+/// Identifier of a built-in native computation or bootstrap intrinsic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NativeId {
+    Import,
+    SystemRegister,
+    ValuesSame,
+
+    NaturesNatureOf,
+    NaturesMintFinite,
+    NaturesIsStructNature,
+    NaturesConstructionArgs,
+    NaturesConstructionDefaults,
+    NaturesConstruct,
+
+    TraitsMake,
+    TraitsInterface,
+    TraitsInterfaceCurried,
+    TraitsImplement,
+    TraitsSeal,
+    TraitsImplements,
+    TraitsImplementation,
+
+    ComputeInvoke,
+    ComputeParamSpace,
+    ComputePromise,
+    ComputeIsPure,
+    ComputeIsTerminating,
+    ComputePredicates,
+    ComputeRangeProducers,
+    ComputeLambdaParamSpace,
+    ComputeLambdaParamDefaults,
+    ComputeLambdaResultSpace,
+
+    SetsNaturesInSet,
+    SetsEnumerable,
+    SetsFinite,
+    SetsCoextensive,
+    SetsIsSet,
+
+    IoPrint,
+    IoWrite,
+    IoInput,
+
+    BuiltinSetBelongs,
+    BuiltinSetBelongsRange,
+}
+
+impl NativeId {
+    /// Whether this native computation is intrinsically pure (side-effect free and deterministic
+    /// given its argument and current trait registry).
+    pub fn is_pure(self) -> bool {
+        match self {
+            NativeId::Import
+            | NativeId::SystemRegister
+            | NativeId::NaturesMintFinite
+            | NativeId::TraitsImplement
+            | NativeId::TraitsSeal
+            | NativeId::IoPrint
+            | NativeId::IoWrite
+            | NativeId::IoInput => false,
+
+            NativeId::ComputeInvoke => false, // depends on target callable
+
+            NativeId::ValuesSame
+            | NativeId::NaturesNatureOf
+            | NativeId::NaturesIsStructNature
+            | NativeId::NaturesConstructionArgs
+            | NativeId::NaturesConstructionDefaults
+            | NativeId::NaturesConstruct
+            | NativeId::TraitsMake
+            | NativeId::TraitsInterface
+            | NativeId::TraitsInterfaceCurried
+            | NativeId::TraitsImplements
+            | NativeId::TraitsImplementation
+            | NativeId::ComputeParamSpace
+            | NativeId::ComputePromise
+            | NativeId::ComputeIsPure
+            | NativeId::ComputeIsTerminating
+            | NativeId::ComputePredicates
+            | NativeId::ComputeRangeProducers
+            | NativeId::ComputeLambdaParamSpace
+            | NativeId::ComputeLambdaParamDefaults
+            | NativeId::ComputeLambdaResultSpace
+            | NativeId::SetsNaturesInSet
+            | NativeId::SetsEnumerable
+            | NativeId::SetsFinite
+            | NativeId::SetsCoextensive
+            | NativeId::SetsIsSet
+            | NativeId::BuiltinSetBelongs
+            | NativeId::BuiltinSetBelongsRange => true,
+        }
+    }
+
+    pub fn is_terminating(self) -> bool {
+        match self {
+            NativeId::Import | NativeId::IoInput | NativeId::ComputeInvoke => false,
+            // Interface resolution or custom set belonging inside sets.* / traits.* might call user code
+            NativeId::TraitsInterface
+            | NativeId::TraitsInterfaceCurried
+            | NativeId::SetsCoextensive
+            | NativeId::SetsIsSet
+            | NativeId::BuiltinSetBelongs
+            | NativeId::BuiltinSetBelongsRange => false,
+            _ => true,
+        }
+    }
+
+    pub fn is_value_producer(self) -> bool {
+        !matches!(
+            self,
+            NativeId::SystemRegister
+                | NativeId::TraitsImplement
+                | NativeId::TraitsSeal
+                | NativeId::ComputePromise
+                | NativeId::IoPrint
+                | NativeId::IoWrite
+        )
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            NativeId::Import => "_import",
+            NativeId::SystemRegister => "system.register",
+            NativeId::ValuesSame => "_same",
+            NativeId::NaturesNatureOf => "_nature_of",
+            NativeId::NaturesMintFinite => "_mint_finite",
+            NativeId::NaturesIsStructNature => "_is_struct_nature",
+            NativeId::NaturesConstructionArgs => "natures.construction_args",
+            NativeId::NaturesConstructionDefaults => "natures.construction_defaults",
+            NativeId::NaturesConstruct => "natures.construct",
+            NativeId::TraitsMake => "_make_trait",
+            NativeId::TraitsInterface => "_interface_of",
+            NativeId::TraitsInterfaceCurried => "_interface_of(T)",
+            NativeId::TraitsImplement => "_implement",
+            NativeId::TraitsSeal => "_seal_trait",
+            NativeId::TraitsImplements => "_implements",
+            NativeId::TraitsImplementation => "_implementation",
+            NativeId::ComputeInvoke => "_invoke",
+            NativeId::ComputeParamSpace => "compute.param_space",
+            NativeId::ComputePromise => "_promise",
+            NativeId::ComputeIsPure => "_is_pure",
+            NativeId::ComputeIsTerminating => "_is_terminating",
+            NativeId::ComputePredicates => "compute.predicates",
+            NativeId::ComputeRangeProducers => "compute.range_producers",
+            NativeId::ComputeLambdaParamSpace => "compute.lambda_param_space",
+            NativeId::ComputeLambdaParamDefaults => "compute.lambda_param_defaults",
+            NativeId::ComputeLambdaResultSpace => "compute.lambda_result_space",
+            NativeId::SetsNaturesInSet => "_natures_in_set",
+            NativeId::SetsEnumerable => "_is_enumerable",
+            NativeId::SetsFinite => "_is_finite",
+            NativeId::SetsCoextensive => "_coextensive",
+            NativeId::SetsIsSet => "sets.is_set",
+            NativeId::IoPrint => "_print",
+            NativeId::IoWrite => "_write",
+            NativeId::IoInput => "_input",
+            NativeId::BuiltinSetBelongs => "builtin_set.belongs",
+            NativeId::BuiltinSetBelongsRange => "builtin_set.belongs_range",
+        }
+    }
+}
+
+/// First-class executable computation (`_lambda` nature).
+#[derive(Debug, Clone)]
+pub enum Computation {
+    UserLambda {
+        origin: OriginId,
+        param_space: Rc<Shape>,
+        param_defaults: Rc<Record>,
+        param_names: Vec<String>,
+        captures: Vec<(String, Value)>,
+        body: Rc<ast::Stmt>,
+    },
+    PredicateLambda {
+        origin: OriginId,
+        param_space: Rc<Shape>,
+        captures: Vec<(String, Value)>,
+        expr: Rc<ast::Expr>,
+    },
+    Native {
+        id: NativeId,
+        origin: OriginId,
+        param_space: Rc<Shape>,
+        param_defaults: Rc<Record>,
+        captures: Vec<Value>,
+    },
+}
+
+impl Computation {
+    pub fn origin(&self) -> OriginId {
+        match self {
+            Computation::UserLambda { origin, .. }
+            | Computation::PredicateLambda { origin, .. }
+            | Computation::Native { origin, .. } => *origin,
+        }
+    }
+
+    pub fn param_space(&self) -> &Rc<Shape> {
+        match self {
+            Computation::UserLambda { param_space, .. }
+            | Computation::PredicateLambda { param_space, .. }
+            | Computation::Native { param_space, .. } => param_space,
+        }
+    }
+
+    pub fn param_defaults(&self) -> Option<&Rc<Record>> {
+        match self {
+            Computation::UserLambda { param_defaults, .. }
+            | Computation::Native { param_defaults, .. } => Some(param_defaults),
+            Computation::PredicateLambda { .. } => None,
+        }
+    }
+}
+
+/// A first-class trait descriptor (`_trait` nature).
+#[derive(Debug, Clone)]
+pub struct Trait {
+    pub factory: Rc<Computation>,
+}
+
+/// An instance of a `struct` definition.
+#[derive(Debug, Clone)]
+pub struct StructValue {
+    pub def: Rc<StructDef>,
+    pub members: BTreeMap<String, Value>,
+}
+
+/// An instance of an `enum` definition.
+#[derive(Debug, Clone)]
+pub struct EnumValue {
+    pub def: Rc<EnumDef>,
+    pub symbol: String,
+}
+
+/// An instance of a `_mint_finite` nature.
+#[derive(Debug, Clone)]
+pub struct FiniteValue {
+    pub nature: Rc<FiniteNature>,
+    pub index: usize,
+}
+
+/// Any Chirp data-model value.
+#[derive(Debug, Clone)]
+pub enum Value {
+    Bool(bool),
+    Int(ChirpInt),
+    Char(CodePoint),
+    String(ChirpString),
+    Record(Rc<Record>),
+    List(Rc<[Value]>),
+    StructValue(Rc<StructValue>),
+    EnumValue(Rc<EnumValue>),
+    FiniteValue(Rc<FiniteValue>),
+    Nature(Nature),
+    Trait(Rc<Trait>),
+    Computation(Rc<Computation>),
+    EnumeratedSet(Rc<EnumeratedSet>),
+    Shape(Rc<Shape>),
+    CallableSet(Rc<CallableSet>),
+    PredicateSet(Rc<PredicateSet>),
+    ComposedSet(Rc<ComposedSet>),
+    RangeSet(Rc<RangeSet>),
+    StructInputSet(Rc<StructInputSet>),
+    DerefSet(Rc<DerefSet>),
+}
+
+impl Value {
+    pub fn nature(&self) -> Nature {
+        match self {
+            Value::Bool(_) => Nature::Bool,
+            Value::Int(_) => Nature::Int,
+            Value::Char(_) => Nature::Char,
+            Value::String(_) => Nature::String,
+            Value::Record(_) => Nature::Record,
+            Value::List(_) => Nature::List,
+            Value::StructValue(s) => Nature::Struct(s.def.clone()),
+            Value::EnumValue(e) => Nature::Enum(e.def.clone()),
+            Value::FiniteValue(f) => Nature::Finite(f.nature.clone()),
+            Value::Nature(_) => Nature::Nature,
+            Value::Trait(_) => Nature::Trait,
+            Value::Computation(_) => Nature::Computation,
+            Value::EnumeratedSet(_) => Nature::EnumeratedSet,
+            Value::Shape(_) => Nature::Shape,
+            Value::CallableSet(_) => Nature::CallableSet,
+            Value::PredicateSet(_) => Nature::PredicateSet,
+            Value::ComposedSet(_) => Nature::ComposedSet,
+            Value::RangeSet(_) => Nature::RangeSet,
+            Value::StructInputSet(_) => Nature::StructInputSet,
+            Value::DerefSet(_) => Nature::DerefSet,
+        }
+    }
+
+    pub fn is_empty_enumerated_set(&self) -> bool {
+        matches!(self, Value::EnumeratedSet(s) if s.0.is_empty())
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Bool(b) => write!(f, "{b}"),
+            Value::Int(i) => write!(f, "{i}"),
+            Value::Char(c) => write!(f, "{c}"),
+            Value::String(s) => write!(f, "{s}"),
+            Value::Record(r) => {
+                write!(f, "{{")?;
+                for (idx, (k, v)) in r.0.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{k} = {v}")?;
+                }
+                write!(f, "}}")
+            }
+            Value::List(items) => {
+                write!(f, "[")?;
+                for (idx, v) in items.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{v}")?;
+                }
+                write!(f, "]")
+            }
+            Value::StructValue(s) => {
+                write!(f, "{}{{", Nature::Struct(s.def.clone()))?;
+                for (idx, (k, v)) in s.members.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{k} = {v}")?;
+                }
+                write!(f, "}}")
+            }
+            Value::EnumValue(e) => write!(f, "{}.{}", Nature::Enum(e.def.clone()), e.symbol),
+            Value::FiniteValue(fv) => write!(f, "finite#{}[{}]", fv.nature.id.0, fv.index),
+            Value::Nature(n) => write!(f, "{n}"),
+            Value::Trait(t) => write!(f, "trait@{}", t.factory.origin()),
+            Value::Computation(c) => match c.as_ref() {
+                Computation::Native { id, .. } => write!(f, "<native {}>", id.name()),
+                _ => write!(f, "<lambda@{}>", c.origin()),
+            },
+            Value::EnumeratedSet(s) => {
+                write!(f, "{{")?;
+                for (idx, v) in s.0.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{v}")?;
+                }
+                write!(f, "}}")
+            }
+            Value::Shape(sh) => {
+                write!(f, "shape {{")?;
+                for (idx, (k, v)) in sh.fields.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{k}: {v}")?;
+                }
+                if sh.predicate.is_some() {
+                    write!(f, " | <pred>")?;
+                }
+                write!(f, "}}")
+            }
+            Value::CallableSet(cs) => {
+                write!(f, "(")?;
+                for (idx, (k, v)) in cs.input.fields.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{k}: {v}")?;
+                }
+                write!(f, ") ->")?;
+                if let Some(r) = &cs.result {
+                    write!(f, " {r}")?;
+                }
+                Ok(())
+            }
+            Value::PredicateSet(ps) => {
+                write!(f, "{{ {}: {} | <pred> }}", ps.field_name(), ps.domain())
+            }
+            Value::ComposedSet(c) => match c.as_ref() {
+                ComposedSet::Union(a, b) => write!(f, "({a} ∪ {b})"),
+                ComposedSet::Intersection(a, b) => write!(f, "({a} ∩ {b})"),
+                ComposedSet::Complement(s) => write!(f, "(~{s})"),
+            },
+            Value::RangeSet(r) => {
+                let op = match r.kind {
+                    RangeKind::HalfOpen => "..",
+                    RangeKind::Closed => "..=",
+                };
+                write!(f, "{}{op}{}", r.lower, r.upper)
+            }
+            Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
+            Value::DerefSet(inner) => write!(f, "->{}", inner.0),
+        }
+    }
+}

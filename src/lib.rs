@@ -1,4 +1,5 @@
 pub mod diag;
+pub mod model;
 pub mod syntax;
 
 use std::cell::RefCell;
