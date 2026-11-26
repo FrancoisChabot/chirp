@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::process;
 use std::rc::Rc;
 
-use chirp::{Engine, EngineConfig, StdIo, TrapKind};
+use chirp::syntax::{ast, lex, parse, ModuleId};
+use chirp::{Engine, EngineConfig, SourceMap, StdIo, TrapKind};
 
 struct CliArgs {
     file: Option<PathBuf>,
@@ -146,7 +147,32 @@ fn main() {
         unreachable!()
     };
 
-    let _ = (cli.dump_tokens, cli.dump_ast);
+    if cli.dump_tokens || cli.dump_ast {
+        let mut sm = SourceMap::new();
+        let fid = sm.add_file(&name, None, &src);
+        let tokens = match lex(fid, &src) {
+            Ok(t) => t,
+            Err(trap) => {
+                eprintln!("{}", trap.render(&sm));
+                process::exit(1);
+            }
+        };
+        if cli.dump_tokens {
+            for tok in &tokens {
+                println!("{:?} {:?}", tok.span, tok.kind);
+            }
+            return;
+        }
+        let module = match parse(ModuleId(0), &tokens) {
+            Ok(m) => m,
+            Err(trap) => {
+                eprintln!("{}", trap.render(&sm));
+                process::exit(1);
+            }
+        };
+        print!("{}", ast::dump_ast(&module));
+        return;
+    }
 
     let io = Rc::new(RefCell::new(StdIo));
     let mut engine = match Engine::new(cfg, io) {

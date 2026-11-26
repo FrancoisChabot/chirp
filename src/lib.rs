@@ -1,12 +1,12 @@
 pub mod diag;
+pub mod syntax;
 
 use std::cell::RefCell;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use diag::SourceMap;
-pub use diag::{Trap, TrapKind};
+pub use diag::{SourceMap, Trap, TrapKind};
 
 /// Abstraction over host standard I/O used by `_print`, `_write`, and `_input`.
 pub trait IoHandler {

@@ -1,0 +1,303 @@
+use std::collections::BTreeSet;
+
+use crate::syntax::ast::{
+    CallArgs, Expr, ExprKind, Module, PredicateClause, Stmt, StmtKind,
+};
+
+/// Populates sorted, deduplicated `free_vars` on every `Lambda` and `PredicateClause` in `module`.
+pub fn resolve_free_vars(module: &mut Module) {
+    let mut ctx = FreeVarCollector {
+        scopes: vec![BTreeSet::new()],
+        free: Vec::new(),
+    };
+    for stmt in &mut module.entries {
+        ctx.visit_stmt(stmt);
+    }
+}
+
+struct FreeVarCollector {
+    scopes: Vec<BTreeSet<String>>,
+    free: Vec<BTreeSet<String>>,
+}
+
+impl FreeVarCollector {
+    fn push_scope(&mut self) {
+        self.scopes.push(BTreeSet::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn declare(&mut self, name: &str) {
+        if let Some(top) = self.scopes.last_mut() {
+            top.insert(name.to_string());
+        }
+    }
+
+    fn is_locally_bound(&self, name: &str) -> bool {
+        self.scopes.iter().any(|s| s.contains(name))
+    }
+
+    fn record_ref(&mut self, name: &str) {
+        if !self.is_locally_bound(name) {
+            if let Some(top_free) = self.free.last_mut() {
+                top_free.insert(name.to_string());
+            }
+        }
+    }
+
+    fn visit_stmt(&mut self, stmt: &mut Stmt) {
+        match &mut stmt.kind {
+            StmtKind::Let {
+                name,
+                constraint,
+                init,
+                ..
+            } => {
+                if let Some(c) = constraint {
+                    self.visit_expr(c);
+                }
+                self.visit_expr(init);
+                self.declare(name);
+            }
+            StmtKind::Assign { target, value } => {
+                self.record_ref(target);
+                self.visit_expr(value);
+            }
+            StmtKind::Break | StmtKind::Continue => {}
+            StmtKind::Expr(e) => self.visit_expr(e),
+            StmtKind::Block { entries } => {
+                self.push_scope();
+                for s in entries {
+                    self.visit_stmt(s);
+                }
+                self.pop_scope();
+            }
+            StmtKind::While { cond, body } => {
+                self.visit_expr(cond);
+                self.push_scope();
+                self.visit_stmt(body);
+                self.pop_scope();
+            }
+            StmtKind::For { var, source, body } => {
+                self.visit_expr(source);
+                self.push_scope();
+                self.declare(var);
+                self.visit_stmt(body);
+                self.pop_scope();
+            }
+            StmtKind::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
+                self.visit_expr(cond);
+                self.push_scope();
+                self.visit_stmt(then_branch);
+                self.pop_scope();
+                if let Some(el) = else_branch {
+                    self.push_scope();
+                    self.visit_stmt(el);
+                    self.pop_scope();
+                }
+            }
+            StmtKind::Match { subject, arms } => {
+                self.visit_expr(subject);
+                for arm in arms {
+                    match &mut arm.selector {
+                        crate::syntax::ast::MatchSelector::Value(e)
+                        | crate::syntax::ast::MatchSelector::Set(e) => self.visit_expr(e),
+                    }
+                    self.push_scope();
+                    self.visit_stmt(&mut arm.body);
+                    self.pop_scope();
+                }
+            }
+        }
+    }
+
+    fn visit_predicate_clause(&mut self, bound_names: &[String], clause: &mut PredicateClause) {
+        // Save outer local scopes so we isolate the predicate's own bound names cleanly
+        // and only record names not in `bound_names`.
+        let saved_scopes = std::mem::take(&mut self.scopes);
+        let mut pred_scope = BTreeSet::new();
+        for n in bound_names {
+            pred_scope.insert(n.clone());
+        }
+        self.scopes.push(pred_scope);
+        self.free.push(BTreeSet::new());
+
+        self.visit_expr(&mut clause.expr);
+
+        let captured = self.free.pop().unwrap_or_default();
+        self.scopes = saved_scopes;
+
+        clause.free_vars = captured.iter().cloned().collect();
+        // Propagate any free vars not bound in the enclosing local scope outward.
+        for name in captured {
+            self.record_ref(&name);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &mut Expr) {
+        match &mut expr.kind {
+            ExprKind::Ident(name) => self.record_ref(name),
+            ExprKind::IntLit(_) | ExprKind::CharLit(_) | ExprKind::StringLit(_) => {}
+            ExprKind::Unary { expr, .. } => self.visit_expr(expr),
+            ExprKind::Binary { left, right, .. } => {
+                self.visit_expr(left);
+                self.visit_expr(right);
+            }
+            ExprKind::Member { object, .. } => self.visit_expr(object),
+            ExprKind::Index { object, index } => {
+                self.visit_expr(object);
+                self.visit_expr(index);
+            }
+            ExprKind::Call { callee, args } => {
+                self.visit_expr(callee);
+                match args {
+                    CallArgs::Empty => {}
+                    CallArgs::Single(e) => self.visit_expr(e),
+                    CallArgs::Named(fields) => {
+                        for f in fields {
+                            self.visit_expr(&mut f.value);
+                        }
+                    }
+                }
+            }
+            ExprKind::EnumeratedSet(items) => {
+                for item in items {
+                    self.visit_expr(item);
+                }
+            }
+            ExprKind::RecordLit(fields) => {
+                for f in fields {
+                    self.visit_expr(&mut f.value);
+                }
+            }
+            ExprKind::PredicateSet {
+                var,
+                domain,
+                predicate,
+            } => {
+                if let Some(d) = domain {
+                    self.visit_expr(d);
+                }
+                self.visit_predicate_clause(std::slice::from_ref(var), predicate);
+            }
+            ExprKind::StructDef {
+                slots, predicate, ..
+            } => {
+                let mut names = Vec::with_capacity(slots.len());
+                for s in slots {
+                    self.visit_expr(&mut s.constraint);
+                    if let Some(d) = &mut s.default {
+                        self.visit_expr(d);
+                    }
+                    names.push(s.name.clone());
+                }
+                if let Some(p) = predicate {
+                    self.visit_predicate_clause(&names, p);
+                }
+            }
+            ExprKind::EnumDef { .. } => {}
+            ExprKind::ShapeExpr { fields, predicate } => {
+                let mut names = Vec::with_capacity(fields.len());
+                for f in fields {
+                    self.visit_expr(&mut f.constraint);
+                    names.push(f.name.clone());
+                }
+                if let Some(p) = predicate {
+                    self.visit_predicate_clause(&names, p);
+                }
+            }
+            ExprKind::Lambda {
+                params,
+                param_predicate,
+                body,
+                free_vars,
+                ..
+            } => {
+                let mut param_names = Vec::with_capacity(params.len());
+                for p in params {
+                    if let Some(c) = &mut p.constraint {
+                        self.visit_expr(c);
+                    }
+                    if let Some(d) = &mut p.default {
+                        self.visit_expr(d);
+                    }
+                    param_names.push(p.name.clone());
+                }
+                if let Some(p) = param_predicate {
+                    self.visit_predicate_clause(&param_names, p);
+                }
+
+                // Body runs in a fresh lexical scope containing only the lambda's parameters.
+                let saved_scopes = std::mem::take(&mut self.scopes);
+                let mut lambda_scope = BTreeSet::new();
+                for name in param_names {
+                    lambda_scope.insert(name);
+                }
+                self.scopes.push(lambda_scope);
+                self.free.push(BTreeSet::new());
+
+                self.visit_stmt(body);
+
+                let captured = self.free.pop().unwrap_or_default();
+                self.scopes = saved_scopes;
+
+                *free_vars = captured.iter().cloned().collect();
+                for name in captured {
+                    self.record_ref(&name);
+                }
+            }
+            ExprKind::CallableSet {
+                params,
+                param_predicate,
+                result,
+            } => {
+                let mut param_names = Vec::with_capacity(params.len());
+                for p in params {
+                    if let Some(c) = &mut p.constraint {
+                        self.visit_expr(c);
+                    }
+                    param_names.push(p.name.clone());
+                }
+                if let Some(p) = param_predicate {
+                    self.visit_predicate_clause(&param_names, p);
+                }
+                if let Some(r) = result {
+                    self.visit_expr(r);
+                }
+            }
+            ExprKind::DoBlock { entries, tail } => {
+                self.push_scope();
+                for s in entries {
+                    self.visit_stmt(s);
+                }
+                self.visit_expr(tail);
+                self.pop_scope();
+            }
+            ExprKind::IfExpr {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.visit_expr(cond);
+                self.visit_expr(then_expr);
+                self.visit_expr(else_expr);
+            }
+            ExprKind::MatchExpr { subject, arms } => {
+                self.visit_expr(subject);
+                for arm in arms {
+                    match &mut arm.selector {
+                        crate::syntax::ast::MatchSelector::Value(e)
+                        | crate::syntax::ast::MatchSelector::Set(e) => self.visit_expr(e),
+                    }
+                    self.visit_expr(&mut arm.body);
+                }
+            }
+        }
+    }
+}

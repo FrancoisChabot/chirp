@@ -1,0 +1,252 @@
+use std::fs;
+use std::path::PathBuf;
+
+use chirp::syntax::ast::{dump_ast, ExprKind, StmtKind};
+use chirp::syntax::{lex, parse, ModuleId, TokenKind};
+use chirp::SourceMap;
+
+fn parse_src(src: &str) -> chirp::syntax::Module {
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<test>", None, src);
+    let tokens = lex(fid, src).unwrap_or_else(|t| panic!("lex failed:\n{}", t.render(&sm)));
+    parse(ModuleId(0), &tokens).unwrap_or_else(|t| panic!("parse failed:\n{}", t.render(&sm)))
+}
+
+fn assert_parse_fails(src: &str) {
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<test>", None, src);
+    if let Ok(tokens) = lex(fid, src) {
+        if let Ok(m) = parse(ModuleId(0), &tokens) {
+            panic!("expected parse failure, but got:\n{}", dump_ast(&m));
+        }
+    }
+}
+
+#[test]
+fn parses_bootstrap_files() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("lib")
+        .join("chirp")
+        .join("boot");
+
+    for file in ["00_fundamental.chirp", "99_dev_compromises.chirp"] {
+        let path = root.join(file);
+        let src = fs::read_to_string(&path).expect("read boot file");
+        let module = parse_src(&src);
+        assert!(!module.entries.is_empty(), "{file} should produce statements");
+        let dumped = dump_ast(&module);
+        assert!(dumped.contains("Module(id=0)"));
+    }
+}
+
+#[test]
+fn lexer_handles_in_fallback_and_longest_match() {
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<lex>", None, "0..=255 x _in s _input // comment\n");
+    let tokens = lex(fid, "0..=255 x _in s _input // comment\n").unwrap();
+    let kinds: Vec<_> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::Integer("0".into()),
+            TokenKind::DotDotEq,
+            TokenKind::Integer("255".into()),
+            TokenKind::Ident("x".into()),
+            TokenKind::In,
+            TokenKind::Ident("s".into()),
+            TokenKind::Ident("_input".into()),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn lexer_supports_unicode_identifiers_and_rejects_bare_underscore() {
+    let m = parse_src("let αβ_1 = 42;");
+    assert_eq!(m.entries.len(), 1);
+    assert_parse_fails("let _ = 1;");
+}
+
+#[test]
+fn braced_form_disambiguation() {
+    let m = parse_src(
+        r#"
+        let empty = {};
+        let enum_set = {1, 2, 3,};
+        let rec = {a = 1, b = "hi",};
+        let pred_typed = {x: int | x % 2 == 0};
+        let pred_untyped = {x | foo(x)};
+        "#,
+    );
+    assert_eq!(m.entries.len(), 5);
+
+    let kinds: Vec<_> = m
+        .entries
+        .iter()
+        .map(|s| match &s.kind {
+            StmtKind::Let { init, .. } => &init.kind,
+            _ => panic!("expected let"),
+        })
+        .collect();
+
+    assert!(matches!(kinds[0], ExprKind::EnumeratedSet(v) if v.is_empty()));
+    assert!(matches!(kinds[1], ExprKind::EnumeratedSet(v) if v.len() == 3));
+    assert!(matches!(kinds[2], ExprKind::RecordLit(f) if f.len() == 2));
+    assert!(matches!(
+        kinds[3],
+        ExprKind::PredicateSet {
+            domain: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        kinds[4],
+        ExprKind::PredicateSet { domain: None, .. }
+    ));
+}
+
+#[test]
+fn parenthesized_forms_and_callable_sets() {
+    let m = parse_src(
+        r#"
+        let grouped = (1 + 2) * 3;
+        let f0 = () => 1;
+        let f1 = (x: int, y: int = 0 | x != y) => x + y;
+        let c1 = (v: u8) -> string;
+        let c2 = (self: Self, params | params ∈ space(self)) ->;
+        let c3 = ((a: int) -> int) ∩ ((a: int, b: int) -> int);
+        "#,
+    );
+    assert_eq!(m.entries.len(), 6);
+}
+
+#[test]
+fn statement_vs_expression_blocks_and_dangling_else() {
+    let m = parse_src(
+        r#"
+        let v = if (a) if (b) 1 else 2 else 3;
+        let blk = do {
+            let x = 1;
+            x + 2
+        };
+        for (v ∈ 1..=10) do {
+            if (v == 5) break;
+            _print(v);
+        }
+        while (true) do {
+            continue;
+        }
+        match (x) {
+            1 => y = 1,
+            : int => do { y = 2; }
+        }
+        "#,
+    );
+    assert_eq!(m.entries.len(), 5);
+
+    // Value block followed by semicolon is fine; without tail expression cannot be bound.
+    assert_parse_fails("let bad = do { let x = 1; };");
+    // Missing semicolon after simple statement.
+    assert_parse_fails("let x = 1 let y = 2;");
+    // Invalid modifier combination `pub mut`.
+    assert_parse_fails("let pub mut x = 1;");
+}
+
+#[test]
+fn parses_all_readme_and_spec_examples() {
+    let fizzbuzz_and_readme = r#"
+        let fizz = { x: int | x % 3 == 0 };
+        let buzz = { x: int | x % 5 == 0 };
+
+        for (v ∈ 1..=100) do {
+            let out = match (v) {
+                : fizz ∩ buzz => "fizzbuzz",
+                : fizz        => "fizz",
+                : buzz        => "buzz",
+                : _any        => v
+            };
+            _print(out);
+        }
+
+        let nonzero  = int \ {0};
+        let safe_div = (num: int, den: nonzero) => num / den;
+        let clamp = (min: int, val: int, max: int | min <= max) =>
+            if (val < min) min else if (val > max) max else val;
+
+        let named  = shape { name: string };
+        let person = struct { name: string, email: string };
+        let colors = enum { red, green, blue };
+        let ptr_set = ->int;
+    "#;
+    let m = parse_src(fizzbuzz_and_readme);
+    assert_eq!(m.entries.len(), 10);
+}
+
+#[test]
+fn computes_free_variables_for_lambdas_and_predicates() {
+    let m = parse_src(
+        r#"
+        let make = (delta: int) => do {
+            let local = 10;
+            (x: int) => x + delta + local + global_var
+        };
+        let p = { x: int | x % n == 0 };
+        let s = struct { min: int, max: int | min <= max && max <= limit };
+        "#,
+    );
+    // Outer lambda `make` captures `global_var` (since `delta` is param, `local` is local let).
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Lambda {
+                free_vars, body, ..
+            } => {
+                assert_eq!(free_vars, &vec!["global_var".to_string(), "int".to_string()]);
+                if let StmtKind::Expr(e) = &body.kind {
+                    if let ExprKind::DoBlock { tail, .. } = &e.kind {
+                        if let ExprKind::Lambda { free_vars, .. } = &tail.kind {
+                            assert_eq!(
+                                free_vars,
+                                &vec![
+                                    "delta".to_string(),
+                                    "global_var".to_string(),
+                                    "local".to_string(),
+                                ]
+                            );
+                        } else {
+                            panic!("expected inner lambda");
+                        }
+                    } else {
+                        panic!("expected do block");
+                    }
+                }
+            }
+            _ => panic!("expected lambda"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // Predicate set `{ x: int | x % n == 0 }` captures `n` (not `x`).
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::PredicateSet { predicate, .. } => {
+                assert_eq!(predicate.free_vars, vec!["n".to_string()]);
+            }
+            _ => panic!("expected predicate set"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // Struct invariant captures `limit` (not `min` or `max`).
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::StructDef { predicate, .. } => {
+                assert_eq!(
+                    predicate.as_ref().unwrap().free_vars,
+                    vec!["limit".to_string()]
+                );
+            }
+            _ => panic!("expected struct"),
+        },
+        _ => panic!("expected let"),
+    }
+}

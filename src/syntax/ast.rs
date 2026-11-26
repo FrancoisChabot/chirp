@@ -1,0 +1,593 @@
+use std::fmt;
+
+use crate::diag::Span;
+
+/// Unique identifier for a parsed Chirp module or snippet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ModuleId(pub u32);
+
+/// Definition-site identity for Origin/Signature sameness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OriginId {
+    /// Syntactic AST site `(module, node_index)`.
+    Ast { module: ModuleId, node: u32 },
+    /// Built-in / internal origin tag.
+    Builtin(u32),
+}
+
+impl OriginId {
+    pub const MAKE_TRAIT: OriginId = OriginId::Builtin(1);
+    pub const MINT_FINITE_RESULT: OriginId = OriginId::Builtin(2);
+}
+
+#[derive(Debug, Clone)]
+pub struct Module {
+    pub id: ModuleId,
+    pub entries: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub is_mut: bool,
+    pub is_pub: bool,
+    pub is_final: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Stmt {
+    pub span: Span,
+    pub kind: StmtKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum StmtKind {
+    Let {
+        modifiers: Modifiers,
+        name: String,
+        constraint: Option<Expr>,
+        init: Expr,
+    },
+    Assign {
+        target: String,
+        value: Expr,
+    },
+    Break,
+    Continue,
+    Expr(Expr),
+    Block {
+        entries: Vec<Stmt>,
+    },
+    While {
+        cond: Expr,
+        body: Box<Stmt>,
+    },
+    For {
+        var: String,
+        source: Expr,
+        body: Box<Stmt>,
+    },
+    If {
+        cond: Expr,
+        then_branch: Box<Stmt>,
+        else_branch: Option<Box<Stmt>>,
+    },
+    Match {
+        subject: Expr,
+        arms: Vec<MatchStmtArm>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchStmtArm {
+    pub span: Span,
+    pub selector: MatchSelector,
+    pub body: Stmt,
+}
+
+#[derive(Debug, Clone)]
+pub enum MatchSelector {
+    Value(Expr),
+    Set(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchExprArm {
+    pub span: Span,
+    pub selector: MatchSelector,
+    pub body: Expr,
+}
+
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub span: Span,
+    pub kind: ExprKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Not,
+    Neg,
+    Complement,
+    Deref,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinaryOp {
+    Or,
+    And,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    In,
+    SubsetEq,
+    Subset,
+    Union,
+    Diff,
+    Intersect,
+    RangeHalf,
+    RangeClosed,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldAssign {
+    pub span: Span,
+    pub name: String,
+    pub value: Expr,
+}
+
+#[derive(Debug, Clone)]
+pub enum CallArgs {
+    Empty,
+    Single(Box<Expr>),
+    Named(Vec<FieldAssign>),
+}
+
+#[derive(Debug, Clone)]
+pub struct PredicateClause {
+    pub origin: OriginId,
+    pub span: Span,
+    pub expr: Box<Expr>,
+    pub free_vars: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructSlot {
+    pub span: Span,
+    pub name: String,
+    pub constraint: Expr,
+    pub default: Option<Expr>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShapeField {
+    pub span: Span,
+    pub name: String,
+    pub constraint: Expr,
+}
+
+#[derive(Debug, Clone)]
+pub struct LambdaParam {
+    pub span: Span,
+    pub name: String,
+    pub constraint: Option<Expr>,
+    pub default: Option<Expr>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CallableParam {
+    pub span: Span,
+    pub name: String,
+    pub constraint: Option<Expr>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExprKind {
+    Ident(String),
+    IntLit(String),
+    CharLit(char),
+    StringLit(String),
+    Unary {
+        op: UnaryOp,
+        expr: Box<Expr>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Member {
+        object: Box<Expr>,
+        field: String,
+    },
+    Index {
+        object: Box<Expr>,
+        index: Box<Expr>,
+    },
+    Call {
+        callee: Box<Expr>,
+        args: CallArgs,
+    },
+    EnumeratedSet(Vec<Expr>),
+    RecordLit(Vec<FieldAssign>),
+    PredicateSet {
+        var: String,
+        domain: Option<Box<Expr>>,
+        predicate: PredicateClause,
+    },
+    StructDef {
+        origin: OriginId,
+        slots: Vec<StructSlot>,
+        predicate: Option<PredicateClause>,
+    },
+    EnumDef {
+        origin: OriginId,
+        symbols: Vec<String>,
+    },
+    ShapeExpr {
+        fields: Vec<ShapeField>,
+        predicate: Option<PredicateClause>,
+    },
+    Lambda {
+        origin: OriginId,
+        params: Vec<LambdaParam>,
+        param_predicate: Option<PredicateClause>,
+        body: Box<Stmt>,
+        free_vars: Vec<String>,
+    },
+    CallableSet {
+        params: Vec<CallableParam>,
+        param_predicate: Option<PredicateClause>,
+        result: Option<Box<Expr>>,
+    },
+    DoBlock {
+        entries: Vec<Stmt>,
+        tail: Box<Expr>,
+    },
+    IfExpr {
+        cond: Box<Expr>,
+        then_expr: Box<Expr>,
+        else_expr: Box<Expr>,
+    },
+    MatchExpr {
+        subject: Box<Expr>,
+        arms: Vec<MatchExprArm>,
+    },
+}
+
+/// Formats a readable indented AST dump for `--ast-dump`.
+pub fn dump_ast(module: &Module) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("Module(id={})\n", module.id.0));
+    for stmt in &module.entries {
+        dump_stmt(stmt, 1, &mut out);
+    }
+    out
+}
+
+fn indent(depth: usize, out: &mut String) {
+    for _ in 0..depth {
+        out.push_str("  ");
+    }
+}
+
+fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
+    indent(depth, out);
+    match &stmt.kind {
+        StmtKind::Let {
+            modifiers,
+            name,
+            constraint,
+            init,
+        } => {
+            out.push_str(&format!(
+                "Let(pub={}, mut={}, final={}, name={})\n",
+                modifiers.is_pub, modifiers.is_mut, modifiers.is_final, name
+            ));
+            if let Some(c) = constraint {
+                indent(depth + 1, out);
+                out.push_str("constraint:\n");
+                dump_expr(c, depth + 2, out);
+            }
+            indent(depth + 1, out);
+            out.push_str("init:\n");
+            dump_expr(init, depth + 2, out);
+        }
+        StmtKind::Assign { target, value } => {
+            out.push_str(&format!("Assign({target})\n"));
+            dump_expr(value, depth + 1, out);
+        }
+        StmtKind::Break => out.push_str("Break\n"),
+        StmtKind::Continue => out.push_str("Continue\n"),
+        StmtKind::Expr(e) => {
+            out.push_str("ExprStmt\n");
+            dump_expr(e, depth + 1, out);
+        }
+        StmtKind::Block { entries } => {
+            out.push_str("BlockStmt\n");
+            for s in entries {
+                dump_stmt(s, depth + 1, out);
+            }
+        }
+        StmtKind::While { cond, body } => {
+            out.push_str("While\n");
+            indent(depth + 1, out);
+            out.push_str("cond:\n");
+            dump_expr(cond, depth + 2, out);
+            indent(depth + 1, out);
+            out.push_str("body:\n");
+            dump_stmt(body, depth + 2, out);
+        }
+        StmtKind::For { var, source, body } => {
+            out.push_str(&format!("For(var={var})\n"));
+            indent(depth + 1, out);
+            out.push_str("source:\n");
+            dump_expr(source, depth + 2, out);
+            indent(depth + 1, out);
+            out.push_str("body:\n");
+            dump_stmt(body, depth + 2, out);
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            out.push_str("IfStmt\n");
+            indent(depth + 1, out);
+            out.push_str("cond:\n");
+            dump_expr(cond, depth + 2, out);
+            indent(depth + 1, out);
+            out.push_str("then:\n");
+            dump_stmt(then_branch, depth + 2, out);
+            if let Some(el) = else_branch {
+                indent(depth + 1, out);
+                out.push_str("else:\n");
+                dump_stmt(el, depth + 2, out);
+            }
+        }
+        StmtKind::Match { subject, arms } => {
+            out.push_str("MatchStmt\n");
+            dump_expr(subject, depth + 1, out);
+            for arm in arms {
+                indent(depth + 1, out);
+                out.push_str("Arm\n");
+                dump_selector(&arm.selector, depth + 2, out);
+                dump_stmt(&arm.body, depth + 2, out);
+            }
+        }
+    }
+}
+
+fn dump_selector(sel: &MatchSelector, depth: usize, out: &mut String) {
+    indent(depth, out);
+    match sel {
+        MatchSelector::Value(e) => {
+            out.push_str("ValueSelector:\n");
+            dump_expr(e, depth + 1, out);
+        }
+        MatchSelector::Set(e) => {
+            out.push_str("SetSelector:\n");
+            dump_expr(e, depth + 1, out);
+        }
+    }
+}
+
+fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
+    indent(depth, out);
+    match &expr.kind {
+        ExprKind::Ident(s) => out.push_str(&format!("Ident({s})\n")),
+        ExprKind::IntLit(s) => out.push_str(&format!("Int({s})\n")),
+        ExprKind::CharLit(c) => out.push_str(&format!("Char({c:?})\n")),
+        ExprKind::StringLit(s) => out.push_str(&format!("String({s:?})\n")),
+        ExprKind::Unary { op, expr } => {
+            out.push_str(&format!("Unary({op:?})\n"));
+            dump_expr(expr, depth + 1, out);
+        }
+        ExprKind::Binary { op, left, right } => {
+            out.push_str(&format!("Binary({op:?})\n"));
+            dump_expr(left, depth + 1, out);
+            dump_expr(right, depth + 1, out);
+        }
+        ExprKind::Member { object, field } => {
+            out.push_str(&format!("Member(.{field})\n"));
+            dump_expr(object, depth + 1, out);
+        }
+        ExprKind::Index { object, index } => {
+            out.push_str("Index\n");
+            dump_expr(object, depth + 1, out);
+            dump_expr(index, depth + 1, out);
+        }
+        ExprKind::Call { callee, args } => {
+            out.push_str("Call\n");
+            dump_expr(callee, depth + 1, out);
+            match args {
+                CallArgs::Empty => {
+                    indent(depth + 1, out);
+                    out.push_str("args: ()\n");
+                }
+                CallArgs::Single(e) => {
+                    indent(depth + 1, out);
+                    out.push_str("single_arg:\n");
+                    dump_expr(e, depth + 2, out);
+                }
+                CallArgs::Named(fields) => {
+                    for f in fields {
+                        indent(depth + 1, out);
+                        out.push_str(&format!("{} =\n", f.name));
+                        dump_expr(&f.value, depth + 2, out);
+                    }
+                }
+            }
+        }
+        ExprKind::EnumeratedSet(items) => {
+            out.push_str("EnumeratedSet\n");
+            for item in items {
+                dump_expr(item, depth + 1, out);
+            }
+        }
+        ExprKind::RecordLit(fields) => {
+            out.push_str("RecordLit\n");
+            for f in fields {
+                indent(depth + 1, out);
+                out.push_str(&format!("{} =\n", f.name));
+                dump_expr(&f.value, depth + 2, out);
+            }
+        }
+        ExprKind::PredicateSet {
+            var,
+            domain,
+            predicate,
+        } => {
+            out.push_str(&format!(
+                "PredicateSet(var={var}, free={:?})\n",
+                predicate.free_vars
+            ));
+            if let Some(d) = domain {
+                indent(depth + 1, out);
+                out.push_str("domain:\n");
+                dump_expr(d, depth + 2, out);
+            }
+            indent(depth + 1, out);
+            out.push_str("predicate:\n");
+            dump_expr(&predicate.expr, depth + 2, out);
+        }
+        ExprKind::StructDef {
+            origin,
+            slots,
+            predicate,
+        } => {
+            out.push_str(&format!("StructDef(origin={origin:?})\n"));
+            for s in slots {
+                indent(depth + 1, out);
+                out.push_str(&format!("slot {}:\n", s.name));
+                dump_expr(&s.constraint, depth + 2, out);
+                if let Some(d) = &s.default {
+                    indent(depth + 2, out);
+                    out.push_str("default:\n");
+                    dump_expr(d, depth + 3, out);
+                }
+            }
+            if let Some(p) = predicate {
+                indent(depth + 1, out);
+                out.push_str(&format!("predicate(free={:?}):\n", p.free_vars));
+                dump_expr(&p.expr, depth + 2, out);
+            }
+        }
+        ExprKind::EnumDef { origin, symbols } => {
+            out.push_str(&format!("EnumDef(origin={origin:?}, symbols={symbols:?})\n"));
+        }
+        ExprKind::ShapeExpr { fields, predicate } => {
+            out.push_str("Shape\n");
+            for f in fields {
+                indent(depth + 1, out);
+                out.push_str(&format!("field {}:\n", f.name));
+                dump_expr(&f.constraint, depth + 2, out);
+            }
+            if let Some(p) = predicate {
+                indent(depth + 1, out);
+                out.push_str(&format!("predicate(free={:?}):\n", p.free_vars));
+                dump_expr(&p.expr, depth + 2, out);
+            }
+        }
+        ExprKind::Lambda {
+            origin,
+            params,
+            param_predicate,
+            body,
+            free_vars,
+        } => {
+            out.push_str(&format!(
+                "Lambda(origin={origin:?}, free={free_vars:?})\n"
+            ));
+            for p in params {
+                indent(depth + 1, out);
+                out.push_str(&format!("param {}\n", p.name));
+                if let Some(c) = &p.constraint {
+                    dump_expr(c, depth + 2, out);
+                }
+                if let Some(d) = &p.default {
+                    indent(depth + 2, out);
+                    out.push_str("default:\n");
+                    dump_expr(d, depth + 3, out);
+                }
+            }
+            if let Some(p) = param_predicate {
+                indent(depth + 1, out);
+                out.push_str(&format!("param_predicate(free={:?}):\n", p.free_vars));
+                dump_expr(&p.expr, depth + 2, out);
+            }
+            indent(depth + 1, out);
+            out.push_str("body:\n");
+            dump_stmt(body, depth + 2, out);
+        }
+        ExprKind::CallableSet {
+            params,
+            param_predicate,
+            result,
+        } => {
+            out.push_str("CallableSet\n");
+            for p in params {
+                indent(depth + 1, out);
+                out.push_str(&format!("param {}\n", p.name));
+                if let Some(c) = &p.constraint {
+                    dump_expr(c, depth + 2, out);
+                }
+            }
+            if let Some(p) = param_predicate {
+                indent(depth + 1, out);
+                out.push_str(&format!("param_predicate(free={:?}):\n", p.free_vars));
+                dump_expr(&p.expr, depth + 2, out);
+            }
+            if let Some(r) = result {
+                indent(depth + 1, out);
+                out.push_str("result:\n");
+                dump_expr(r, depth + 2, out);
+            }
+        }
+        ExprKind::DoBlock { entries, tail } => {
+            out.push_str("DoBlock\n");
+            for s in entries {
+                dump_stmt(s, depth + 1, out);
+            }
+            indent(depth + 1, out);
+            out.push_str("tail:\n");
+            dump_expr(tail, depth + 2, out);
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push_str("IfExpr\n");
+            dump_expr(cond, depth + 1, out);
+            dump_expr(then_expr, depth + 1, out);
+            dump_expr(else_expr, depth + 1, out);
+        }
+        ExprKind::MatchExpr { subject, arms } => {
+            out.push_str("MatchExpr\n");
+            dump_expr(subject, depth + 1, out);
+            for arm in arms {
+                indent(depth + 1, out);
+                out.push_str("Arm\n");
+                dump_selector(&arm.selector, depth + 2, out);
+                dump_expr(&arm.body, depth + 2, out);
+            }
+        }
+    }
+}
+
+impl fmt::Display for OriginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OriginId::Ast { module, node } => write!(f, "m{}:n{node}", module.0),
+            OriginId::Builtin(id) => write!(f, "builtin#{id}"),
+        }
+    }
+}
