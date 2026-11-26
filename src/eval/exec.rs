@@ -331,68 +331,7 @@ impl Evaluator {
                     )),
                 }
             }
-            ExprKind::Call { callee, args } => {
-                let mut set_impl_for_br: Option<Rc<crate::model::StructValue>> = None;
-                let callee_val = if let ExprKind::Member { object, field } = &callee.kind {
-                    let obj_val = self.eval_value(object)?;
-                    if field == "belongs_range" {
-                        if let Value::StructValue(sv) = &obj_val {
-                            if sv.members.contains_key("belongs")
-                                && sv.members.contains_key("belongs_range")
-                            {
-                                set_impl_for_br = Some(sv.clone());
-                            }
-                        }
-                    }
-                    self.eval_member(&obj_val, field, callee.span)?
-                } else {
-                    self.eval_value(callee)?
-                };
-                let resolved = match args {
-                    CallArgs::Empty => ResolvedCallArgs::Empty,
-                    CallArgs::Single(e) => ResolvedCallArgs::SingleUnnamed(self.eval_value(e)?),
-                    CallArgs::Named(fields) => {
-                        let mut map = BTreeMap::new();
-                        for f in fields {
-                            if map.contains_key(&f.name) {
-                                return Err(self.trap_error(
-                                    format!("duplicate named argument `{}`", f.name),
-                                    Some(f.span),
-                                ));
-                            }
-                            let v = self.eval_value(&f.value)?;
-                            map.insert(f.name.clone(), v);
-                        }
-                        ResolvedCallArgs::Named(map)
-                    }
-                };
-                let res = call::call_callable(self, &callee_val, resolved.clone(), Some(expr.span))?;
-                if let (
-                    Some(sv),
-                    Completion::Value(br_val),
-                    ResolvedCallArgs::Named(arg_map),
-                ) = (set_impl_for_br, &res, &resolved)
-                {
-                    if let (Some(self_arg), Some(cands_arg), Some(b_fn)) = (
-                        arg_map.get("self"),
-                        arg_map.get("candidates"),
-                        sv.members.get("belongs"),
-                    ) {
-                        if sets::is_set(self, self_arg) {
-                            let br = sets::BelongsRange::from_value(self, br_val, Some(expr.span))?;
-                            sets::verify_belongs_range_obligation(
-                                self,
-                                self_arg,
-                                cands_arg,
-                                br,
-                                b_fn,
-                                Some(expr.span),
-                            )?;
-                        }
-                    }
-                }
-                Ok(res)
-            }
+            ExprKind::Call { callee, args } => self.eval_call_expr(callee, args, expr.span),
             ExprKind::EnumeratedSet(items) => {
                 let mut vals = Vec::with_capacity(items.len());
                 for item in items {
@@ -441,77 +380,13 @@ impl Evaluator {
                 ))))
             }
             ExprKind::ShapeExpr { fields, predicate } => {
-                let mut map = BTreeMap::new();
-                for f in fields {
-                    if map.contains_key(&f.name) {
-                        return Err(self.trap_error(
-                            format!("duplicate field `{}` in shape", f.name),
-                            Some(f.span),
-                        ));
-                    }
-                    let c = self.eval_value(&f.constraint)?;
-                    sets::require_set(self, &c, Some(f.constraint.span))?;
-                    map.insert(f.name.clone(), c);
-                }
-                let pred_comp = match predicate {
-                    Some(p) => Some(self.build_predicate_lambda(&map, p)?),
-                    None => None,
-                };
-                Ok(Completion::Value(Value::Shape(Rc::new(Shape {
-                    fields: map,
-                    predicate: pred_comp,
-                }))))
+                self.eval_shape_expr(fields, predicate.as_ref())
             }
             ExprKind::StructDef {
                 origin,
                 slots,
                 predicate,
-            } => {
-                let mut field_map = BTreeMap::new();
-                let mut defaults_map = BTreeMap::new();
-                for s in slots {
-                    if field_map.contains_key(&s.name) {
-                        return Err(self.trap_error(
-                            format!("duplicate slot `{}` in struct", s.name),
-                            Some(s.span),
-                        ));
-                    }
-                    let c = self.eval_value(&s.constraint)?;
-                    sets::require_set(self, &c, Some(s.constraint.span))?;
-                    if let Some(d_expr) = &s.default {
-                        let d_val = self.eval_value(d_expr)?;
-                        self.stability.push(StabilityMode::Strict);
-                        let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
-                        let stab = self.stability.finish_strict(Some(d_expr.span));
-                        if !ok? {
-                            return Err(self.trap_error(
-                                format!(
-                                    "default value {d_val} for slot `{}` does not belong to its constraint {c}",
-                                    s.name
-                                ),
-                                Some(d_expr.span),
-                            ));
-                        }
-                        stab?;
-                        defaults_map.insert(s.name.clone(), d_val);
-                    }
-                    field_map.insert(s.name.clone(), c);
-                }
-                let pred_comp = match predicate {
-                    Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-                    None => None,
-                };
-                let shape = Rc::new(Shape {
-                    fields: field_map,
-                    predicate: pred_comp,
-                });
-                let def = Rc::new(StructDef {
-                    origin: *origin,
-                    shape,
-                    defaults: Rc::new(Record(defaults_map)),
-                });
-                Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
-            }
+            } => self.eval_struct_def_expr(*origin, slots, predicate.as_ref()),
             ExprKind::EnumDef { origin, symbols } => {
                 let mut set = BTreeSet::new();
                 for sym in symbols {
@@ -535,109 +410,19 @@ impl Evaluator {
                 param_predicate,
                 body,
                 free_vars,
-            } => {
-                let mut field_map = BTreeMap::new();
-                let mut defaults_map = BTreeMap::new();
-                let mut param_names = Vec::with_capacity(params.len());
-                for p in params {
-                    if field_map.contains_key(&p.name) {
-                        return Err(self.trap_error(
-                            format!("duplicate parameter `{}` in lambda", p.name),
-                            Some(p.span),
-                        ));
-                    }
-                    let c = match &p.constraint {
-                        Some(ce) => {
-                            let cv = self.eval_value(ce)?;
-                            sets::require_set(self, &cv, Some(ce.span))?;
-                            cv
-                        }
-                        None => Value::UniversalSet,
-                    };
-                    if let Some(d_expr) = &p.default {
-                        let d_val = self.eval_value(d_expr)?;
-                        self.stability.push(StabilityMode::Strict);
-                        let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
-                        let stab = self.stability.finish_strict(Some(d_expr.span));
-                        if !ok? {
-                            return Err(self.trap_error(
-                                format!(
-                                    "default value {d_val} for parameter `{}` does not belong to its constraint {c}",
-                                    p.name
-                                ),
-                                Some(d_expr.span),
-                            ));
-                        }
-                        stab?;
-                        defaults_map.insert(p.name.clone(), d_val);
-                    }
-                    field_map.insert(p.name.clone(), c);
-                    param_names.push(p.name.clone());
-                }
-                let pred_comp = match param_predicate {
-                    Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-                    None => None,
-                };
-                let captures = self.capture_vars(free_vars, expr.span)?;
-                let param_space = Rc::new(Shape {
-                    fields: field_map,
-                    predicate: pred_comp,
-                });
-                let comp = Rc::new(crate::model::Computation::UserLambda {
-                    origin: *origin,
-                    param_space,
-                    param_defaults: Rc::new(Record(defaults_map)),
-                    param_names,
-                    captures,
-                    body: Rc::new((**body).clone()),
-                });
-                Ok(Completion::Value(Value::Computation(comp)))
-            }
+            } => self.eval_lambda_expr(
+                *origin,
+                params,
+                param_predicate.as_ref(),
+                body,
+                free_vars,
+                expr.span,
+            ),
             ExprKind::CallableSet {
                 params,
                 param_predicate,
                 result,
-            } => {
-                let mut field_map = BTreeMap::new();
-                for p in params {
-                    if field_map.contains_key(&p.name) {
-                        return Err(self.trap_error(
-                            format!("duplicate parameter `{}` in callable set", p.name),
-                            Some(p.span),
-                        ));
-                    }
-                    let c = match &p.constraint {
-                        Some(ce) => {
-                            let cv = self.eval_value(ce)?;
-                            sets::require_set(self, &cv, Some(ce.span))?;
-                            cv
-                        }
-                        None => Value::UniversalSet,
-                    };
-                    field_map.insert(p.name.clone(), c);
-                }
-                let pred_comp = match param_predicate {
-                    Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-                    None => None,
-                };
-                let res_val = match result {
-                    Some(r_expr) => {
-                        let rv = self.eval_value(r_expr)?;
-                        sets::require_set(self, &rv, Some(r_expr.span))?;
-                        Some(rv)
-                    }
-                    None => None,
-                };
-                Ok(Completion::Value(Value::CallableSet(Rc::new(
-                    CallableSet {
-                        input: Rc::new(Shape {
-                            fields: field_map,
-                            predicate: pred_comp,
-                        }),
-                        result: res_val,
-                    },
-                ))))
-            }
+            } => self.eval_callable_set_expr(params, param_predicate.as_ref(), result.as_deref()),
             ExprKind::DoBlock { entries, tail } => {
                 self.env.push_block();
                 let res = (|| -> EvalResult {
@@ -931,5 +716,262 @@ impl Evaluator {
                 Some(span),
             )),
         }
+    }
+
+    #[inline(never)]
+    fn eval_call_expr(&mut self, callee: &Expr, args: &CallArgs, span: Span) -> EvalResult {
+        let mut set_impl_for_br: Option<Rc<crate::model::StructValue>> = None;
+        let callee_val = if let ExprKind::Member { object, field } = &callee.kind {
+            let obj_val = self.eval_value(object)?;
+            if field == "belongs_range" {
+                if let Value::StructValue(sv) = &obj_val {
+                    if sv.members.contains_key("belongs") && sv.members.contains_key("belongs_range")
+                    {
+                        set_impl_for_br = Some(sv.clone());
+                    }
+                }
+            }
+            self.eval_member(&obj_val, field, callee.span)?
+        } else {
+            self.eval_value(callee)?
+        };
+        let resolved = match args {
+            CallArgs::Empty => ResolvedCallArgs::Empty,
+            CallArgs::Single(e) => ResolvedCallArgs::SingleUnnamed(self.eval_value(e)?),
+            CallArgs::Named(fields) => {
+                let mut map = BTreeMap::new();
+                for f in fields {
+                    if map.contains_key(&f.name) {
+                        return Err(self.trap_error(
+                            format!("duplicate named argument `{}`", f.name),
+                            Some(f.span),
+                        ));
+                    }
+                    let v = self.eval_value(&f.value)?;
+                    map.insert(f.name.clone(), v);
+                }
+                ResolvedCallArgs::Named(map)
+            }
+        };
+        let res = call::call_callable(self, &callee_val, resolved.clone(), Some(span))?;
+        if let (Some(sv), Completion::Value(br_val), ResolvedCallArgs::Named(arg_map)) =
+            (set_impl_for_br, &res, &resolved)
+        {
+            if let (Some(self_arg), Some(cands_arg), Some(b_fn)) = (
+                arg_map.get("self"),
+                arg_map.get("candidates"),
+                sv.members.get("belongs"),
+            ) {
+                if sets::is_set(self, self_arg) {
+                    let br = sets::BelongsRange::from_value(self, br_val, Some(span))?;
+                    sets::verify_belongs_range_obligation(
+                        self,
+                        self_arg,
+                        cands_arg,
+                        br,
+                        b_fn,
+                        Some(span),
+                    )?;
+                }
+            }
+        }
+        Ok(res)
+    }
+
+    #[inline(never)]
+    fn eval_shape_expr(
+        &mut self,
+        fields: &[ast::ShapeField],
+        predicate: Option<&PredicateClause>,
+    ) -> EvalResult {
+        let mut map = BTreeMap::new();
+        for f in fields {
+            if map.contains_key(&f.name) {
+                return Err(self.trap_error(
+                    format!("duplicate field `{}` in shape", f.name),
+                    Some(f.span),
+                ));
+            }
+            let c = self.eval_value(&f.constraint)?;
+            sets::require_set(self, &c, Some(f.constraint.span))?;
+            map.insert(f.name.clone(), c);
+        }
+        let pred_comp = match predicate {
+            Some(p) => Some(self.build_predicate_lambda(&map, p)?),
+            None => None,
+        };
+        Ok(Completion::Value(Value::Shape(Rc::new(Shape {
+            fields: map,
+            predicate: pred_comp,
+        }))))
+    }
+
+    #[inline(never)]
+    fn eval_struct_def_expr(
+        &mut self,
+        origin: crate::syntax::OriginId,
+        slots: &[ast::StructSlot],
+        predicate: Option<&PredicateClause>,
+    ) -> EvalResult {
+        let mut field_map = BTreeMap::new();
+        let mut defaults_map = BTreeMap::new();
+        for s in slots {
+            if field_map.contains_key(&s.name) {
+                return Err(self.trap_error(
+                    format!("duplicate slot `{}` in struct", s.name),
+                    Some(s.span),
+                ));
+            }
+            let c = self.eval_value(&s.constraint)?;
+            sets::require_set(self, &c, Some(s.constraint.span))?;
+            if let Some(d_expr) = &s.default {
+                let d_val = self.eval_value(d_expr)?;
+                self.stability.push(StabilityMode::Strict);
+                let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
+                let stab = self.stability.finish_strict(Some(d_expr.span));
+                if !ok? {
+                    return Err(self.trap_error(
+                        format!(
+                            "default value {d_val} for slot `{}` does not belong to its constraint {c}",
+                            s.name
+                        ),
+                        Some(d_expr.span),
+                    ));
+                }
+                stab?;
+                defaults_map.insert(s.name.clone(), d_val);
+            }
+            field_map.insert(s.name.clone(), c);
+        }
+        let pred_comp = match predicate {
+            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
+            None => None,
+        };
+        let shape = Rc::new(Shape {
+            fields: field_map,
+            predicate: pred_comp,
+        });
+        let def = Rc::new(StructDef {
+            origin,
+            shape,
+            defaults: Rc::new(Record(defaults_map)),
+        });
+        Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
+    }
+
+    #[inline(never)]
+    fn eval_lambda_expr(
+        &mut self,
+        origin: crate::syntax::OriginId,
+        params: &[ast::LambdaParam],
+        param_predicate: Option<&PredicateClause>,
+        body: &Stmt,
+        free_vars: &[String],
+        span: Span,
+    ) -> EvalResult {
+        let mut field_map = BTreeMap::new();
+        let mut defaults_map = BTreeMap::new();
+        let mut param_names = Vec::with_capacity(params.len());
+        for p in params {
+            if field_map.contains_key(&p.name) {
+                return Err(self.trap_error(
+                    format!("duplicate parameter `{}` in lambda", p.name),
+                    Some(p.span),
+                ));
+            }
+            let c = match &p.constraint {
+                Some(ce) => {
+                    let cv = self.eval_value(ce)?;
+                    sets::require_set(self, &cv, Some(ce.span))?;
+                    cv
+                }
+                None => Value::UniversalSet,
+            };
+            if let Some(d_expr) = &p.default {
+                let d_val = self.eval_value(d_expr)?;
+                self.stability.push(StabilityMode::Strict);
+                let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
+                let stab = self.stability.finish_strict(Some(d_expr.span));
+                if !ok? {
+                    return Err(self.trap_error(
+                        format!(
+                            "default value {d_val} for parameter `{}` does not belong to its constraint {c}",
+                            p.name
+                        ),
+                        Some(d_expr.span),
+                    ));
+                }
+                stab?;
+                defaults_map.insert(p.name.clone(), d_val);
+            }
+            field_map.insert(p.name.clone(), c);
+            param_names.push(p.name.clone());
+        }
+        let pred_comp = match param_predicate {
+            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
+            None => None,
+        };
+        let captures = self.capture_vars(free_vars, span)?;
+        let param_space = Rc::new(Shape {
+            fields: field_map,
+            predicate: pred_comp,
+        });
+        let comp = Rc::new(crate::model::Computation::UserLambda {
+            origin,
+            param_space,
+            param_defaults: Rc::new(Record(defaults_map)),
+            param_names,
+            captures,
+            body: Rc::new(body.clone()),
+        });
+        Ok(Completion::Value(Value::Computation(comp)))
+    }
+
+    #[inline(never)]
+    fn eval_callable_set_expr(
+        &mut self,
+        params: &[ast::CallableParam],
+        param_predicate: Option<&PredicateClause>,
+        result: Option<&Expr>,
+    ) -> EvalResult {
+        let mut field_map = BTreeMap::new();
+        for p in params {
+            if field_map.contains_key(&p.name) {
+                return Err(self.trap_error(
+                    format!("duplicate parameter `{}` in callable set", p.name),
+                    Some(p.span),
+                ));
+            }
+            let c = match &p.constraint {
+                Some(ce) => {
+                    let cv = self.eval_value(ce)?;
+                    sets::require_set(self, &cv, Some(ce.span))?;
+                    cv
+                }
+                None => Value::UniversalSet,
+            };
+            field_map.insert(p.name.clone(), c);
+        }
+        let pred_comp = match param_predicate {
+            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
+            None => None,
+        };
+        let res_val = match result {
+            Some(r_expr) => {
+                let rv = self.eval_value(r_expr)?;
+                sets::require_set(self, &rv, Some(r_expr.span))?;
+                Some(rv)
+            }
+            None => None,
+        };
+        Ok(Completion::Value(Value::CallableSet(Rc::new(
+            CallableSet {
+                input: Rc::new(Shape {
+                    fields: field_map,
+                    predicate: pred_comp,
+                }),
+                result: res_val,
+            },
+        ))))
     }
 }

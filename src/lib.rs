@@ -115,7 +115,7 @@ impl Default for EngineConfig {
             boot_dir: default_boot,
             load_boot: true,
             proof_budget: 256,
-            max_call_depth: 512,
+            max_call_depth: 64,
             search_paths: Vec::new(),
         }
     }

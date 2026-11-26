@@ -51,6 +51,7 @@ impl fmt::Display for CodePoint {
 pub struct ChirpString(pub Rc<[CodePoint]>);
 
 impl ChirpString {
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Self {
         let cps: Vec<CodePoint> = s.chars().map(CodePoint::from_char).collect();
         Self(Rc::from(cps))

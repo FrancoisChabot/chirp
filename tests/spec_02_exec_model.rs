@@ -74,8 +74,10 @@ fn cyclic_interface_resolution_api_trap() {
     // Build a trait whose factory recursively calls `_interface_of` on itself via evaluator directly,
     // verifying `resolve_interface` catches direct/indirect cycles cleanly!
     let io = Rc::new(RefCell::new(CapturedIo::new()));
-    let mut cfg = EngineConfig::default();
-    cfg.load_boot = false;
+    let cfg = EngineConfig {
+        load_boot: false,
+        ..Default::default()
+    };
     let mut engine = Engine::new(cfg, io).unwrap();
     engine.seed_core_prelude();
 

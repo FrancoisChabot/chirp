@@ -17,6 +17,7 @@ pub fn parse(module_id: ModuleId, tokens: &[Token]) -> Result<Module, Trap> {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 enum ParsedStmt {
     Expr {
         expr: Expr,
@@ -524,7 +525,7 @@ impl<'a> Parser<'a> {
                 stmt: Stmt {
                     span,
                     kind: StmtKind::Match {
-                        subject: subject,
+                        subject,
                         arms: stmt_arms,
                     },
                 },

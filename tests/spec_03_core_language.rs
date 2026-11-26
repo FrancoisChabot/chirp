@@ -265,8 +265,10 @@ fn single_argument_calls_and_value_context_rules() {
 
 #[test]
 fn set_comparisons_mandatory_floor_with_zero_budget() {
-    let mut cfg = EngineConfig::default();
-    cfg.proof_budget = 0;
+    let cfg = EngineConfig {
+        proof_budget: 0,
+        ..Default::default()
+    };
 
     let (res, stdout) = run_core_with_config(
         r#"

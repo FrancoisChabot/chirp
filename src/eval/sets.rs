@@ -753,16 +753,11 @@ pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
             ComposedSet::Intersection(a, b) => is_finite(eval, a) || is_finite(eval, b),
             ComposedSet::Complement(_) => false,
         },
-        Value::Trait(tr) => {
-            if eval.registry.is_trait_sealed(tr) {
-                eval.registry
-                    .implementing_natures(tr)
-                    .iter()
-                    .all(|n| is_finite(eval, &Value::Nature(n.clone())))
-            } else {
-                false
-            }
-        }
+        Value::Trait(tr) if eval.registry.is_trait_sealed(tr) => eval
+            .registry
+            .implementing_natures(tr)
+            .iter()
+            .all(|n| is_finite(eval, &Value::Nature(n.clone()))),
         _ => false,
     }
 }

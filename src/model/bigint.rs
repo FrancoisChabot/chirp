@@ -173,8 +173,8 @@ impl BigInt {
     fn sub_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
         let mut out = Vec::with_capacity(a.len());
         let mut borrow: i64 = 0;
-        for i in 0..a.len() {
-            let la = a[i] as i64;
+        for (i, &la_u32) in a.iter().enumerate() {
+            let la = la_u32 as i64;
             let lb = *b.get(i).unwrap_or(&0) as i64;
             let mut diff = la - lb - borrow;
             if diff < 0 {
