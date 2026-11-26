@@ -7,7 +7,7 @@
 > - **Pure value-semantics path assignment (`state.line = n`, Layer 2 & 3):** Extends assignment targets from bare identifiers to member paths rooted at a *mutable* *binding*, desugaring to bottom-up immutable *record*/*struct-value* reconstruction and rebinding—matching the existing note in [02_exec_model.md](../02_exec_model.md#bindings-and-constraints).
 > - **Compound assignment (`cur += 1`, `state.line += 1`, Layer 3):** Sugar for reading, applying a binary operator, and reassigning a mutable target while evaluating the path once.
 > - **Functional record/struct update (`{ ..base, field = val }`, Layer 3):** Produces a new *record* from an existing *record* or *struct-value* with selected fields overridden, usable directly inside *struct* constructors (`Cursor({ ..cur, pos = clamped })`).
-> - **Record/struct destructuring in `let` (`let { item, next } = step;`, Layer 3):** Binds named fields/members from a *record* or *struct-value* without introducing reference mutability or new keywords.
+> - **Record, struct, and enum destructuring in `let` (`let { item, next } = step;`, Layer 3):** Binds named fields, members, or enum symbols from a *record*, *struct-value*, or *enum-definition* without introducing reference mutability or new keywords.
 
 ---
 

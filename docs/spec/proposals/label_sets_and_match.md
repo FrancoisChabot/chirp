@@ -11,6 +11,9 @@ A label set has a distinct built-in nature implementing the set trait. A value b
 
 For records and struct-values, `.L` agrees with `shape { L: _any }`. An enum-value with symbol `L` also belongs to `.L`. For an enum-definition `E` declaring `L`, exactly one value of `E` belongs to `.L`. A record or struct-value can satisfy several labels simultaneously.
 
+> [!Note]
+> Combining an *enum-definition* with label sets forms nominal subsets without repeating the enum name while keeping distinct *enum-definitions* disjoint across modules: `TokenKind ∩ (.Let ∪ .Pub ∪ .Mut)` contains only those three values of `TokenKind`, and `TokenKind \ .Eof` excludes only `TokenKind.Eof`. For concise construction of enum values within a scope, *enum-definitions* also support `let` destructuring (see [value_updates_and_destructuring.md](value_updates_and_destructuring.md)).
+
 ## Match selectors
 
 Replace the two selector alternatives with a single expression followed by the arm delimiter `=>`. At the selector boundary, a parenthesized expression followed by the delimiter is a complete selector, as in `(S) => body`. A lambda literal used as the entire selector requires enclosing parentheses. Value and action arm bodies retain their existing grammar.
