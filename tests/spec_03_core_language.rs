@@ -349,3 +349,84 @@ fn notin_disjunction_and_ordering_comparisons() {
     expect_core_error("3 < 'a';");
     expect_core_error(r#""abc" < "def";"#);
 }
+
+#[test]
+fn comparison_sets_and_one_sided_ranges() {
+    let out = run_core_stdout(
+        r#"
+        // `==b` constructs `{b}`, `!=b` constructs `~{b}`, and accepts any value including sets
+        _print((==3) == {3});
+        _print((!=3) == (~{3}));
+        _print(_nature_of(==3) == _nature_of({3}));
+        _print(_nature_of(!=3) == _nature_of(~{3}));
+        let pair = {1, 2};
+        _print({2, 1} ∈ ==pair);
+        _print(1 ∈ ==pair);
+        _print(1 ∈ !=pair);
+        _print({2, 1} ∈ !=pair);
+
+        // Operand is evaluated once at set construction time
+        let mut evals: int = 0;
+        let lt_ten = <do {
+            evals = evals + 1;
+            10
+        };
+        _print(evals);
+        _print(9 ∈ lt_ten);
+        _print(10 ∈ lt_ten);
+        _print(evals);
+
+        // One-sided ranges, ASCII/Unicode equivalence, cross-nature behavior, and coextensiveness
+        _print((<=3) == (≤3));
+        _print((>=3) == (≥3));
+        _print((<3) == (<=2));
+        _print(_coextensive(left=<3, right=<=2));
+        _print(_coextensive(left=int \ (<3), right = >=3));
+        _print(_coextensive(left=(>=0) ∩ (<256), right=0..=255));
+        _print((>=1) ⊂ (>=0));
+        _print((<3) ⊂ int);
+
+        _print("hello" ∈ !=3);
+        _print("hello" ∈ ~(<3));
+        _print("hello" ∈ <3);
+        _print("hello" ∈ >=3);
+
+        // Spec examples and match selectors
+        let safe_div = (num: int, den: int ∩ !=0) => num / den;
+        let adult_age = >=18;
+        let between = (lo: int, hi: int) => (>=lo) ∩ (<hi);
+        _print(safe_div(num=20, den=-4));
+        _print(18 ∈ adult_age && !(17 ∈ adult_age));
+        _print(5 ∉ between(lo=0, hi=5) && 4 ∈ between(lo=0, hi=5));
+
+        let classify_len = (n: int) => match (n) {
+            : ==0 => "empty",
+            : >6  => "overlong",
+            : _any => "ok",
+        };
+        _print(classify_len(0));
+        _print(classify_len(4));
+        _print(classify_len(7));
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "true\ntrue\ntrue\ntrue\ntrue\nfalse\ntrue\nfalse\n",
+            "1\ntrue\nfalse\n1\n",
+            "true\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+            "true\ntrue\nfalse\nfalse\n",
+            "-5\ntrue\ntrue\n",
+            "empty\nok\noverlong\n",
+        )
+    );
+
+    // Unorderable bound in ordered prefix is an error at construction
+    expect_core_error(r#"<"hello";"#);
+    expect_core_error(r#">={a = 1};"#);
+    expect_core_error("<=true;");
+
+    // Operand completing without a value is an error
+    expect_core_error("let noop = () => do {}; ==noop();");
+    expect_core_error("let safe_div = (num: int, den: int ∩ !=0) => num / den; safe_div(num=1, den=0);");
+}

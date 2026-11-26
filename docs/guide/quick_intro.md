@@ -136,17 +136,19 @@ let fizz_but_not_buzz = fizz \ buzz;
 
 `~buzz` is the set of all values that do not belong to `buzz`. Testing a value against it tests `buzz` once and negates the answer. Difference is shorthand, so `fizz \ buzz` is the same set as `fizz ∩ (~buzz)`. Union and intersection test their operands from left to right and short-circuit. If testing `D` always diverges, testing a value against `D ∪ _any` diverges even though every value belongs to the union.
 
-### Ranges
+### Ranges and comparison sets
 
-Ranges use the `..` (exclusive on the upper bound) and `..=` (inclusive) operators between two values of the same nature. This works with any value whose nature implements the `_Orderable` trait.
+Ranges use `..` (exclusive on the upper bound) and `..=` (inclusive) between two values of the same nature, or a prefix ordering operator (`<`, `<=`, `>`, `>=`) against a single bound. This works with any value whose nature implements the `_Orderable` trait. Prefix `==b` and `!=b` construct `{b}` and `~{b}` for any value `b`.
 
 ```chirp
 let percentages = 0 ..= 100;
+let adult_age = >=18;
+let nonzero_int = int ∩ !=0;
 3 ∈ (3 .. 3);   // false
 3 ∈ (3 ..= 3);  // true
 ```
 
-Membership requires the same nature as the bounds. A reversed range is empty.
+Belonging to an ordered range requires the same nature as the bound(s). A reversed two-bound range is empty.
 
 ## Using sets
 

@@ -307,3 +307,75 @@ fn computes_free_variables_for_lambdas_and_predicates() {
         _ => panic!("expected let"),
     }
 }
+
+#[test]
+fn comparison_sets_prefix_precedence_and_grouping() {
+    let m = parse_src(
+        r#"
+        let zero = ==0;
+        let red = ==colors.red;
+        let ge_neg = >=-1;
+        let not_lt = ~<3;
+        let sum_bound = <(a + b);
+        let prod_vs_prefix = <a + b;
+        let safe_div = (num: int, den: int ∩ !=0) => num / den;
+        let non_neg_fn = (x: int) -> >=0;
+        let uni = ≤10 ∪ ≥20;
+        let nested = ==!=0;
+        "#,
+    );
+    assert_eq!(m.entries.len(), 10);
+
+    // `==colors.red` parses postfix `.red` inside prefix `==`
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Unary {
+                op: chirp::syntax::ast::UnaryOp::CmpEq,
+                expr,
+            } => assert!(matches!(expr.kind, ExprKind::Member { .. })),
+            other => panic!("expected CmpEq(Member), got {other:?}"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // `>=-1` groups right-to-left as `CmpGe(Neg(1))`
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Unary {
+                op: chirp::syntax::ast::UnaryOp::CmpGe,
+                expr,
+            } => assert!(matches!(
+                expr.kind,
+                ExprKind::Unary {
+                    op: chirp::syntax::ast::UnaryOp::Neg,
+                    ..
+                }
+            )),
+            other => panic!("expected CmpGe(Neg), got {other:?}"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // `<a + b` parses as `(<a) + b`
+    match &m.entries[5].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Add,
+                left,
+                ..
+            } => assert!(matches!(
+                left.kind,
+                ExprKind::Unary {
+                    op: chirp::syntax::ast::UnaryOp::CmpLt,
+                    ..
+                }
+            )),
+            other => panic!("expected Add(CmpLt(a), b), got {other:?}"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // Longest-match lexing turns `===0` into `==` then `=`, and `=>=1` into `=>` then `=`
+    assert_parse_fails("let zero ===0;");
+    assert_parse_fails("f(a=>=1);");
+}

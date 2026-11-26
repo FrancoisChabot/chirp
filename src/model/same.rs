@@ -62,7 +62,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
             _ => false,
         },
         (Value::RangeSet(x), Value::RangeSet(y)) => {
-            x.kind == y.kind && same(&x.lower, &y.lower) && same(&x.upper, &y.upper)
+            same_opt_bound(&x.lower, &y.lower) && same_opt_bound(&x.upper, &y.upper)
         }
         (Value::StructInputSet(x), Value::StructInputSet(y)) => same_struct_def(&x.0, &y.0),
         (Value::DerefSet(x), Value::DerefSet(y)) => same(&x.0, &y.0),
@@ -112,6 +112,17 @@ pub fn same_record(a: &Record, b: &Record) -> bool {
             .iter()
             .zip(b.0.iter())
             .all(|((ka, va), (kb, vb))| ka == kb && same(va, vb))
+}
+
+fn same_opt_bound(
+    a: &Option<crate::model::set::RangeBound>,
+    b: &Option<crate::model::set::RangeBound>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ba), Some(bb)) => ba.inclusive == bb.inclusive && same(&ba.value, &bb.value),
+        _ => false,
+    }
 }
 
 pub fn same_shape(a: &Shape, b: &Shape) -> bool {
@@ -322,9 +333,22 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
         }
         Value::RangeSet(r) => {
             18u8.hash(state);
-            r.kind.hash(state);
-            same_hash(&r.lower, state);
-            same_hash(&r.upper, state);
+            match &r.lower {
+                None => 0u8.hash(state),
+                Some(lo) => {
+                    1u8.hash(state);
+                    lo.inclusive.hash(state);
+                    same_hash(&lo.value, state);
+                }
+            }
+            match &r.upper {
+                None => 0u8.hash(state),
+                Some(hi) => {
+                    1u8.hash(state);
+                    hi.inclusive.hash(state);
+                    same_hash(&hi.value, state);
+                }
+            }
         }
         Value::StructInputSet(s) => {
             19u8.hash(state);

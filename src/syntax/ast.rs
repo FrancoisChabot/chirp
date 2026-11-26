@@ -109,6 +109,12 @@ pub enum UnaryOp {
     Neg,
     Complement,
     Deref,
+    CmpEq,
+    CmpNe,
+    CmpLt,
+    CmpLe,
+    CmpGt,
+    CmpGe,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

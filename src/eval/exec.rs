@@ -283,6 +283,34 @@ impl Evaluator {
                             crate::model::set::DerefSet(val),
                         ))))
                     }
+                    UnaryOp::CmpEq => Ok(Completion::Value(Value::EnumeratedSet(Rc::new(
+                        EnumeratedSet(vec![val]),
+                    )))),
+                    UnaryOp::CmpNe => {
+                        let single = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![val])));
+                        Ok(Completion::Value(Value::ComposedSet(Rc::new(
+                            ComposedSet::Complement(single),
+                        ))))
+                    }
+                    UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe => {
+                        if !sets::is_orderable_nature(self, &val.nature()) {
+                            return Err(self.trap_error(
+                                format!(
+                                    "range bound nature {} does not implement `_Orderable`",
+                                    val.nature()
+                                ),
+                                Some(expr.span),
+                            ));
+                        }
+                        let rs = match op {
+                            UnaryOp::CmpLt => RangeSet::below(val, false),
+                            UnaryOp::CmpLe => RangeSet::below(val, true),
+                            UnaryOp::CmpGt => RangeSet::above(val, false),
+                            UnaryOp::CmpGe => RangeSet::above(val, true),
+                            _ => unreachable!(),
+                        };
+                        Ok(Completion::Value(Value::RangeSet(Rc::new(rs))))
+                    }
                 }
             }
             ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right, expr.span),
@@ -673,11 +701,9 @@ impl Evaluator {
                 } else {
                     RangeKind::HalfOpen
                 };
-                Ok(Completion::Value(Value::RangeSet(Rc::new(RangeSet {
-                    lower: lv,
-                    upper: rv,
-                    kind,
-                }))))
+                Ok(Completion::Value(Value::RangeSet(Rc::new(
+                    RangeSet::two_bounded(lv, rv, kind),
+                ))))
             }
             BinaryOp::Add => self.eval_add_sub(true, lv, rv, span),
             BinaryOp::Sub => self.eval_add_sub(false, lv, rv, span),

@@ -321,7 +321,7 @@ fn is_known_int_expr(
 fn is_known_int_constraint(c: &Value) -> bool {
     match c {
         Value::Nature(Nature::Int) => true,
-        Value::RangeSet(rs) => matches!(rs.lower, Value::Int(_)),
+        Value::RangeSet(rs) => matches!(rs.bound_nature(), Nature::Int),
         Value::EnumeratedSet(es) => es.0.iter().all(|v| matches!(v, Value::Int(_))),
         Value::PredicateSet(ps) => is_known_int_constraint(ps.domain()),
         Value::ComposedSet(cs) => match cs.as_ref() {
@@ -845,6 +845,42 @@ fn eval_static_const(
             let s = eval_static_const(eval, inner, env)?;
             sets::is_set(eval, &s).then(|| Value::ComposedSet(Rc::new(ComposedSet::Complement(s))))
         }
+        ExprKind::Unary {
+            op: UnaryOp::CmpEq,
+            expr: inner,
+        } => {
+            let v = eval_static_const(eval, inner, env)?;
+            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v]))))
+        }
+        ExprKind::Unary {
+            op: UnaryOp::CmpNe,
+            expr: inner,
+        } => {
+            let v = eval_static_const(eval, inner, env)?;
+            let single = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])));
+            Some(Value::ComposedSet(Rc::new(ComposedSet::Complement(single))))
+        }
+        ExprKind::Unary {
+            op:
+                op @ (UnaryOp::CmpLt
+                | UnaryOp::CmpLe
+                | UnaryOp::CmpGt
+                | UnaryOp::CmpGe),
+            expr: inner,
+        } => {
+            let v = eval_static_const(eval, inner, env)?;
+            if !sets::is_orderable_nature(eval, &v.nature()) {
+                return None;
+            }
+            let rs = match op {
+                UnaryOp::CmpLt => RangeSet::below(v, false),
+                UnaryOp::CmpLe => RangeSet::below(v, true),
+                UnaryOp::CmpGt => RangeSet::above(v, false),
+                UnaryOp::CmpGe => RangeSet::above(v, true),
+                _ => unreachable!(),
+            };
+            Some(Value::RangeSet(Rc::new(rs)))
+        }
         ExprKind::Binary {
             op: BinaryOp::RangeHalf | BinaryOp::RangeClosed,
             left,
@@ -859,14 +895,30 @@ fn eval_static_const(
                 } else {
                     RangeKind::HalfOpen
                 };
-                Some(Value::RangeSet(Rc::new(RangeSet {
-                    lower: l,
-                    upper: r,
-                    kind,
-                })))
+                Some(Value::RangeSet(Rc::new(RangeSet::two_bounded(l, r, kind))))
             } else {
                 None
             }
+        }
+        ExprKind::Binary {
+            op: op @ (BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Diff),
+            left,
+            right,
+        } => {
+            let l = eval_static_const(eval, left, env)?;
+            let r = eval_static_const(eval, right, env)?;
+            if !sets::is_set(eval, &l) || !sets::is_set(eval, &r) {
+                return None;
+            }
+            Some(match op {
+                BinaryOp::Union => Value::ComposedSet(Rc::new(ComposedSet::Union(l, r))),
+                BinaryOp::Intersect => Value::ComposedSet(Rc::new(ComposedSet::Intersection(l, r))),
+                BinaryOp::Diff => {
+                    let comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(r)));
+                    Value::ComposedSet(Rc::new(ComposedSet::Intersection(l, comp)))
+                }
+                _ => unreachable!(),
+            })
         }
         ExprKind::EnumeratedSet(items) => {
             let mut vals = Vec::with_capacity(items.len());
@@ -924,11 +976,41 @@ fn expr_range(
             UnaryOp::Not => Value::Nature(Nature::Bool),
             UnaryOp::Complement => Value::Nature(Nature::ComposedSet),
             UnaryOp::Deref => Value::Nature(Nature::DerefSet),
+            UnaryOp::CmpEq => {
+                if let Value::EnumeratedSet(es) = expr_range(eval, inner, env, depth - 1) {
+                    if es.0.len() == 1 {
+                        return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![es.0[0].clone()]))),
+                        ])));
+                    }
+                }
+                Value::Nature(Nature::EnumeratedSet)
+            }
+            UnaryOp::CmpNe => {
+                if let Value::EnumeratedSet(es) = expr_range(eval, inner, env, depth - 1) {
+                    if es.0.len() == 1 {
+                        let single =
+                            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![es.0[0].clone()])));
+                        let comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(single)));
+                        return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![comp])));
+                    }
+                }
+                Value::Nature(Nature::ComposedSet)
+            }
+            UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe => {
+                if let Some(rs_val) = eval_static_const(eval, expr, env) {
+                    return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![rs_val])));
+                }
+                Value::Nature(Nature::RangeSet)
+            }
         },
         ExprKind::Binary { op, left, right } => match op {
             BinaryOp::Add => add_sub_expr_range(eval, true, left, right, env, depth - 1),
             BinaryOp::Sub => add_sub_expr_range(eval, false, left, right, env, depth - 1),
             BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => Value::Nature(Nature::Int),
+            BinaryOp::In | BinaryOp::NotIn => {
+                belonging_expr_range(eval, *op == BinaryOp::In, left, right, env, depth - 1)
+            }
             BinaryOp::Or
             | BinaryOp::And
             | BinaryOp::Eq
@@ -937,8 +1019,6 @@ fn expr_range(
             | BinaryOp::Le
             | BinaryOp::Gt
             | BinaryOp::Ge
-            | BinaryOp::In
-            | BinaryOp::NotIn
             | BinaryOp::SubsetEq
             | BinaryOp::Subset => Value::Nature(Nature::Bool),
             BinaryOp::Union | BinaryOp::Diff | BinaryOp::Intersect => {
@@ -1090,12 +1170,16 @@ fn union_ranges(a: Value, b: Value) -> Value {
 #[derive(Clone, Debug)]
 enum IntBounds {
     Empty,
-    Bounded(ChirpInt, ChirpInt),
-    Unbounded,
+    Interval {
+        lo: Option<ChirpInt>,
+        hi: Option<ChirpInt>,
+    },
+    NotInt,
 }
 
 fn extract_int_bounds(set: &Value) -> IntBounds {
     match set {
+        Value::Nature(Nature::Int) => IntBounds::Interval { lo: None, hi: None },
         Value::EnumeratedSet(es) => {
             if es.0.is_empty() {
                 return IntBounds::Empty;
@@ -1104,7 +1188,7 @@ fn extract_int_bounds(set: &Value) -> IntBounds {
             let mut max_v: Option<ChirpInt> = None;
             for item in &es.0 {
                 let Value::Int(i) = item else {
-                    return IntBounds::Unbounded;
+                    return IntBounds::NotInt;
                 };
                 min_v = Some(match min_v {
                     None => i.clone(),
@@ -1115,24 +1199,232 @@ fn extract_int_bounds(set: &Value) -> IntBounds {
                     Some(m) => m.max(i.clone()),
                 });
             }
-            IntBounds::Bounded(min_v.unwrap(), max_v.unwrap())
-        }
-        Value::RangeSet(rs) => {
-            let (Value::Int(l), Value::Int(u)) = (&rs.lower, &rs.upper) else {
-                return IntBounds::Unbounded;
-            };
-            let u_inc = match rs.kind {
-                RangeKind::Closed => u.clone(),
-                RangeKind::HalfOpen => u.sub(&ChirpInt::from_i64(1)),
-            };
-            if *l > u_inc {
-                IntBounds::Empty
-            } else {
-                IntBounds::Bounded(l.clone(), u_inc)
+            IntBounds::Interval {
+                lo: min_v,
+                hi: max_v,
             }
         }
-        _ => IntBounds::Unbounded,
+        Value::RangeSet(rs) => {
+            if !matches!(rs.bound_nature(), Nature::Int) {
+                return IntBounds::NotInt;
+            }
+            let one = ChirpInt::from_i64(1);
+            let lo = rs.lower.as_ref().map(|b| {
+                let Value::Int(i) = &b.value else {
+                    unreachable!()
+                };
+                if b.inclusive { i.clone() } else { i.add(&one) }
+            });
+            let hi = rs.upper.as_ref().map(|b| {
+                let Value::Int(i) = &b.value else {
+                    unreachable!()
+                };
+                if b.inclusive { i.clone() } else { i.sub(&one) }
+            });
+            if let (Some(l), Some(u)) = (&lo, &hi) {
+                if l > u {
+                    return IntBounds::Empty;
+                }
+            }
+            IntBounds::Interval { lo, hi }
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Intersection(a, b) => {
+                // Handle `int \ (<b)` / `int ∩ ~(<b)` and general intersections of integer bounds
+                let mut ba = extract_int_bounds(a);
+                let mut bb = extract_int_bounds(b);
+                if matches!(bb, IntBounds::NotInt) {
+                    if let Some(rs) = as_complement_range(b) {
+                        if matches!(rs.bound_nature(), Nature::Int) && !matches!(ba, IntBounds::NotInt) {
+                            bb = complement_int_range_bounds(rs);
+                        }
+                    }
+                }
+                if matches!(ba, IntBounds::NotInt) {
+                    if let Some(rs) = as_complement_range(a) {
+                        if matches!(rs.bound_nature(), Nature::Int) && !matches!(bb, IntBounds::NotInt) {
+                            ba = complement_int_range_bounds(rs);
+                        }
+                    }
+                }
+                intersect_int_bounds(ba, bb)
+            }
+            _ => IntBounds::NotInt,
+        },
+        _ => IntBounds::NotInt,
     }
+}
+
+fn as_complement_range(v: &Value) -> Option<&RangeSet> {
+    let Value::ComposedSet(cs) = v else {
+        return None;
+    };
+    let ComposedSet::Complement(Value::RangeSet(rs)) = cs.as_ref() else {
+        return None;
+    };
+    Some(rs)
+}
+
+fn complement_int_range_bounds(rs: &RangeSet) -> IntBounds {
+    let one = ChirpInt::from_i64(1);
+    match (&rs.lower, &rs.upper) {
+        (None, Some(hi)) => {
+            let Value::Int(u) = &hi.value else {
+                return IntBounds::NotInt;
+            };
+            let lo = if hi.inclusive { u.add(&one) } else { u.clone() };
+            IntBounds::Interval {
+                lo: Some(lo),
+                hi: None,
+            }
+        }
+        (Some(lo), None) => {
+            let Value::Int(l) = &lo.value else {
+                return IntBounds::NotInt;
+            };
+            let hi = if lo.inclusive { l.sub(&one) } else { l.clone() };
+            IntBounds::Interval {
+                lo: None,
+                hi: Some(hi),
+            }
+        }
+        _ => IntBounds::Interval { lo: None, hi: None },
+    }
+}
+
+fn intersect_int_bounds(a: IntBounds, b: IntBounds) -> IntBounds {
+    match (a, b) {
+        (IntBounds::Empty, _) | (_, IntBounds::Empty) => IntBounds::Empty,
+        (IntBounds::Interval { lo: l1, hi: u1 }, IntBounds::Interval { lo: l2, hi: u2 }) => {
+            let lo = match (l1, l2) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (Some(a), None) | (None, Some(a)) => Some(a),
+                (None, None) => None,
+            };
+            let hi = match (u1, u2) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) | (None, Some(a)) => Some(a),
+                (None, None) => None,
+            };
+            if let (Some(l), Some(u)) = (&lo, &hi) {
+                if l > u {
+                    return IntBounds::Empty;
+                }
+            }
+            IntBounds::Interval { lo, hi }
+        }
+        _ => IntBounds::NotInt,
+    }
+}
+
+fn bounds_to_int_set(lo: Option<ChirpInt>, hi: Option<ChirpInt>) -> Value {
+    match (lo, hi) {
+        (Some(l), Some(u)) => {
+            if l > u {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+            } else if l == u {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(l)])))
+            } else {
+                Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                    Value::Int(l),
+                    Value::Int(u),
+                    RangeKind::Closed,
+                )))
+            }
+        }
+        (Some(l), None) => Value::RangeSet(Rc::new(RangeSet::above(Value::Int(l), true))),
+        (None, Some(u)) => Value::RangeSet(Rc::new(RangeSet::below(Value::Int(u), true))),
+        (None, None) => Value::Nature(Nature::Int),
+    }
+}
+
+fn belonging_expr_range(
+    eval: &mut Evaluator,
+    is_in: bool,
+    left: &Expr,
+    right: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::Nature(Nature::Bool);
+    }
+    let cand_range = expr_range(eval, left, env, depth);
+    if cand_range.is_empty_enumerated_set() {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+    }
+
+    // Reasoning from an unknown bound's value-range for `==expr` and `!=expr` (`03_core_language.md`, `05_static_analysis.md`).
+    if let ExprKind::Unary {
+        op: op @ (UnaryOp::CmpEq | UnaryOp::CmpNe),
+        expr: bound_expr,
+    } = &right.kind
+    {
+        let bound_range = expr_range(eval, bound_expr, env, depth);
+        if bound_range.is_empty_enumerated_set() {
+            return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+        }
+        let is_eq_set = *op == UnaryOp::CmpEq;
+        // Singleton == singleton
+        if let (Value::EnumeratedSet(ca), Value::EnumeratedSet(ba)) = (&cand_range, &bound_range) {
+            if ca.0.len() == 1 && ba.0.len() == 1 {
+                let eq = same(&ca.0[0], &ba.0[0]);
+                let ans = eq ^ !is_eq_set ^ !is_in;
+                return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(ans)])));
+            }
+        }
+        // Disjoint value-ranges -> `==expr` is always false, `!=expr` is always true
+        let disjoint = sets::belongs_range(
+            eval,
+            &bound_range,
+            &cand_range,
+            eval.config.proof_budget,
+            None,
+        )
+        .ok()
+            == Some(sets::BelongsRange::AlwaysFalse)
+            || sets::belongs_range(
+                eval,
+                &cand_range,
+                &bound_range,
+                eval.config.proof_budget,
+                None,
+            )
+            .ok()
+                == Some(sets::BelongsRange::AlwaysFalse);
+        if disjoint {
+            let ans = (!is_eq_set) ^ !is_in;
+            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(ans)])));
+        }
+    }
+
+    if let Some(target_set) = eval_static_const(eval, right, env) {
+        if sets::is_set(eval, &target_set) && !constraint_depends_on_open_trait(eval, &target_set) {
+            if let Ok(br) = sets::belongs_range(
+                eval,
+                &target_set,
+                &cand_range,
+                eval.config.proof_budget,
+                None,
+            ) {
+                match br {
+                    sets::BelongsRange::AlwaysTrue => {
+                        return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(
+                            is_in,
+                        )])));
+                    }
+                    sets::BelongsRange::AlwaysFalse => {
+                        return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(
+                            !is_in,
+                        )])));
+                    }
+                    sets::BelongsRange::Unknown => {}
+                }
+            }
+        }
+    }
+
+    Value::Nature(Nature::Bool)
 }
 
 fn int_add_sub_range(is_add: bool, self_c: &Value, rhs_c: &Value) -> Value {
@@ -1140,21 +1432,29 @@ fn int_add_sub_range(is_add: bool, self_c: &Value, rhs_c: &Value) -> Value {
         (IntBounds::Empty, _) | (_, IntBounds::Empty) => {
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
-        (IntBounds::Bounded(l1, u1), IntBounds::Bounded(l2, u2)) => {
+        (IntBounds::Interval { lo: l1, hi: u1 }, IntBounds::Interval { lo: l2, hi: u2 }) => {
             let (lo, hi) = if is_add {
-                (l1.add(&l2), u1.add(&u2))
+                let lo = match (l1, l2) {
+                    (Some(a), Some(b)) => Some(a.add(&b)),
+                    _ => None,
+                };
+                let hi = match (u1, u2) {
+                    (Some(a), Some(b)) => Some(a.add(&b)),
+                    _ => None,
+                };
+                (lo, hi)
             } else {
-                (l1.sub(&u2), u1.sub(&l2))
+                let lo = match (l1, u2) {
+                    (Some(a), Some(b)) => Some(a.sub(&b)),
+                    _ => None,
+                };
+                let hi = match (u1, l2) {
+                    (Some(a), Some(b)) => Some(a.sub(&b)),
+                    _ => None,
+                };
+                (lo, hi)
             };
-            if lo == hi {
-                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
-            } else {
-                Value::RangeSet(Rc::new(RangeSet {
-                    lower: Value::Int(lo),
-                    upper: Value::Int(hi),
-                    kind: RangeKind::Closed,
-                }))
-            }
+            bounds_to_int_set(lo, hi)
         }
         _ => Value::Nature(Nature::Int),
     }
@@ -1301,59 +1601,68 @@ fn intersect_constraints(a: Value, b: Value) -> Value {
                     .collect();
                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(kept)));
             }
-            if let IntBounds::Bounded(mut lo, mut hi) = extract_int_bounds(&a) {
-                let one = ChirpInt::from_i64(1);
-                while lo <= hi && excl.contains(&Value::Int(lo.clone())) {
-                    lo = lo.add(&one);
+            if let IntBounds::Interval {
+                lo: mut lo_opt,
+                hi: mut hi_opt,
+            } = extract_int_bounds(&a)
+            {
+                if lo_opt.is_some() || hi_opt.is_some() {
+                    let one = ChirpInt::from_i64(1);
+                    if let Some(mut lo) = lo_opt.take() {
+                        while hi_opt.as_ref().is_none_or(|hi| lo <= *hi)
+                            && excl.contains(&Value::Int(lo.clone()))
+                        {
+                            lo = lo.add(&one);
+                        }
+                        lo_opt = Some(lo);
+                    }
+                    if let Some(mut hi) = hi_opt.take() {
+                        while lo_opt.as_ref().is_none_or(|lo| *lo <= hi)
+                            && excl.contains(&Value::Int(hi.clone()))
+                        {
+                            hi = hi.sub(&one);
+                        }
+                        hi_opt = Some(hi);
+                    }
+                    if let (Some(lo), Some(hi)) = (&lo_opt, &hi_opt) {
+                        if lo > hi {
+                            return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+                        }
+                    }
+                    let remaining: Vec<Value> = excl
+                        .0
+                        .iter()
+                        .filter(|v| match v {
+                            Value::Int(i) => {
+                                lo_opt.as_ref().is_none_or(|lo| *i >= *lo)
+                                    && hi_opt.as_ref().is_none_or(|hi| *i <= *hi)
+                            }
+                            _ => false,
+                        })
+                        .cloned()
+                        .collect();
+                    let trimmed = bounds_to_int_set(lo_opt, hi_opt);
+                    return if remaining.is_empty() {
+                        trimmed
+                    } else {
+                        let rem_comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(
+                            Value::EnumeratedSet(Rc::new(EnumeratedSet(remaining))),
+                        )));
+                        Value::ComposedSet(Rc::new(ComposedSet::Intersection(trimmed, rem_comp)))
+                    };
                 }
-                while lo <= hi && excl.contains(&Value::Int(hi.clone())) {
-                    hi = hi.sub(&one);
-                }
-                if lo > hi {
-                    return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
-                }
-                let remaining: Vec<Value> = excl
-                    .0
-                    .iter()
-                    .filter(|v| matches!(v, Value::Int(i) if *i >= lo && *i <= hi))
-                    .cloned()
-                    .collect();
-                let trimmed = if lo == hi {
-                    Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
-                } else {
-                    Value::RangeSet(Rc::new(RangeSet {
-                        lower: Value::Int(lo),
-                        upper: Value::Int(hi),
-                        kind: RangeKind::Closed,
-                    }))
-                };
-                return if remaining.is_empty() {
-                    trimmed
-                } else {
-                    let rem_comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(
-                        Value::EnumeratedSet(Rc::new(EnumeratedSet(remaining))),
-                    )));
-                    Value::ComposedSet(Rc::new(ComposedSet::Intersection(trimmed, rem_comp)))
-                };
             }
         }
     }
-    if let (IntBounds::Bounded(l1, u1), IntBounds::Bounded(l2, u2)) =
-        (extract_int_bounds(&a), extract_int_bounds(&b))
+    if let IntBounds::Interval { lo, hi } =
+        intersect_int_bounds(extract_int_bounds(&a), extract_int_bounds(&b))
     {
-        let lo = l1.max(l2);
-        let hi = u1.min(u2);
-        return if lo > hi {
-            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
-        } else if lo == hi {
-            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
-        } else {
-            Value::RangeSet(Rc::new(RangeSet {
-                lower: Value::Int(lo),
-                upper: Value::Int(hi),
-                kind: RangeKind::Closed,
-            }))
-        };
+        return bounds_to_int_set(lo, hi);
+    } else if matches!(
+        intersect_int_bounds(extract_int_bounds(&a), extract_int_bounds(&b)),
+        IntBounds::Empty
+    ) {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
     }
     Value::ComposedSet(Rc::new(ComposedSet::Intersection(a, b)))
 }
@@ -1369,34 +1678,36 @@ fn refine_int_bound(
     };
     let prev_bounds = extract_int_bounds(&prev);
     let one = ChirpInt::from_i64(1);
-    match prev_bounds {
-        IntBounds::Empty => {}
-        IntBounds::Bounded(lo, hi) => {
-            let (new_lo, new_hi) = match op {
-                BinaryOp::Lt => (lo, hi.min(bound.sub(&one))),
-                BinaryOp::Le => (lo, hi.min(bound.clone())),
-                BinaryOp::Gt => (lo.max(bound.add(&one)), hi),
-                BinaryOp::Ge => (lo.max(bound.clone()), hi),
-                _ => return,
-            };
-            let narrowed = if new_lo > new_hi {
-                Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
-            } else if new_lo == new_hi {
-                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(new_lo)])))
-            } else {
-                Value::RangeSet(Rc::new(RangeSet {
-                    lower: Value::Int(new_lo),
-                    upper: Value::Int(new_hi),
-                    kind: RangeKind::Closed,
-                }))
-            };
-            env.insert(var.to_string(), narrowed);
+    let fact = match op {
+        BinaryOp::Lt => IntBounds::Interval {
+            lo: None,
+            hi: Some(bound.sub(&one)),
+        },
+        BinaryOp::Le => IntBounds::Interval {
+            lo: None,
+            hi: Some(bound.clone()),
+        },
+        BinaryOp::Gt => IntBounds::Interval {
+            lo: Some(bound.add(&one)),
+            hi: None,
+        },
+        BinaryOp::Ge => IntBounds::Interval {
+            lo: Some(bound.clone()),
+            hi: None,
+        },
+        _ => return,
+    };
+    match intersect_int_bounds(prev_bounds, fact) {
+        IntBounds::Empty => {
+            env.insert(
+                var.to_string(),
+                Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
+            );
         }
-        IntBounds::Unbounded => {
-            // Keep tracking half-open upper/lower constraints if later combined with another bound!
-            // Store a half-bounded marker? Even simpler: check if `prev` is `ComposedSet::Intersection`
-            // or represent combined bounds directly in `refine_condition` for `&&`!
+        IntBounds::Interval { lo, hi } => {
+            env.insert(var.to_string(), bounds_to_int_set(lo, hi));
         }
+        IntBounds::NotInt => {}
     }
 }
 
@@ -1555,11 +1866,11 @@ fn refine_conjunction_int_interval(
         let range = if l > u {
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         } else {
-            Value::RangeSet(Rc::new(RangeSet {
-                lower: Value::Int(l),
-                upper: Value::Int(u),
-                kind: RangeKind::Closed,
-            }))
+            Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                Value::Int(l),
+                Value::Int(u),
+                RangeKind::Closed,
+            )))
         };
         refine_var(env, &v1, range);
     }

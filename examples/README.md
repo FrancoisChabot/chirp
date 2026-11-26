@@ -9,4 +9,4 @@ In particular lexer.chirp contains how a chirp lexer would be written in chirp u
 
 with_proposals/ contains chirp code that WILL be valid if/when the relevant proposals are integrated, as previews.
 
-The [proposal lexer](with_proposals/lexer.chirp) uses [comparison sets](../docs/spec/proposals/comparison_sets.md) to distinguish empty and overlong Unicode escapes. It uses [label sets and set-based matching](../docs/spec/proposals/label_sets_and_match.md) to recognize the end-of-file token with `item.kind ∈ .Eof`.
+The [proposal lexer](with_proposals/lexer.chirp) uses [comparison sets](../docs/spec/03_core_language.md#comparison-sets) to distinguish empty and overlong Unicode escapes. It uses [label sets and set-based matching](../docs/spec/proposals/label_sets_and_match.md) to recognize the end-of-file token with `item.kind ∈ .Eof`.

@@ -715,6 +715,12 @@ impl<'a> Parser<'a> {
             TokenKind::Bang => UnaryOp::Not,
             TokenKind::Minus => UnaryOp::Neg,
             TokenKind::ThinArrow => UnaryOp::Deref,
+            TokenKind::EqEq => UnaryOp::CmpEq,
+            TokenKind::BangEq => UnaryOp::CmpNe,
+            TokenKind::Lt => UnaryOp::CmpLt,
+            TokenKind::Le => UnaryOp::CmpLe,
+            TokenKind::Gt => UnaryOp::CmpGt,
+            TokenKind::Ge => UnaryOp::CmpGe,
             _ => return self.parse_postfix(),
         };
         let start = self.bump().span;
@@ -1222,6 +1228,12 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::Bang
             | TokenKind::Minus
             | TokenKind::ThinArrow
+            | TokenKind::EqEq
+            | TokenKind::BangEq
+            | TokenKind::Lt
+            | TokenKind::Le
+            | TokenKind::Gt
+            | TokenKind::Ge
     )
 }
 

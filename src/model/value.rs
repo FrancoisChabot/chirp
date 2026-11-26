@@ -6,8 +6,8 @@ use crate::model::bigint::ChirpInt;
 use crate::model::codepoint::{ChirpString, CodePoint};
 use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
 use crate::model::set::{
-    CallableSet, ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeKind, RangeSet, Record,
-    Shape, StructInputSet,
+    CallableSet, ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeSet, Record, Shape,
+    StructInputSet,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -418,13 +418,21 @@ impl fmt::Display for Value {
                 ComposedSet::Intersection(a, b) => write!(f, "({a} ∩ {b})"),
                 ComposedSet::Complement(s) => write!(f, "(~{s})"),
             },
-            Value::RangeSet(r) => {
-                let op = match r.kind {
-                    RangeKind::HalfOpen => "..",
-                    RangeKind::Closed => "..=",
-                };
-                write!(f, "{}{op}{}", r.lower, r.upper)
-            }
+            Value::RangeSet(r) => match (&r.lower, &r.upper) {
+                (Some(lo), Some(hi)) => {
+                    let op = if hi.inclusive { "..=" } else { ".." };
+                    write!(f, "{}{op}{}", lo.value, hi.value)
+                }
+                (None, Some(hi)) => {
+                    let op = if hi.inclusive { "<=" } else { "<" };
+                    write!(f, "{op}{}", hi.value)
+                }
+                (Some(lo), None) => {
+                    let op = if lo.inclusive { ">=" } else { ">" };
+                    write!(f, "{op}{}", lo.value)
+                }
+                (None, None) => unreachable!("RangeSet always has at least one bound"),
+            },
             Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
             Value::DerefSet(inner) => write!(f, "->{}", inner.0),
             Value::UniversalSet => write!(f, "_any"),

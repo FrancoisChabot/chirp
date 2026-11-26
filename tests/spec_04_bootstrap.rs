@@ -340,6 +340,79 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         "true\ntrue\ntrue\ntrue\ntrue\ntrue\n15\n6\ntrue\ntrue\nfalse\ntrue\n3\n5\n4\ntrue\ntrue\ntrue\ntrue\ntrue\n1\n3\n5\n"
     );
 
+    // One-sided ranges with bootstrap set queries, custom `_Orderable`, and static range analysis
+    let out_cmp = run_stdout(
+        r#"
+        let r_impl = _implementation(trait=_Set, nature=_nature_of(<3));
+
+        // `_natures_in_set`, `_is_finite`, `_is_enumerable`
+        _print(_coextensive(left=_natures_in_set(<3), right={int}));
+        _print(_is_finite(<3));
+        _print(_is_enumerable(<3));
+        _print(_is_finite(<'d'));
+        _print(_is_enumerable(<'d'));
+
+        // `belongs_range` on one-sided ranges
+        _print(r_impl.belongs_range(self=<3, candidates=string));
+        _print(r_impl.belongs_range(self = >=10, candidates=0..=5));
+        _print(r_impl.belongs_range(self = >=10, candidates=10..=20));
+        _print(r_impl.belongs_range(self = >=10, candidates=5..=15));
+
+        // Ascending iteration from `>=10` with `break`, and finite iteration over `<'\u{3}'`
+        for (x ∈ >=10) do {
+            if (x > 12) break;
+            _print(x);
+        }
+        let mut ch_count: int = 0;
+        for (c ∈ <'\u{3}') do {
+            ch_count = ch_count + 1;
+        }
+        _print(ch_count);
+
+        // Custom `_Orderable` supports one-sided ranges without making them enumerable
+        let Rank = struct { n: int };
+        _implement(
+            trait=_Orderable,
+            on=Rank,
+            impl=_interface_of(_Orderable)(Rank)({
+                le = (left: Rank, right: Rank) => left.n <= right.n,
+            })
+        );
+        let r5 = Rank({ n = 5 });
+        let below_r5 = <r5;
+        _print(Rank({ n = 2 }) ∈ below_r5);
+        _print(Rank({ n = 5 }) ∈ below_r5);
+        _print("nope" ∈ below_r5);
+        _print(_is_enumerable(below_r5));
+        _print(r_impl.belongs_range(self=below_r5, candidates=int));
+
+        // Unknown-bound value-range deductions for `==expr` and `!=expr` (preserving evaluation)
+        let disj_eq = (x: u8, y: string) => x ∈ ==y;
+        let disj_ne = (x: u8, y: string) => x ∈ !=y;
+        let same_eq = (x: {5}, y: {5}) => x ∈ ==y;
+        let same_ne = (x: {5}, y: {5}) => x ∈ !=y;
+        _print(disj_eq ∈ ((x: u8, y: string) -> {false}));
+        _print(disj_ne ∈ ((x: u8, y: string) -> {true}));
+        _print(same_eq ∈ ((x: {5}, y: {5}) -> {true}));
+        _print(same_ne ∈ ((x: {5}, y: {5}) -> {false}));
+
+        // Flow-sensitive refinement with one-sided ranges
+        let clamp_via_sets = (x: int) => if (x ∈ >=0 && x ∈ <256) x else 0;
+        _print(clamp_via_sets ∈ ((x: int) -> u8));
+        "#,
+    );
+    assert_eq!(
+        out_cmp,
+        concat!(
+            "true\nfalse\ntrue\ntrue\ntrue\n",
+            "{false}\n{false}\n{true}\n{true, false}\n",
+            "10\n11\n12\n3\n",
+            "true\nfalse\nfalse\nfalse\n{false}\n",
+            "true\ntrue\ntrue\ntrue\n",
+            "true\n",
+        )
+    );
+
     // Invalid RHS outside `rhs_domain` traps with error
     expect_error(
         r#"

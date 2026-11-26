@@ -343,15 +343,29 @@ let scan_escape = (
                     cur = cur + 1;
                 }
                 let hex_len = cur - hex_start;
-                if (peek(cur) == '}' && hex_len >= 1 && hex_len <= 6) do {
-                    cur + 1
-                } else do {
-                    make_error(
+                match (hex_len) {
+                    : ==0 => make_error(
                         kind    = LexErrorKind.InvalidEscape,
                         start   = esc_cur,
                         end     = cur,
-                        message = "invalid Unicode escape sequence",
-                    )
+                        message = "expected a hexadecimal digit in Unicode escape",
+                    ),
+                    : >6 => make_error(
+                        kind    = LexErrorKind.InvalidEscape,
+                        start   = esc_cur,
+                        end     = cur,
+                        message = "Unicode escape exceeds six hexadecimal digits",
+                    ),
+                    : _any => if (peek(cur) == '}') do {
+                        cur + 1
+                    } else do {
+                        make_error(
+                            kind    = LexErrorKind.InvalidEscape,
+                            start   = esc_cur,
+                            end     = cur,
+                            message = "expected `}` after Unicode escape digits",
+                        )
+                    },
                 }
             }
         },

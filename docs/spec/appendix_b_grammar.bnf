@@ -52,6 +52,8 @@
 <sum> ::= <product> | <sum> "+" <product> | <sum> "-" <product>
 <product> ::= <prefix> | <product> "*" <prefix> | <product> "/" <prefix> | <product> "%" <prefix>
 <prefix> ::= <postfix> | "~" <prefix> | "!" <prefix> | "-" <prefix> | "->" <prefix>
+           | <comparison-prefix> <prefix>
+<comparison-prefix> ::= "==" | "!=" | "<" | "≤" | ">" | "≥"
 <postfix> ::= <primary> | <postfix> "." IDENT | <postfix> "[" <expression> "]"
             | <postfix> "(" <arguments> ")"
 <primary> ::= IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"

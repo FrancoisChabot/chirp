@@ -7,7 +7,7 @@ use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, call, Completion, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, CodePoint, ComposedSet, EnumValue, EnumeratedSet, FiniteValue,
-    Nature, RangeKind, RangeSet, Record, Shape, StructDef, Trait, Value,
+    Nature, RangeBound, RangeSet, Record, Shape, StructDef, Trait, Value,
 };
 
 /// Result of a conservative `belongs_range` query.
@@ -344,18 +344,32 @@ fn belongs_range_set(
     rs: &RangeSet,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
-    if !same_nature(&candidate.nature(), &rs.lower.nature()) {
+    if !same_nature(&candidate.nature(), &rs.bound_nature()) {
         return Ok(false);
     }
-    let ord_low = orderable_cmp(eval, &rs.lower, candidate, span)?;
-    if ord_low == Ordering::Greater {
-        return Ok(false);
+    if let Some(lo) = &rs.lower {
+        let ord = orderable_cmp(eval, candidate, &lo.value, span)?;
+        let ok = if lo.inclusive {
+            ord != Ordering::Less
+        } else {
+            ord == Ordering::Greater
+        };
+        if !ok {
+            return Ok(false);
+        }
     }
-    let ord_high = orderable_cmp(eval, candidate, &rs.upper, span)?;
-    Ok(match rs.kind {
-        RangeKind::Closed => ord_high != Ordering::Greater,
-        RangeKind::HalfOpen => ord_high == Ordering::Less,
-    })
+    if let Some(hi) = &rs.upper {
+        let ord = orderable_cmp(eval, candidate, &hi.value, span)?;
+        let ok = if hi.inclusive {
+            ord != Ordering::Greater
+        } else {
+            ord == Ordering::Less
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn belongs_struct_input(
@@ -510,7 +524,7 @@ pub fn natures_in_set(
             Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(nats))))
         }
         Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-            Value::Nature(rs.lower.nature()),
+            Value::Nature(rs.bound_nature()),
         ])))),
         Value::PredicateSet(ps) => natures_in_set(eval, ps.domain(), budget - 1, span),
         Value::ComposedSet(cs) => match cs.as_ref() {
@@ -716,24 +730,58 @@ pub fn belongs_range(
             Ok(BelongsRange::Unknown)
         }
         Value::RangeSet(rs) => {
-            if let Value::RangeSet(cand_rs) = candidates {
-                if same_nature(&rs.lower.nature(), &cand_rs.lower.nature()) {
-                    if let (Ok(l_cmp), Ok(u_cmp)) = (
-                        orderable_cmp(eval, &rs.lower, &cand_rs.lower, span),
-                        orderable_cmp(eval, &cand_rs.upper, &rs.upper, span),
-                    ) {
-                        let lower_ok = l_cmp != Ordering::Greater;
-                        let upper_ok = match (cand_rs.kind, rs.kind) {
-                            (RangeKind::Closed, RangeKind::Closed) => u_cmp != Ordering::Greater,
-                            (RangeKind::HalfOpen, RangeKind::HalfOpen) => {
-                                u_cmp != Ordering::Greater
-                            }
-                            (RangeKind::HalfOpen, RangeKind::Closed) => true_if_le_or_lt(u_cmp),
-                            (RangeKind::Closed, RangeKind::HalfOpen) => u_cmp == Ordering::Less,
-                        };
-                        if lower_ok && upper_ok {
-                            return Ok(BelongsRange::AlwaysTrue);
+            let bound_nat = rs.bound_nature();
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            if let Value::EnumeratedSet(es) = &ns {
+                if !es.contains(&Value::Nature(bound_nat.clone())) {
+                    return Ok(BelongsRange::AlwaysFalse);
+                }
+            }
+            if let Value::EnumeratedSet(cands) = candidates {
+                if cands.0.len() <= budget && is_set_belongs_terminating(eval, set) {
+                    let mut saw_t = false;
+                    let mut saw_f = false;
+                    for c in &cands.0 {
+                        if belongs_range_set(eval, c, rs, span)? {
+                            saw_t = true;
+                        } else {
+                            saw_f = true;
                         }
+                    }
+                    return Ok(match (saw_t, saw_f) {
+                        (true, false) => BelongsRange::AlwaysTrue,
+                        (false, true) => BelongsRange::AlwaysFalse,
+                        _ => BelongsRange::Unknown,
+                    });
+                }
+            }
+            if let Value::RangeSet(cand_rs) = candidates {
+                if same_nature(&bound_nat, &cand_rs.bound_nature()) {
+                    if range_subset_range(eval, cand_rs, rs, span)? == Some(true) {
+                        return Ok(BelongsRange::AlwaysTrue);
+                    }
+                    if ranges_disjoint(eval, cand_rs, rs, span)? == Some(true) {
+                        return Ok(BelongsRange::AlwaysFalse);
+                    }
+                }
+            }
+            if let Value::Nature(cand_nat) = candidates {
+                if same_nature(cand_nat, &bound_nat) {
+                    if try_is_empty_range(eval, rs, span)? == Some(true) {
+                        return Ok(BelongsRange::AlwaysFalse);
+                    }
+                    if matches!(cand_nat, Nature::Char) && is_full_char_range(rs) {
+                        return Ok(BelongsRange::AlwaysTrue);
+                    }
+                }
+            }
+            if let Some(collapsed) = try_collapse_to_range(eval, candidates, span)? {
+                if same_nature(&bound_nat, &collapsed.bound_nature()) {
+                    if range_subset_range(eval, &collapsed, rs, span)? == Some(true) {
+                        return Ok(BelongsRange::AlwaysTrue);
+                    }
+                    if ranges_disjoint(eval, &collapsed, rs, span)? == Some(true) {
+                        return Ok(BelongsRange::AlwaysFalse);
                     }
                 }
             }
@@ -787,10 +835,6 @@ pub fn belongs_range(
     }
 }
 
-fn true_if_le_or_lt(u_cmp: Ordering) -> bool {
-    u_cmp != Ordering::Greater
-}
-
 pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
     match set {
         Value::EnumeratedSet(_)
@@ -799,7 +843,7 @@ pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
         | Value::Nature(Nature::Char)
         | Value::Nature(Nature::Enum(_))
         | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => matches!(rs.lower.nature(), Nature::Int | Nature::Char),
+        Value::RangeSet(rs) => matches!(rs.bound_nature(), Nature::Int | Nature::Char),
         Value::PredicateSet(ps) => is_enumerable(eval, ps.domain()),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_enumerable(eval, a) && is_enumerable(eval, b),
@@ -820,7 +864,11 @@ pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
         | Value::Nature(Nature::Char)
         | Value::Nature(Nature::Enum(_))
         | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => matches!(rs.lower.nature(), Nature::Int | Nature::Char),
+        Value::RangeSet(rs) => match rs.bound_nature() {
+            Nature::Char => true,
+            Nature::Int => rs.is_two_bounded(),
+            _ => false,
+        },
         Value::PredicateSet(ps) => is_finite(eval, ps.domain()),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_finite(eval, a) && is_finite(eval, b),
@@ -846,6 +894,12 @@ pub enum SetIter {
         cur: ChirpInt,
         upper: ChirpInt,
         inclusive: bool,
+    },
+    IntAscendingFrom {
+        cur: ChirpInt,
+    },
+    IntDescendingFrom {
+        cur: ChirpInt,
     },
     CharRange {
         cur: u32,
@@ -890,6 +944,16 @@ impl SetIter {
                     *cur = cur.add(&ChirpInt::from_i64(1));
                     Ok(Some(v))
                 }
+            }
+            SetIter::IntAscendingFrom { cur } => {
+                let v = Value::Int(cur.clone());
+                *cur = cur.add(&ChirpInt::from_i64(1));
+                Ok(Some(v))
+            }
+            SetIter::IntDescendingFrom { cur } => {
+                let v = Value::Int(cur.clone());
+                *cur = cur.sub(&ChirpInt::from_i64(1));
+                Ok(Some(v))
             }
             SetIter::CharRange {
                 cur,
@@ -972,19 +1036,51 @@ pub fn make_set_iter(
             inclusive: true,
         }),
         Value::Nature(Nature::Int) => Ok(SetIter::AllInts { step: 0 }),
-        Value::RangeSet(rs) => match (&rs.lower, &rs.upper) {
-            (Value::Int(l), Value::Int(u)) => Ok(SetIter::IntRange {
-                cur: l.clone(),
-                upper: u.clone(),
-                inclusive: rs.kind == RangeKind::Closed,
-            }),
-            (Value::Char(l), Value::Char(u)) => Ok(SetIter::CharRange {
-                cur: l.0,
-                upper: u.0,
-                inclusive: rs.kind == RangeKind::Closed,
-            }),
-            _ => Err(eval.trap_error(
-                format!("range of nature {} is not enumerable", rs.lower.nature()),
+        Value::RangeSet(rs) => match rs.bound_nature() {
+            Nature::Int => {
+                let one = ChirpInt::from_i64(1);
+                match (&rs.lower, &rs.upper) {
+                    (Some(lo), Some(hi)) => {
+                        let (Value::Int(l), Value::Int(u)) = (&lo.value, &hi.value) else {
+                            unreachable!()
+                        };
+                        let start = if lo.inclusive { l.clone() } else { l.add(&one) };
+                        Ok(SetIter::IntRange {
+                            cur: start,
+                            upper: u.clone(),
+                            inclusive: hi.inclusive,
+                        })
+                    }
+                    (Some(lo), None) => {
+                        let Value::Int(l) = &lo.value else {
+                            unreachable!()
+                        };
+                        let start = if lo.inclusive { l.clone() } else { l.add(&one) };
+                        Ok(SetIter::IntAscendingFrom { cur: start })
+                    }
+                    (None, Some(hi)) => {
+                        let Value::Int(u) = &hi.value else {
+                            unreachable!()
+                        };
+                        let start = if hi.inclusive { u.clone() } else { u.sub(&one) };
+                        Ok(SetIter::IntDescendingFrom { cur: start })
+                    }
+                    (None, None) => unreachable!(),
+                }
+            }
+            Nature::Char => match char_interval(rs) {
+                Some((lo, hi)) => Ok(SetIter::CharRange {
+                    cur: lo,
+                    upper: hi,
+                    inclusive: true,
+                }),
+                None => Ok(SetIter::Vec {
+                    items: Vec::new(),
+                    idx: 0,
+                }),
+            },
+            other => Err(eval.trap_error(
+                format!("range of nature {other} is not enumerable"),
                 span,
             )),
         },
@@ -1298,25 +1394,43 @@ pub fn try_subset(
         }
     }
 
+    // Nature vs RangeSet
+    if let (Value::Nature(na), Value::RangeSet(rb)) = (a, b) {
+        if same_nature(na, &rb.bound_nature()) {
+            if matches!(na, Nature::Int) {
+                return Ok(Some(false));
+            }
+            if matches!(na, Nature::Char) {
+                return Ok(Some(is_full_char_range(rb)));
+            }
+        } else if !is_possibly_empty_nature(na) {
+            return Ok(Some(false));
+        }
+    }
+
     // RangeSet vs Nature / RangeSet / small EnumeratedSet
     if let Value::RangeSet(ra) = a {
         if let Value::Nature(nb) = b {
-            if same_nature(&ra.lower.nature(), nb) {
+            if same_nature(&ra.bound_nature(), nb) {
                 return Ok(Some(true));
             }
-            if !is_empty_range(eval, ra, span)? {
-                return Ok(Some(false));
-            }
-            return Ok(Some(true));
+            return match try_is_empty_range(eval, ra, span)? {
+                Some(true) => Ok(Some(true)),
+                Some(false) => Ok(Some(false)),
+                None => Ok(None),
+            };
         }
         if let Value::RangeSet(rb) = b {
-            if is_empty_range(eval, ra, span)? {
+            if try_is_empty_range(eval, ra, span)? == Some(true) {
                 return Ok(Some(true));
             }
-            if same_nature(&ra.lower.nature(), &rb.lower.nature()) {
-                return Ok(Some(range_subset_range(eval, ra, rb, span)?));
+            if same_nature(&ra.bound_nature(), &rb.bound_nature()) {
+                return range_subset_range(eval, ra, rb, span);
             }
-            return Ok(Some(false));
+            if try_is_empty_range(eval, ra, span)? == Some(false) {
+                return Ok(Some(false));
+            }
+            return Ok(None);
         }
         // Small integer/char range against finite set `b`
         if let Some(len) = small_range_len(ra, budget) {
@@ -1379,6 +1493,12 @@ pub fn try_subset(
                 {
                     return Ok(Some(true));
                 }
+                if let Some(collapsed) = try_collapse_to_range(eval, a, span)? {
+                    let collapsed_val = Value::RangeSet(Rc::new(collapsed));
+                    if let Some(ans) = try_subset(eval, &collapsed_val, b, budget - 1, span)? {
+                        return Ok(Some(ans));
+                    }
+                }
             }
             ComposedSet::Complement(_) => {}
         }
@@ -1430,7 +1550,7 @@ fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
         return true;
     }
     if let Value::RangeSet(rs) = set {
-        let nat = rs.lower.nature();
+        let nat = rs.bound_nature();
         if matches!(nat, Nature::Int | Nature::Char) {
             return true;
         }
@@ -1527,22 +1647,123 @@ fn is_known_non_empty(
     match s {
         Value::EnumeratedSet(es) => Ok(!es.0.is_empty()),
         Value::Nature(n) => Ok(!is_possibly_empty_nature(n)),
-        Value::RangeSet(rs) => Ok(!is_empty_range(eval, rs, span)?),
+        Value::RangeSet(rs) => Ok(try_is_empty_range(eval, rs, span)? == Some(false)),
         Value::UniversalSet => Ok(true),
         _ => Ok(false),
     }
 }
 
-fn is_empty_range(
+fn char_interval(rs: &RangeSet) -> Option<(u32, u32)> {
+    if !matches!(rs.bound_nature(), Nature::Char) {
+        return None;
+    }
+    let lo = match &rs.lower {
+        None => 0,
+        Some(b) => {
+            let Value::Char(c) = &b.value else {
+                return None;
+            };
+            if b.inclusive {
+                c.0
+            } else if c.0 >= CodePoint::MAX {
+                return None;
+            } else {
+                c.0 + 1
+            }
+        }
+    };
+    let hi = match &rs.upper {
+        None => CodePoint::MAX,
+        Some(b) => {
+            let Value::Char(c) = &b.value else {
+                return None;
+            };
+            if b.inclusive {
+                c.0
+            } else if c.0 == 0 {
+                return None;
+            } else {
+                c.0 - 1
+            }
+        }
+    };
+    (lo <= hi).then_some((lo, hi))
+}
+
+fn is_full_char_range(rs: &RangeSet) -> bool {
+    char_interval(rs) == Some((0, CodePoint::MAX))
+}
+
+fn int_normalized_bounds(rs: &RangeSet) -> Option<(Option<ChirpInt>, Option<ChirpInt>)> {
+    if !matches!(rs.bound_nature(), Nature::Int) {
+        return None;
+    }
+    let one = ChirpInt::from_i64(1);
+    let lo = rs.lower.as_ref().map(|b| {
+        let Value::Int(i) = &b.value else {
+            unreachable!()
+        };
+        if b.inclusive { i.clone() } else { i.add(&one) }
+    });
+    let hi = rs.upper.as_ref().map(|b| {
+        let Value::Int(i) = &b.value else {
+            unreachable!()
+        };
+        if b.inclusive { i.clone() } else { i.sub(&one) }
+    });
+    Some((lo, hi))
+}
+
+/// Checks whether `rs` is provably empty (`Some(true)`), provably non-empty (`Some(false)`),
+/// or undecided (`None`, e.g. exclusive one-sided range on an opaque custom `_Orderable` nature).
+fn try_is_empty_range(
     eval: &mut Evaluator,
     rs: &RangeSet,
     span: Option<Span>,
-) -> Result<bool, Signal> {
-    let cmp = orderable_cmp(eval, &rs.lower, &rs.upper, span)?;
-    Ok(match rs.kind {
-        RangeKind::Closed => cmp == Ordering::Greater,
-        RangeKind::HalfOpen => cmp != Ordering::Less,
-    })
+) -> Result<Option<bool>, Signal> {
+    match rs.bound_nature() {
+        Nature::Int => {
+            let (lo, hi) = int_normalized_bounds(rs).unwrap();
+            if let (Some(l), Some(u)) = (lo, hi) {
+                Ok(Some(l > u))
+            } else {
+                Ok(Some(false))
+            }
+        }
+        Nature::Char => Ok(Some(char_interval(rs).is_none())),
+        _ => match (&rs.lower, &rs.upper) {
+            (Some(lo), Some(hi)) => {
+                let cmp = orderable_cmp(eval, &lo.value, &hi.value, span)?;
+                let empty = if lo.inclusive && hi.inclusive {
+                    cmp == Ordering::Greater
+                } else {
+                    cmp != Ordering::Less
+                };
+                if empty {
+                    Ok(Some(true))
+                } else if lo.inclusive || hi.inclusive {
+                    Ok(Some(false))
+                } else {
+                    Ok(None)
+                }
+            }
+            (Some(lo), None) => {
+                if lo.inclusive {
+                    Ok(Some(false))
+                } else {
+                    Ok(None)
+                }
+            }
+            (None, Some(hi)) => {
+                if hi.inclusive {
+                    Ok(Some(false))
+                } else {
+                    Ok(None)
+                }
+            }
+            (None, None) => unreachable!(),
+        },
+    }
 }
 
 fn range_subset_range(
@@ -1550,60 +1771,274 @@ fn range_subset_range(
     a: &RangeSet,
     b: &RangeSet,
     span: Option<Span>,
-) -> Result<bool, Signal> {
-    if is_empty_range(eval, a, span)? {
-        return Ok(true);
+) -> Result<Option<bool>, Signal> {
+    let a_empty = try_is_empty_range(eval, a, span)?;
+    if a_empty == Some(true) {
+        return Ok(Some(true));
     }
-    if is_empty_range(eval, b, span)? {
-        return Ok(false);
-    }
-    // Both non-empty
-    if orderable_cmp(eval, &b.lower, &a.lower, span)? == Ordering::Greater {
-        return Ok(false);
-    }
-    // Compare effective exclusive/inclusive upper bounds for discrete `int`/`char`, or general orderable:
-    match (a.kind, b.kind) {
-        (RangeKind::Closed, RangeKind::Closed) | (RangeKind::HalfOpen, RangeKind::HalfOpen) => {
-            Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? != Ordering::Greater)
-        }
-        (RangeKind::HalfOpen, RangeKind::Closed) => {
-            // `a.upper - 1 <= b.upper` for discrete ints/chars
-            if let (Value::Int(au), Value::Int(bu)) = (&a.upper, &b.upper) {
-                Ok(au.sub(&ChirpInt::from_i64(1)) <= *bu)
-            } else if let (Value::Char(au), Value::Char(bu)) = (&a.upper, &b.upper) {
-                Ok(au.0.saturating_sub(1) <= bu.0)
-            } else {
-                Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? != Ordering::Greater)
+
+    match a.bound_nature() {
+        Nature::Int => {
+            let (lo_a, hi_a) = int_normalized_bounds(a).unwrap();
+            let (lo_b, hi_b) = int_normalized_bounds(b).unwrap();
+            if let (Some(lb), Some(ub)) = (&lo_b, &hi_b) {
+                if lb > ub {
+                    return Ok(Some(false));
+                }
             }
+            let lower_ok = match (&lo_a, &lo_b) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(la), Some(lb)) => lb <= la,
+            };
+            let upper_ok = match (&hi_a, &hi_b) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(ua), Some(ub)) => ua <= ub,
+            };
+            Ok(Some(lower_ok && upper_ok))
         }
-        (RangeKind::Closed, RangeKind::HalfOpen) => {
-            Ok(orderable_cmp(eval, &a.upper, &b.upper, span)? == Ordering::Less)
+        Nature::Char => match (char_interval(a), char_interval(b)) {
+            (None, _) => Ok(Some(true)),
+            (Some(_), None) => Ok(Some(false)),
+            (Some((la, ua)), Some((lb, ub))) => Ok(Some(lb <= la && ua <= ub)),
+        },
+        _ => {
+            let lower_implies = match (&a.lower, &b.lower) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(alo), Some(blo)) => {
+                    let cmp = orderable_cmp(eval, &blo.value, &alo.value, span)?;
+                    match (alo.inclusive, blo.inclusive) {
+                        (true, false) => cmp == Ordering::Less,
+                        _ => cmp != Ordering::Greater,
+                    }
+                }
+            };
+            let upper_implies = match (&a.upper, &b.upper) {
+                (_, None) => true,
+                (None, Some(_)) => false,
+                (Some(ahi), Some(bhi)) => {
+                    let cmp = orderable_cmp(eval, &ahi.value, &bhi.value, span)?;
+                    match (ahi.inclusive, bhi.inclusive) {
+                        (true, false) => cmp == Ordering::Less,
+                        _ => cmp != Ordering::Greater,
+                    }
+                }
+            };
+            if lower_implies && upper_implies {
+                return Ok(Some(true));
+            }
+            if a_empty == Some(false) {
+                if try_is_empty_range(eval, b, span)? == Some(true) {
+                    return Ok(Some(false));
+                }
+                if let Some(alo) = &a.lower {
+                    if alo.inclusive && !belongs_range_set(eval, &alo.value, b, span)? {
+                        return Ok(Some(false));
+                    }
+                }
+                if let Some(ahi) = &a.upper {
+                    if ahi.inclusive && !belongs_range_set(eval, &ahi.value, b, span)? {
+                        return Ok(Some(false));
+                    }
+                }
+            }
+            Ok(None)
         }
     }
 }
 
-fn small_range_len(rs: &RangeSet, max: usize) -> Option<usize> {
+fn ranges_disjoint(
+    eval: &mut Evaluator,
+    a: &RangeSet,
+    b: &RangeSet,
+    span: Option<Span>,
+) -> Result<Option<bool>, Signal> {
+    if try_is_empty_range(eval, a, span)? == Some(true)
+        || try_is_empty_range(eval, b, span)? == Some(true)
+    {
+        return Ok(Some(true));
+    }
+    match a.bound_nature() {
+        Nature::Int => {
+            let (lo_a, hi_a) = int_normalized_bounds(a).unwrap();
+            let (lo_b, hi_b) = int_normalized_bounds(b).unwrap();
+            let disj = matches!((&hi_a, &lo_b), (Some(ua), Some(lb)) if ua < lb)
+                || matches!((&hi_b, &lo_a), (Some(ub), Some(la)) if ub < la);
+            Ok(Some(disj))
+        }
+        Nature::Char => match (char_interval(a), char_interval(b)) {
+            (Some((la, ua)), Some((lb, ub))) => Ok(Some(ua < lb || ub < la)),
+            _ => Ok(Some(true)),
+        },
+        _ => {
+            if let (Some(ahi), Some(blo)) = (&a.upper, &b.lower) {
+                let cmp = orderable_cmp(eval, &ahi.value, &blo.value, span)?;
+                if cmp == Ordering::Less
+                    || (cmp == Ordering::Equal && !(ahi.inclusive && blo.inclusive))
+                {
+                    return Ok(Some(true));
+                }
+            }
+            if let (Some(bhi), Some(alo)) = (&b.upper, &a.lower) {
+                let cmp = orderable_cmp(eval, &bhi.value, &alo.value, span)?;
+                if cmp == Ordering::Less
+                    || (cmp == Ordering::Equal && !(bhi.inclusive && alo.inclusive))
+                {
+                    return Ok(Some(true));
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// Attempts to algebraically reduce a set (such as `(>=lo) ∩ (<hi)` or `int \ (<3)`) to an
+/// equivalent [`RangeSet`] for subset and `belongs_range` reasoning.
+fn try_collapse_to_range(
+    eval: &mut Evaluator,
+    v: &Value,
+    span: Option<Span>,
+) -> Result<Option<RangeSet>, Signal> {
+    match v {
+        Value::RangeSet(rs) => Ok(Some((**rs).clone())),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Intersection(x, y) => {
+                // Case 1: `Nature(N) ∩ ~RangeSet(one_sided on N)` (e.g. `int \ (<3)` == `>=3`)
+                if let Some(rs) = collapse_nature_minus_one_sided(x, y)
+                    .or_else(|| collapse_nature_minus_one_sided(y, x))
+                {
+                    if is_set_belongs_terminating(eval, &Value::RangeSet(Rc::new(rs.clone()))) {
+                        return Ok(Some(rs));
+                    }
+                }
+                // Case 2: intersection of two ranges (recursively) of the same nature
+                if let (Some(rx), Some(ry)) = (
+                    try_collapse_to_range(eval, x, span)?,
+                    try_collapse_to_range(eval, y, span)?,
+                ) {
+                    return intersect_two_ranges(eval, &rx, &ry, span);
+                }
+                // Case 3: `RangeSet(r) ∩ ~RangeSet(one_sided)` on the same nature
+                if let (Some(rx), Value::ComposedSet(cy)) =
+                    (try_collapse_to_range(eval, x, span)?, y)
+                {
+                    if let ComposedSet::Complement(Value::RangeSet(ry_neg)) = cy.as_ref() {
+                        if let Some(ry) = complement_one_sided_within_nature(ry_neg) {
+                            if is_set_belongs_terminating(eval, y) {
+                                return intersect_two_ranges(eval, &rx, &ry, span);
+                            }
+                        }
+                    }
+                }
+                if let (Value::ComposedSet(cx), Some(ry)) =
+                    (x, try_collapse_to_range(eval, y, span)?)
+                {
+                    if let ComposedSet::Complement(Value::RangeSet(rx_neg)) = cx.as_ref() {
+                        if let Some(rx) = complement_one_sided_within_nature(rx_neg) {
+                            if is_set_belongs_terminating(eval, x) {
+                                return intersect_two_ranges(eval, &rx, &ry, span);
+                            }
+                        }
+                    }
+                }
+                Ok(None)
+            }
+            _ => Ok(None),
+        },
+        _ => Ok(None),
+    }
+}
+
+fn complement_one_sided_within_nature(rs: &RangeSet) -> Option<RangeSet> {
     match (&rs.lower, &rs.upper) {
-        (Value::Int(l), Value::Int(u)) => {
-            let diff = u.sub(l);
-            let len = match rs.kind {
-                RangeKind::Closed => diff.add(&ChirpInt::from_i64(1)),
-                RangeKind::HalfOpen => diff,
+        (None, Some(hi)) => Some(RangeSet::above(hi.value.clone(), !hi.inclusive)),
+        (Some(lo), None) => Some(RangeSet::below(lo.value.clone(), !lo.inclusive)),
+        _ => None,
+    }
+}
+
+fn collapse_nature_minus_one_sided(nat_side: &Value, comp_side: &Value) -> Option<RangeSet> {
+    let Value::Nature(n) = nat_side else {
+        return None;
+    };
+    let Value::ComposedSet(cs) = comp_side else {
+        return None;
+    };
+    let ComposedSet::Complement(Value::RangeSet(rs)) = cs.as_ref() else {
+        return None;
+    };
+    if !same_nature(n, &rs.bound_nature()) {
+        return None;
+    }
+    complement_one_sided_within_nature(rs)
+}
+
+fn intersect_two_ranges(
+    eval: &mut Evaluator,
+    a: &RangeSet,
+    b: &RangeSet,
+    span: Option<Span>,
+) -> Result<Option<RangeSet>, Signal> {
+    if !same_nature(&a.bound_nature(), &b.bound_nature()) {
+        return Ok(None);
+    }
+    let lower = match (&a.lower, &b.lower) {
+        (None, None) => None,
+        (Some(l), None) | (None, Some(l)) => Some(l.clone()),
+        (Some(la), Some(lb)) => {
+            let cmp = orderable_cmp(eval, &la.value, &lb.value, span)?;
+            let pick = match cmp {
+                Ordering::Greater => la.clone(),
+                Ordering::Less => lb.clone(),
+                Ordering::Equal => RangeBound {
+                    value: la.value.clone(),
+                    inclusive: la.inclusive && lb.inclusive,
+                },
             };
+            Some(pick)
+        }
+    };
+    let upper = match (&a.upper, &b.upper) {
+        (None, None) => None,
+        (Some(u), None) | (None, Some(u)) => Some(u.clone()),
+        (Some(ua), Some(ub)) => {
+            let cmp = orderable_cmp(eval, &ua.value, &ub.value, span)?;
+            let pick = match cmp {
+                Ordering::Less => ua.clone(),
+                Ordering::Greater => ub.clone(),
+                Ordering::Equal => RangeBound {
+                    value: ua.value.clone(),
+                    inclusive: ua.inclusive && ub.inclusive,
+                },
+            };
+            Some(pick)
+        }
+    };
+    Ok(Some(RangeSet { lower, upper }))
+}
+
+fn small_range_len(rs: &RangeSet, max: usize) -> Option<usize> {
+    match rs.bound_nature() {
+        Nature::Int => {
+            let (Some(l), Some(u)) = int_normalized_bounds(rs)? else {
+                return None;
+            };
+            let len = u.sub(&l).add(&ChirpInt::from_i64(1));
             if len <= ChirpInt::from_i64(0) {
                 Some(0)
             } else {
                 len.to_usize_checked().filter(|&n| n <= max)
             }
         }
-        (Value::Char(l), Value::Char(u)) => {
-            let len = if rs.kind == RangeKind::Closed {
-                (u.0 as i64 - l.0 as i64 + 1).max(0) as usize
-            } else {
-                (u.0 as i64 - l.0 as i64).max(0) as usize
-            };
-            (len <= max).then_some(len)
-        }
+        Nature::Char => match char_interval(rs) {
+            None => Some(0),
+            Some((l, u)) => {
+                let len = (u - l) as usize + 1;
+                (len <= max).then_some(len)
+            }
+        },
         _ => None,
     }
 }

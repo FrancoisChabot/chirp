@@ -7,7 +7,7 @@
 - A newline does not terminate a statement. 
 - Outside character and string literals, two consecutive slashes (`//`) introduce a comment extending to the end of the line or the end of the module.
 
-Read the longest matching token at each position. For example, `0..=255` has three tokens, the integer `0`, the closed-range operator `..=`, and the integer `255`.
+Read the longest matching token at each position. For example, `0..=255` has three tokens, the integer `0`, the closed-range operator `..=`, and the integer `255`; `let zero = ==0;` lexes `=` followed by `==` and `0`.
 
 ## Identifiers and word tokens
 
@@ -49,8 +49,8 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Constraint, assignment, and predicate clause | `:` `=` &#124; |
 | Lambda and match arm, callable set | `=>` `->` |
 | Arithmetic | `+` `-` `*` `/` `%` |
-| Boolean operations and sameness tests | `!` `&&` `\|\|` `==` `!=` |
-| Ordering comparisons | `<` `<=` `≤` `>` `>=` `≥` |
+| Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |
+| Ordering comparisons and one-sided ranges | `<` `<=` `≤` `>` `>=` `≥` |
 | Belonging, non-belonging, inclusion, and proper inclusion | `∈` `∉` `⊆` `⊂` |
 | Complement, union, intersection, and difference | `~` `∪` `∩` <code>&#92;</code> |
 | Half-open and closed ranges | `..` `..=` |

@@ -14,7 +14,7 @@ Describe how registering `_Set` connects belonging tests to `belongs` and `belon
 
 ## Enumeration, order, and comparison
 
-Cover possible-nature queries, enumerability, finite enumeration, iteration order, coextensiveness, and how registering `_Orderable` (`traits.orderable`) connects ordering comparisons (`<`, `≤`, `>`, `≥`) and ranges (`..`, `..=`) to each implementing nature's `le` predicate (with built-in implementations for `int` and `char`).
+Cover possible-nature queries, enumerability, finite enumeration, iteration order, coextensiveness, and how registering `_Orderable` (`traits.orderable`) connects ordering comparisons (`<`, `≤`, `>`, `≥`) and two-bound or one-bound ranges (`..`, `..=`, prefix `<`, `≤`, `>`, `≥`) to each implementing nature's `le` predicate (with built-in implementations for `int` and `char`).
 
 ## Arithmetic protocols
 

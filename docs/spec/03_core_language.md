@@ -161,21 +161,53 @@ Evaluating a binary ordering comparison `lhs <op> rhs` for `<op>` in `{<, ≤, >
 > [!Note]
 > Because `a` and `b` MUST share the *same* *nature*, comparing *values* of different *natures* (such as `3 < 'a'`) is an **error**, matching range formation below.
 
-Range expressions construct *sets* of a distinct built-in *nature* implementing the *set trait*. The expression `lower .. upper` constructs a half-open range and `lower ..= upper` a closed range.
+Range expressions construct *sets* of a distinct built-in *nature* implementing the *set trait*. Binary `lower .. upper` constructs a two-bound half-open range and `lower ..= upper` a two-bound closed range. Prefix `<upper`, `≤upper` (or `<=upper`), `>lower`, and `≥lower` (or `>=lower`) construct one-bound ranges (see [Comparison sets](#comparison-sets)).
 
-- A *range set* has a lower bound, an upper bound, and a bound kind: *closed* (inclusive upper bound) or *half-open* (exclusive upper bound).
-- Both bounds MUST have the *same* *nature*, and that *nature* MUST *implement* the *orderable trait*.
-- The lower bound is always inclusive.
-- A *value* *belongs* to a *range set* if and only if it has the bounds' *nature* and satisfies both bounds under that *nature*'s ordering:
-  - For a *closed range*, it is at least the lower bound (`lower ≤ x`) and at most the upper bound (`x ≤ upper`).
-  - For a *half-open range*, it is at least the lower bound (`lower ≤ x`) and strictly less than the upper bound (`x < upper`).
-  - If the candidate has a different *nature*, belonging yields `false` without invoking the ordering.
-- Two *range sets* are the *same* if and only if they have the same bound kind, their lower bounds are the *same*, and their upper bounds are the *same*.
+- A *range set* has an optional lower bound (inclusive or exclusive when present), an optional upper bound (inclusive or exclusive when present), and at least one bound present:
+  - In `lower .. upper`, the lower bound is inclusive and the upper bound is exclusive.
+  - In `lower ..= upper`, both bounds are inclusive.
+  - In `<upper` and `≤upper`, only the upper bound is present (exclusive and inclusive respectively).
+  - In `>lower` and `≥lower`, only the lower bound is present (exclusive and inclusive respectively).
+- For a two-bound range, both bounds MUST have the *same* *nature*, and that *nature* MUST *implement* the *orderable trait*. For a one-bound range, the bound's *nature* MUST *implement* the *orderable trait*.
+- A *value* `x` *belongs* to a *range set* if and only if it has the bound(s)' *nature* and satisfies each present bound under that *nature*'s ordering:
+  - An inclusive lower bound requires `lower ≤ x`; an exclusive lower bound requires `x > lower` (equivalently `lower < x`).
+  - An inclusive upper bound requires `x ≤ upper`; an exclusive upper bound requires `x < upper`.
+  - If the candidate has a different *nature*, belonging yields `false` immediately without invoking the ordering.
+- Two *range sets* are the *same* if and only if they have bounds in the same positions, the same inclusivity at each present bound, and *same* bound *values* at each present bound.
+- For a *range set* `R`, its *nature* alone bounds the possible candidate *natures* that can *belong* to `R`. Consequently, `belongs_range` on `R` yields `{false}` whenever all candidates have *natures* other than `R`'s bound *nature*; an implementation MAY use known endpoints to bound the Boolean answers for candidates of that *nature*, with `{true, false}` always available as a conservative answer.
 
 > [!Note]
-> - If the lower bound exceeds the upper bound, the range is empty.
-> - Equal bounds give a singleton *closed range* or an empty *half-open range*.
-> - Two empty ranges with different bounds (such as `5..3` and `9..1`) are *coextensive* but not the *same*, keeping *sameness* independent of the *orderable trait*.
+> - If a two-bound range's lower bound exceeds its upper bound, the range is empty. Equal bounds give a singleton closed range or an empty half-open range.
+> - `(<=3) == (≤3)` is `true`. The integer ranges `<3` and `<=2` are *coextensive* and have different bounds, so `(<3) == (<=2)` is `false`. Likewise, two empty ranges with different bounds (such as `5..3` and `9..1`) are *coextensive* and not the *same*, keeping *sameness* independent of the *orderable trait*.
+> - A one-sided range has no implicit endpoint. Enumerating a range requires a supported enumeration for its *values*; an ordering alone supplies neither a starting *value* nor a way to visit successive *values*.
+
+### Comparison sets
+
+A prefix comparison constructs the *set* of candidates satisfying the written comparison against a single bound.
+
+- Postfix member access, indexing, and calls bind more tightly than prefix operators; prefix operators group from the right and bind more tightly than binary operators. Thus `==colors.red` takes the bound `colors.red`, `>=-1` takes the bound `-1`, and a computed sum is written `<(a + b)`.
+- Evaluating `<op> expr` for `<op>` in `{==, !=, <, ≤, >, ≥}` evaluates `expr` once in a value context. If it completes normally yielding a *value* `b`, it constructs the *set* below (and testing the resulting *set* uses the saved bound `b`):
+
+| Expression | Constructed *set* | Candidates that *belong* |
+| --- | --- | --- |
+| `==b` | The *enumerated set* `{b}` | Every *value* the *same* as `b` |
+| `!=b` | The *composed set* `~{b}` | Every *value* other than `b` under *sameness* |
+| `<b` | Exclusive-upper one-bound *range set* | *Values* of `b`'s *nature* strictly below `b` (`x < b`) |
+| `<=b` or `≤b` | Inclusive-upper one-bound *range set* | *Values* of `b`'s *nature* at or below `b` (`x ≤ b`) |
+| `>b` | Exclusive-lower one-bound *range set* | *Values* of `b`'s *nature* strictly above `b` (`x > b`) |
+| `>=b` or `≥b` | Inclusive-lower one-bound *range set* | *Values* of `b`'s *nature* at or above `b` (`x ≥ b`) |
+
+- `==b` and `!=b` accept any *value* `b`, including a *set*, and use the ordinary *enumerated set* and *complement* rules (including `belongs_range` and registry stability).
+- `<b`, `≤b`, `>b`, and `≥b` require `b`'s *nature* to *implement* the *orderable trait* at construction (see [Ordering and ranges](#ordering-and-ranges)).
+
+> [!Note]
+> `"hello" ∈ !=3` and `"hello" ∈ ~(<3)` are `true`. Both `"hello" ∈ <3` and `"hello" ∈ >=3` are `false`. Within `int`, the complement of `<3` (`int \ (<3)`) is *coextensive* with `>=3`.
+
+```chirp
+let safe_div = (num: int, den: int ∩ !=0) => num / den;
+let adult_age = >=18;
+let between = (lo: int, hi: int) => (>=lo) ∩ (<hi);
+```
 
 ## Lambdas, calls, and callable sets
 

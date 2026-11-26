@@ -108,12 +108,67 @@ pub enum RangeKind {
     Closed,
 }
 
-/// Interval set `lower .. upper` or `lower ..= upper`.
+/// Single endpoint of a [`RangeSet`].
+#[derive(Debug, Clone)]
+pub struct RangeBound {
+    pub value: Value,
+    pub inclusive: bool,
+}
+
+/// Interval set: two-bound (`lower .. upper`, `lower ..= upper`) or one-bound (`<b`, `<=b`, `>b`, `>=b`).
 #[derive(Debug, Clone)]
 pub struct RangeSet {
-    pub lower: Value,
-    pub upper: Value,
-    pub kind: RangeKind,
+    pub lower: Option<RangeBound>,
+    pub upper: Option<RangeBound>,
+}
+
+impl RangeSet {
+    pub fn two_bounded(lower: Value, upper: Value, kind: RangeKind) -> Self {
+        Self {
+            lower: Some(RangeBound {
+                value: lower,
+                inclusive: true,
+            }),
+            upper: Some(RangeBound {
+                value: upper,
+                inclusive: kind == RangeKind::Closed,
+            }),
+        }
+    }
+
+    pub fn below(upper: Value, inclusive: bool) -> Self {
+        Self {
+            lower: None,
+            upper: Some(RangeBound {
+                value: upper,
+                inclusive,
+            }),
+        }
+    }
+
+    pub fn above(lower: Value, inclusive: bool) -> Self {
+        Self {
+            lower: Some(RangeBound {
+                value: lower,
+                inclusive,
+            }),
+            upper: None,
+        }
+    }
+
+    pub fn bound_nature(&self) -> crate::model::nature::Nature {
+        if let Some(lo) = &self.lower {
+            lo.value.nature()
+        } else if let Some(hi) = &self.upper {
+            hi.value.nature()
+        } else {
+            unreachable!("RangeSet always has at least one bound")
+        }
+    }
+
+    pub fn is_two_bounded(&self) -> bool {
+        self.lower.is_some() && self.upper.is_some()
+    }
 }
 
 /// Set of valid input records for constructing a `StructDef` (including omitted defaulted slots).

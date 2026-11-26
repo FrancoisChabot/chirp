@@ -90,12 +90,25 @@ fn enumerated_set_and_composed_set_sameness() {
     assert!(!same(&int_val(1), &singleton_1));
     assert!(!same(&singleton_1, &nested_1));
 
-    let range_1_3 = Value::RangeSet(Rc::new(RangeSet {
-        lower: int_val(1),
-        upper: int_val(3),
-        kind: RangeKind::Closed,
-    }));
+    let range_1_3 = Value::RangeSet(Rc::new(RangeSet::two_bounded(
+        int_val(1),
+        int_val(3),
+        RangeKind::Closed,
+    )));
     assert!(!same(&s1, &range_1_3));
+
+    // One-sided ranges: bound position, inclusivity, and bound sameness
+    let le_3_a = Value::RangeSet(Rc::new(RangeSet::below(int_val(3), true)));
+    let le_3_b = Value::RangeSet(Rc::new(RangeSet::below(int_val(3), true)));
+    let lt_3 = Value::RangeSet(Rc::new(RangeSet::below(int_val(3), false)));
+    let le_2 = Value::RangeSet(Rc::new(RangeSet::below(int_val(2), true)));
+    let ge_3 = Value::RangeSet(Rc::new(RangeSet::above(int_val(3), true)));
+    assert!(same(&le_3_a, &le_3_b));
+    assert_eq!(hash_of(&le_3_a), hash_of(&le_3_b));
+    assert!(!same(&lt_3, &le_3_a));
+    assert!(!same(&lt_3, &le_2)); // coextensive on int, not same
+    assert!(!same(&le_3_a, &ge_3));
+    assert!(!same(&le_3_a, &range_1_3));
 
     // A \ B is Intersection(A, Complement(B)) == A ∩ (~B)
     let a = Value::Nature(Nature::Int);
@@ -111,16 +124,16 @@ fn enumerated_set_and_composed_set_sameness() {
     assert!(same(&diff, &explicit));
 
     // Empty ranges with distinct bounds are NOT the same
-    let empty_r1 = Value::RangeSet(Rc::new(RangeSet {
-        lower: int_val(5),
-        upper: int_val(3),
-        kind: RangeKind::HalfOpen,
-    }));
-    let empty_r2 = Value::RangeSet(Rc::new(RangeSet {
-        lower: int_val(9),
-        upper: int_val(1),
-        kind: RangeKind::HalfOpen,
-    }));
+    let empty_r1 = Value::RangeSet(Rc::new(RangeSet::two_bounded(
+        int_val(5),
+        int_val(3),
+        RangeKind::HalfOpen,
+    )));
+    let empty_r2 = Value::RangeSet(Rc::new(RangeSet::two_bounded(
+        int_val(9),
+        int_val(1),
+        RangeKind::HalfOpen,
+    )));
     assert!(!same(&empty_r1, &empty_r2));
 }
 

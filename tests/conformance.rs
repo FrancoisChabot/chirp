@@ -235,9 +235,13 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
         };
         let s = Stable({ x = 42 });
         _print(s.x);
+
+        // Sameness sets (`==b` / `!=b`) are registry-stable even when the bound is an open trait
+        let kept: !=OpenT = 42;
+        _print(kept);
         "#,
     );
-    assert_eq!(out, "true\ntrue\ntrue\n42\n");
+    assert_eq!(out, "true\ntrue\ntrue\n42\n42\n");
 
     // Relying on `x ∉ OpenT` for a persistent struct construction still traps while `OpenT` is open!
     expect_error(

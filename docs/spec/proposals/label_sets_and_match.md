@@ -1,7 +1,7 @@
 # Proposal: Structural label sets and set-based matching
 
 > [!Note]
-> This draft extends the core language, bootstrap set queries, and static analysis. Every match selector denotes a set. A label such as `.red` supplies a reusable set expression. The companion [comparison sets proposal](comparison_sets.md) supplies additional selectors, such as `==colors.red` and `<0`. Exact-value matching also works with the existing `{v}` syntax.
+> This draft extends the core language, bootstrap set queries, and static analysis. Every match selector denotes a set. A label such as `.red` supplies a reusable set expression. [Comparison sets](../03_core_language.md#comparison-sets) supply additional selectors, such as `==colors.red` and `<0`. Exact-value matching also works with the existing `{v}` syntax.
 
 ## Label sets
 
