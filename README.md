@@ -5,7 +5,21 @@ Chirp is a set-theoretic programming language built on two ideas:
 - What a value *is* (its nature) and what a binding *allows* (its constraint) are separate things.
 - Being a set is a trait.
 
-Natures, ranges, shapes, traits, and predicates are all sets, and constraints are ordinary expressions that evaluate to them. There is no wall between your code and the constraints checking it.
+These two ideas is all chirp needs to be a "everything-is-a-value" language that can (in principle at least, we aren't there yet) compile down to C-equivalent code.
+
+And Chirp takes everything-is-a-value *very* seriously. For example, binding constraints are expressions that must return a set. But since being a set is a *trait*, one that natures, traits, ranges, shapes, enumerations, set-combining operators, etc... all implement, you get to use all of them there naturaly. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
+
+## Current State
+
+- The fundamental data model is looking good for the functional and pseudo-functional parts of the language.
+  - pseudo-functional as in local mutable variables are in, messing with memory/FFI is not.
+- The baseline syntax is pretty much solid as far as directly mapping the underlying model.
+- The Rust interpreter *works* for the current spec of Dynamic Chirp. We'll try to keep them 1-to-1 aligned from now on.
+- The stdlib is currently non-existent.
+- Currently working on recursion and ergonomics (see proposals) 
+- Work on Static Chirp is intentionally delayed until we are happy with Dynamic Chirp.
+
+## Examples
 
 ```chirp
 let fizz = { x: int | x % 3 == 0 };

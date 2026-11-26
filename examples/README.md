@@ -5,9 +5,8 @@ language is intended to feel like at realistic scale.
 
 While the interpreter is fully capable of executing Chirp code, these specific examples cannot be run yet because they rely on standard library features that have not been implemented. Treat them as syntactically correct design examples, not runnable programs.
 
-If you really want to see what the resulting AST looks like, you can do this:
+In particular lexer.chirp contains how a chirp lexer would be written in chirp using the current state of the interpreter, and from_older_design contains the equivalent from an older iteration of chirp, in order to highlight ergonomic niceties that have been lost when building the current iteration. Once we are satisfied there is nothing left we want to inherit from it, we'll toss it.
 
-```bash
-build/interpreter/chirp --ast-dump examples/lexer.chirp
-build/interpreter/chirp --ast-dump examples/parser.chirp
-```
+with_proposals/ contains chirp code that WILL be valid if/when the relevant proposals are integrated, as previews.
+
+The [proposal lexer](with_proposals/lexer.chirp) uses [comparison sets](../docs/spec/proposals/comparison_sets.md) to distinguish empty and overlong Unicode escapes. It uses [label sets and set-based matching](../docs/spec/proposals/label_sets_and_match.md) to recognize the end-of-file token with `item.kind ∈ .Eof`.
