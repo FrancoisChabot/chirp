@@ -19,6 +19,8 @@ pub struct TraitRegistry {
     pub callable_trait: Option<Rc<Trait>>,
     pub orderable_trait: Option<Rc<Trait>>,
     pub enumerable_trait: Option<Rc<Trait>>,
+    pub add_trait: Option<Rc<Trait>>,
+    pub sub_trait: Option<Rc<Trait>>,
 }
 
 impl TraitRegistry {

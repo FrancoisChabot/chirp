@@ -205,6 +205,10 @@ impl<'a> Lexer<'a> {
                     self.pos += ch.len_utf8();
                     TokenKind::In
                 }
+                '∉' => {
+                    self.pos += ch.len_utf8();
+                    TokenKind::NotIn
+                }
                 '⊆' => {
                     self.pos += ch.len_utf8();
                     TokenKind::SubsetEq
@@ -323,6 +327,7 @@ impl<'a> Lexer<'a> {
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
             "_in" => TokenKind::In,
+            "_notin" => TokenKind::NotIn,
             _ => TokenKind::Ident(word.to_string()),
         };
         Ok(kind)

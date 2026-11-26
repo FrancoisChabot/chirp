@@ -271,6 +271,69 @@ _implement(
 // traps on a missing value there. Static Chirp must rule out that error.
 register(key="traits.callable", value=_Callable);
 
+// ------------------ Order and arithmetic protocols ------------------ //
+
+let int_le = _import(key="math.int_le", format="__chirp_boot");
+let char_le = _import(key="math.char_le", format="__chirp_boot");
+
+let pub _Orderable = _make_trait((Self: _nature) => struct {
+    le: predicates ∩ (left: Self, right: Self) -> {true, false},
+});
+
+_implement(
+    trait=_Orderable,
+    on=int,
+    impl=_interface_of(_Orderable)(int)({
+        le = int_le,
+    })
+);
+
+_implement(
+    trait=_Orderable,
+    on=char,
+    impl=_interface_of(_Orderable)(char)({
+        le = char_le,
+    })
+);
+
+register(key="traits.orderable", value=_Orderable);
+
+let int_add = _import(key="math.int_add", format="__chirp_boot");
+let int_sub = _import(key="math.int_sub", format="__chirp_boot");
+
+let pub _Add = _make_trait((Self: _nature) => struct {
+    rhs_domain: _Set,
+    add:        _pure_fn ∩ _Callable,
+    | add ∈ ((self: Self, rhs: rhs_domain) -> _any)
+});
+
+let pub _Sub = _make_trait((Self: _nature) => struct {
+    rhs_domain: _Set,
+    sub:        _pure_fn ∩ _Callable,
+    | sub ∈ ((self: Self, rhs: rhs_domain) -> _any)
+});
+
+_implement(
+    trait=_Add,
+    on=int,
+    impl=_interface_of(_Add)(int)({
+        rhs_domain = int,
+        add = int_add,
+    })
+);
+
+_implement(
+    trait=_Sub,
+    on=int,
+    impl=_interface_of(_Sub)(int)({
+        rhs_domain = int,
+        sub = int_sub,
+    })
+);
+
+register(key="traits.add", value=_Add);
+register(key="traits.sub", value=_Sub);
+
 
 
 // pre-defined ranges that match the usual suspects. Very important for forcing code into a machine-emittable shape.

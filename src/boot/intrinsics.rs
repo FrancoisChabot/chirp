@@ -66,6 +66,7 @@ pub fn resolve_boot_intrinsic(
     let lam = Value::Nature(Nature::Computation);
     let b = Value::Nature(Nature::Bool);
     let i = Value::Nature(Nature::Int);
+    let ch = Value::Nature(Nature::Char);
     let set_c = eval
         .registry
         .set_trait
@@ -210,6 +211,30 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "sets.is_set" => native_fn(NativeId::SetsIsSet, 38, &[("v", u.clone())], &[]),
+        "math.int_le" => native_fn(
+            NativeId::MathIntLe,
+            42,
+            &[("left", i.clone()), ("right", i.clone())],
+            &[],
+        ),
+        "math.char_le" => native_fn(
+            NativeId::MathCharLe,
+            43,
+            &[("left", ch.clone()), ("right", ch)],
+            &[],
+        ),
+        "math.int_add" => native_fn(
+            NativeId::MathIntAdd,
+            44,
+            &[("self", i.clone()), ("rhs", i.clone())],
+            &[],
+        ),
+        "math.int_sub" => native_fn(
+            NativeId::MathIntSub,
+            45,
+            &[("self", i.clone()), ("rhs", i)],
+            &[],
+        ),
         "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
         "io.write" => native_fn(NativeId::IoWrite, 40, &[("v", u.clone())], &[]),
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),
@@ -390,6 +415,36 @@ pub fn exec_system_register(
                 ));
             };
             eval.registry.callable_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.orderable" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.orderable` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.orderable_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.add" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.add` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.add_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.sub" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.sub` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.sub_trait = Some(tr);
             Ok(Completion::NoValue)
         }
         other => Err(eval.trap_error(

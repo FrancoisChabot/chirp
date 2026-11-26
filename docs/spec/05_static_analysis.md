@@ -6,11 +6,11 @@ State what must hold on every reachable path, including assignment inclusion, fi
 
 ## Constraint propagation
 
-Trace expression constraints through membership tests, member access, and calls using `belongs_range`, shape and struct constraints, and `result_space`. Identify the semantic obligations on which those approximations rely.
+Trace expression constraints through belonging tests, member access, binary `+` and `-` (querying each possible left-operand nature's `_Add` or `_Sub` implementation `result_space` over `shape { self: L, rhs: R }` and requiring `R ⊆ impl.rhs_domain`), and calls using `belongs_range`, shape and struct constraints, and `result_space`. Identify the semantic obligations on which those approximations rely.
 
 ## Control-flow refinement
 
-Describe how branch tests (including shape membership tests) narrow bindings and member constraints, how reassignment changes available facts, and how reachable arms determine exhaustiveness and result constraints.
+Describe how branch tests (including belonging `∈`, non-belonging `∉`, short-circuit `&&` and `||`, ordering comparisons `<`/`≤`/`>`/`≥`, and shape belonging tests) narrow bindings and member constraints, how reassignment changes available facts, and how reachable arms determine exhaustiveness and result constraints.
 
 Use the frozen registry for refinements from branch tests, promises, and `belongs_range`. For example, if `x ∈ T` yields `false` for a trait `T`, the result holds across compiled calls for that value of `x`. Apply the [staging refinement rule](02_exec_model.md#bindings-and-constraints) to any facts carried forward from before freeze.
 

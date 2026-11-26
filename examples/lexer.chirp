@@ -2,7 +2,8 @@
 //
 // Showcases "sets all the way down": character classes as ranges and set algebra,
 // Unicode identifier classes as predicate sets, span invariants as whole-record
-// predicates, union constraints for fallible outcomes, and set-driven `match`.
+// predicates, `_Orderable` / `_Add` / `_Sub` cursor protocols, union constraints
+// for fallible outcomes, and set-driven `match`.
 //
 // Note: relies on planned standard library modules (`std/string`, `std/vec`,
 // `std/unicode`, `std/option`) and is intended as a syntactically valid design
@@ -34,7 +35,7 @@ let string_body  = char \ ({'"',  '\\'} ∪ line_break);
 
 // Single-character delimiters and unambiguous one-character operators.
 let delimiter_ch = {'(', ')', '[', ']', '{', '}', ',', ';', ':'};
-let simple_op_ch = {'+', '*', '/', '%', '~', '\\', '∈', '⊆', '⊂', '∪', '∩', '≤', '≥'};
+let simple_op_ch = {'+', '*', '/', '%', '~', '\\', '∈', '∉', '⊆', '⊂', '∪', '∩', '≤', '≥'};
 
 // ============================================================================
 // Data model: spans, tokens, diagnostics, and cursor state
@@ -73,7 +74,7 @@ let pub TokenKind = enum {
     Plus, Minus, Star, Slash, Percent,
     Bang, AndAnd, OrOr,
     EqEq, BangEq, Lt, Le, Gt, Ge,
-    In, SubsetEq, Subset, Tilde, Union, Intersect, Backslash,
+    In, NotIn, SubsetEq, Subset, Tilde, Union, Intersect, Backslash,
     DotDot, DotDotEq,
 
     Eof,
@@ -118,8 +119,42 @@ let Cursor = struct {
 };
 
 // ============================================================================
-// Cursor navigation helpers
+// Cursor protocols (`_Orderable`, `_Add`, `_Sub`) and navigation helpers
 // ============================================================================
+
+_implement(
+    trait = _Orderable,
+    on    = Cursor,
+    impl  = _interface_of(_Orderable)(Cursor)({
+        le = (left: Cursor, right: Cursor) =>
+            if (left.src != right.src) str.le(left=left.src, right=right.src)
+            else left.pos <= right.pos,
+    }),
+);
+
+// Heterogeneous forward stepping (`cur + n`), clamped at `str.len(cur.src)`.
+_implement(
+    trait = _Add,
+    on    = Cursor,
+    impl  = _interface_of(_Add)(Cursor)({
+        rhs_domain = u64,
+        add = (self: Cursor, rhs: u64) => do {
+            let next = self.pos + rhs;
+            let clamped = if (next <= str.len(self.src)) next else str.len(self.src);
+            Cursor({ src = self.src, pos = clamped })
+        },
+    }),
+);
+
+// Cursor distance (`end - start -> int`).
+_implement(
+    trait = _Sub,
+    on    = Cursor,
+    impl  = _interface_of(_Sub)(Cursor)({
+        rhs_domain = Cursor,
+        sub = (self: Cursor, rhs: Cursor) => self.pos - rhs.pos,
+    }),
+);
 
 let at_eof = (cur: Cursor) => cur.pos == str.len(cur.src);
 
@@ -127,33 +162,50 @@ let peek = (cur: Cursor) =>
     if (cur.pos < str.len(cur.src)) str.char_at(src=cur.src, index=cur.pos)
     else none;
 
-let peek_at = (cur: Cursor, offset: u64) => do {
-    let idx = cur.pos + offset;
-    if (idx < str.len(cur.src)) str.char_at(src=cur.src, index=idx)
-    else none
-};
+let slice_between = (start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
+    str.slice(src=start.src, start=start.pos, end=end.pos);
 
-let advance = (cur: Cursor, count: u64 = 1) => do {
-    let next = cur.pos + count;
-    let clamped = if (next <= str.len(cur.src)) next else str.len(cur.src);
-    Cursor({ src = cur.src, pos = clamped })
-};
-
-let slice_from = (src: string, start: u64, end: u64 | start <= end && end <= str.len(src)) =>
-    str.slice(src=src, start=start, end=end);
-
-let make_token = (kind: TokenKind, src: string, start: u64, end: u64 | start <= end) =>
+let make_token = (kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
     Token({
         kind   = kind,
-        span   = Span({ start = start, end = end }),
-        lexeme = slice_from(src=src, start=start, end=end),
+        span   = Span({ start = start.pos, end = end.pos }),
+        lexeme = slice_between(start=start, end=end),
     });
 
-let make_error = (kind: LexErrorKind, start: u64, end: u64, message: string | start <= end) =>
+let make_error = (
+    kind:    LexErrorKind,
+    start:   Cursor,
+    end:     Cursor,
+    message: string
+    | start.src == end.src && start <= end
+) =>
     LexError({
         kind    = kind,
-        span    = Span({ start = start, end = end }),
+        span    = Span({ start = start.pos, end = end.pos }),
         message = message,
+    });
+
+let StepOutcome = struct {
+    item: TokenOrError,
+    next: Cursor,
+};
+
+let emit = (kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
+    StepOutcome({
+        item = make_token(kind=kind, start=start, end=end),
+        next = end,
+    });
+
+let emit_error = (
+    kind:    LexErrorKind,
+    start:   Cursor,
+    end:     Cursor,
+    message: string
+    | start.src == end.src && start <= end
+) =>
+    StepOutcome({
+        item = make_error(kind=kind, start=start, end=end, message=message),
+        next = end,
     });
 
 // ============================================================================
@@ -167,13 +219,13 @@ let skip_trivia = (initial: Cursor) => do {
         let ch = peek(cur);
         match (ch) {
             : whitespace => do {
-                cur = advance(cur);
+                cur = cur + 1;
             },
             '/' => do {
-                if (peek_at(cur=cur, offset=1) == '/') do {
-                    cur = advance(cur=cur, count=2);
-                    while (!at_eof(cur) && !(peek(cur) ∈ line_break)) do {
-                        cur = advance(cur);
+                if (peek(cur + 1) == '/') do {
+                    cur = cur + 2;
+                    while (!at_eof(cur) && peek(cur) ∉ line_break) do {
+                        cur = cur + 1;
                     }
                 } else do {
                     break;
@@ -207,78 +259,56 @@ let classify_word = (word: string) => match (word) {
     "break"    => TokenKind.Break,
     "continue" => TokenKind.Continue,
     "_in"      => TokenKind.In,
+    "_notin"   => TokenKind.NotIn,
     : _any     => TokenKind.Ident,
 };
 
-let StepOutcome = struct {
-    item: TokenOrError,
-    next: Cursor,
-};
-
 let scan_integer = (start_cur: Cursor) => do {
-    let start = start_cur.pos;
     let mut cur: Cursor = start_cur;
 
     while (peek(cur) ∈ ascii_digit) do {
-        cur = advance(cur);
+        cur = cur + 1;
     }
 
-    StepOutcome({
-        item = make_token(kind=TokenKind.Integer, src=cur.src, start=start, end=cur.pos),
-        next = cur,
-    })
+    emit(kind=TokenKind.Integer, start=start_cur, end=cur)
 };
 
 let scan_word = (start_cur: Cursor) => do {
-    let start = start_cur.pos;
     let mut cur: Cursor = start_cur;
 
     // Optional leading underscore must be immediately followed by an XID_Start code point.
     if (peek(cur) == '_') do {
-        cur = advance(cur);
+        cur = cur + 1;
         let after = peek(cur);
         if (after == none) do {
-            StepOutcome({
-                item = make_error(
-                    kind    = LexErrorKind.BareUnderscore,
-                    start   = start,
-                    end     = cur.pos,
-                    message = "bare `_` is not a valid identifier",
-                ),
-                next = cur,
-            })
-        } else if (!(after ∈ xid_start)) do {
-            let bad_end = advance(cur).pos;
-            StepOutcome({
-                item = make_error(
-                    kind    = LexErrorKind.InvalidUnderscoreIdent,
-                    start   = start,
-                    end     = bad_end,
-                    message = "leading `_` must be followed by a Unicode XID_Start character",
-                ),
-                next = advance(cur),
-            })
+            emit_error(
+                kind    = LexErrorKind.BareUnderscore,
+                start   = start_cur,
+                end     = cur,
+                message = "bare `_` is not a valid identifier",
+            )
+        } else if (after ∉ xid_start) do {
+            emit_error(
+                kind    = LexErrorKind.InvalidUnderscoreIdent,
+                start   = start_cur,
+                end     = cur + 1,
+                message = "leading `_` must be followed by a Unicode XID_Start character",
+            )
         } else do {
-            cur = advance(cur);
+            cur = cur + 1;
             while (peek(cur) ∈ xid_continue) do {
-                cur = advance(cur);
+                cur = cur + 1;
             }
-            let lexeme = slice_from(src=cur.src, start=start, end=cur.pos);
-            StepOutcome({
-                item = make_token(kind=classify_word(lexeme), src=cur.src, start=start, end=cur.pos),
-                next = cur,
-            })
+            let lexeme = slice_between(start=start_cur, end=cur);
+            emit(kind=classify_word(lexeme), start=start_cur, end=cur)
         }
     } else do {
-        cur = advance(cur);
+        cur = cur + 1;
         while (peek(cur) ∈ xid_continue) do {
-            cur = advance(cur);
+            cur = cur + 1;
         }
-        let lexeme = slice_from(src=cur.src, start=start, end=cur.pos);
-        StepOutcome({
-            item = make_token(kind=classify_word(lexeme), src=cur.src, start=start, end=cur.pos),
-            next = cur,
-        })
+        let lexeme = slice_between(start=start_cur, end=cur);
+        emit(kind=classify_word(lexeme), start=start_cur, end=cur)
     }
 };
 
@@ -287,35 +317,39 @@ let EscapeOutcome = Cursor ∪ LexError;
 
 let simple_escape_ch = {'n', 'r', 't', '\\', '\'', '"', '0'};
 
-let scan_escape = (esc_cur: Cursor, lit_start: u64 | lit_start <= esc_cur.pos) => do {
-    let after_slash = advance(esc_cur);
+let scan_escape = (
+    esc_cur:   Cursor,
+    lit_start: Cursor
+    | lit_start.src == esc_cur.src && lit_start <= esc_cur
+) => do {
+    let after_slash = esc_cur + 1;
     let code = peek(after_slash);
 
     match (code) {
-        : simple_escape_ch => advance(after_slash),
+        : simple_escape_ch => after_slash + 1,
         'u' => do {
-            let mut cur: Cursor = advance(after_slash);
+            let mut cur: Cursor = after_slash + 1;
             if (peek(cur) != '{') do {
                 make_error(
                     kind    = LexErrorKind.InvalidEscape,
-                    start   = esc_cur.pos,
-                    end     = cur.pos,
+                    start   = esc_cur,
+                    end     = cur,
                     message = "expected `{` in `\\u{...}` escape",
                 )
             } else do {
-                cur = advance(cur);
-                let hex_start = cur.pos;
+                cur = cur + 1;
+                let hex_start = cur;
                 while (peek(cur) ∈ ascii_hex) do {
-                    cur = advance(cur);
+                    cur = cur + 1;
                 }
-                let hex_len = cur.pos - hex_start;
-                if (peek(cur) == '}' && hex_len ∈ (1..=6)) do {
-                    advance(cur)
+                let hex_len = cur - hex_start;
+                if (peek(cur) == '}' && hex_len >= 1 && hex_len <= 6) do {
+                    cur + 1
                 } else do {
                     make_error(
                         kind    = LexErrorKind.InvalidEscape,
-                        start   = esc_cur.pos,
-                        end     = cur.pos,
+                        start   = esc_cur,
+                        end     = cur,
                         message = "invalid Unicode escape sequence",
                     )
                 }
@@ -324,100 +358,80 @@ let scan_escape = (esc_cur: Cursor, lit_start: u64 | lit_start <= esc_cur.pos) =
         : _any => make_error(
             kind    = LexErrorKind.InvalidEscape,
             start   = lit_start,
-            end     = after_slash.pos,
+            end     = after_slash,
             message = "unknown or unterminated escape sequence",
         ),
     }
 };
 
 let scan_char_literal = (start_cur: Cursor) => do {
-    let start = start_cur.pos;
-    let cur1  = advance(start_cur); // consume opening '\''
-    let ch    = peek(cur1);
+    let cur1 = start_cur + 1; // consume opening '\''
+    let ch   = peek(cur1);
 
     match (ch) {
-        '\'' => StepOutcome({
-            item = make_error(
-                kind    = LexErrorKind.EmptyCharLiteral,
-                start   = start,
-                end     = advance(cur1).pos,
-                message = "empty character literal",
-            ),
-            next = advance(cur1),
-        }),
+        '\'' => emit_error(
+            kind    = LexErrorKind.EmptyCharLiteral,
+            start   = start_cur,
+            end     = cur1 + 1,
+            message = "empty character literal",
+        ),
         '\\' => do {
-            let esc = scan_escape(esc_cur=cur1, lit_start=start);
+            let esc = scan_escape(esc_cur=cur1, lit_start=start_cur);
             match (esc) {
-                : LexError => StepOutcome({ item = esc, next = advance(cur1) }),
+                : LexError => StepOutcome({ item = esc, next = cur1 + 1 }),
                 : Cursor => if (peek(esc) == '\'') do {
-                    let end_cur = advance(esc);
-                    StepOutcome({
-                        item = make_token(kind=TokenKind.Char, src=end_cur.src, start=start, end=end_cur.pos),
-                        next = end_cur,
-                    })
+                    emit(kind=TokenKind.Char, start=start_cur, end=esc + 1)
                 } else do {
-                    StepOutcome({
-                        item = make_error(
-                            kind    = LexErrorKind.UnterminatedChar,
-                            start   = start,
-                            end     = esc.pos,
-                            message = "unterminated character literal",
-                        ),
-                        next = esc,
-                    })
+                    emit_error(
+                        kind    = LexErrorKind.UnterminatedChar,
+                        start   = start_cur,
+                        end     = esc,
+                        message = "unterminated character literal",
+                    )
                 },
             }
         },
         : char_body => do {
-            let after_ch = advance(cur1);
+            let after_ch = cur1 + 1;
             if (peek(after_ch) == '\'') do {
-                let end_cur = advance(after_ch);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.Char, src=end_cur.src, start=start, end=end_cur.pos),
-                    next = end_cur,
-                })
+                emit(kind=TokenKind.Char, start=start_cur, end=after_ch + 1)
             } else do {
-                StepOutcome({
-                    item = make_error(
-                        kind    = LexErrorKind.UnterminatedChar,
-                        start   = start,
-                        end     = after_ch.pos,
-                        message = "unterminated or multi-character literal",
-                    ),
-                    next = after_ch,
-                })
+                emit_error(
+                    kind    = LexErrorKind.UnterminatedChar,
+                    start   = start_cur,
+                    end     = after_ch,
+                    message = "unterminated or multi-character literal",
+                )
             }
         },
-        : _any => StepOutcome({
-            item = make_error(
-                kind    = LexErrorKind.UnterminatedChar,
-                start   = start,
-                end     = cur1.pos,
-                message = "unterminated character literal",
-            ),
-            next = cur1,
-        }),
+        : _any => emit_error(
+            kind    = LexErrorKind.UnterminatedChar,
+            start   = start_cur,
+            end     = cur1,
+            message = "unterminated character literal",
+        ),
     }
 };
 
 let scan_string_literal = (start_cur: Cursor) => do {
-    let start = start_cur.pos;
-    let mut cur: Cursor = advance(start_cur); // consume opening '"'
+    let mut cur: Cursor = start_cur + 1; // consume opening '"'
+    let mut closed: bool = false;
     let mut failed: LexError ∪ None = none;
 
     while (!at_eof(cur)) do {
         let ch = peek(cur);
         match (ch) {
             '"' => do {
-                cur = advance(cur);
+                cur = cur + 1;
+                closed = true;
                 break;
             },
             '\\' => do {
-                let esc = scan_escape(esc_cur=cur, lit_start=start);
+                let esc = scan_escape(esc_cur=cur, lit_start=start_cur);
                 match (esc) {
                     : LexError => do {
                         failed = esc;
-                        cur = advance(cur);
+                        cur = cur + 1;
                         break;
                     },
                     : Cursor => do {
@@ -426,13 +440,13 @@ let scan_string_literal = (start_cur: Cursor) => do {
                 }
             },
             : string_body => do {
-                cur = advance(cur);
+                cur = cur + 1;
             },
             : _any => do {
                 failed = make_error(
                     kind    = LexErrorKind.UnterminatedString,
-                    start   = start,
-                    end     = cur.pos,
+                    start   = start_cur,
+                    end     = cur,
                     message = "unterminated string literal",
                 );
                 break;
@@ -442,20 +456,15 @@ let scan_string_literal = (start_cur: Cursor) => do {
 
     match (failed) {
         : LexError => StepOutcome({ item = failed, next = cur }),
-        : None => do {
-            let closed = cur.pos > start + 1 && str.char_at(src=cur.src, index=cur.pos - 1) == '"';
-            if (closed) StepOutcome({
-                item = make_token(kind=TokenKind.String, src=cur.src, start=start, end=cur.pos),
-                next = cur,
-            }) else StepOutcome({
-                item = make_error(
-                    kind    = LexErrorKind.UnterminatedString,
-                    start   = start,
-                    end     = cur.pos,
-                    message = "unterminated string literal at end of file",
-                ),
-                next = cur,
-            })
+        : None => if (closed) do {
+            emit(kind=TokenKind.String, start=start_cur, end=cur)
+        } else do {
+            emit_error(
+                kind    = LexErrorKind.UnterminatedString,
+                start   = start_cur,
+                end     = cur,
+                message = "unterminated string literal at end of file",
+            )
         },
     }
 };
@@ -465,116 +474,62 @@ let scan_string_literal = (start_cur: Cursor) => do {
 // ============================================================================
 
 let simple_token_kind = (ch: delimiter_ch ∪ simple_op_ch) => match (ch) {
-    '(' => TokenKind.LParen,
-    ')' => TokenKind.RParen,
-    '[' => TokenKind.LBracket,
-    ']' => TokenKind.RBracket,
-    '{' => TokenKind.LBrace,
-    '}' => TokenKind.RBrace,
-    ',' => TokenKind.Comma,
-    ';' => TokenKind.Semi,
-    ':' => TokenKind.Colon,
-    '+' => TokenKind.Plus,
-    '*' => TokenKind.Star,
-    '/' => TokenKind.Slash,
-    '%' => TokenKind.Percent,
-    '~' => TokenKind.Tilde,
+    '('  => TokenKind.LParen,
+    ')'  => TokenKind.RParen,
+    '['  => TokenKind.LBracket,
+    ']'  => TokenKind.RBracket,
+    '{'  => TokenKind.LBrace,
+    '}'  => TokenKind.RBrace,
+    ','  => TokenKind.Comma,
+    ';'  => TokenKind.Semi,
+    ':'  => TokenKind.Colon,
+    '+'  => TokenKind.Plus,
+    '*'  => TokenKind.Star,
+    '/'  => TokenKind.Slash,
+    '%'  => TokenKind.Percent,
+    '~'  => TokenKind.Tilde,
     '\\' => TokenKind.Backslash,
-    '∈' => TokenKind.In,
-    '⊆' => TokenKind.SubsetEq,
-    '⊂' => TokenKind.Subset,
-    '∪' => TokenKind.Union,
-    '∩' => TokenKind.Intersect,
-    '≤' => TokenKind.Le,
-    '≥' => TokenKind.Ge,
+    '∈'  => TokenKind.In,
+    '∉'  => TokenKind.NotIn,
+    '⊆'  => TokenKind.SubsetEq,
+    '⊂'  => TokenKind.Subset,
+    '∪'  => TokenKind.Union,
+    '∩'  => TokenKind.Intersect,
+    '≤'  => TokenKind.Le,
+    '≥'  => TokenKind.Ge,
 };
 
-// Helper closure factory for two-character lookahead operators (e.g. `!=` vs `!`).
+// Helper for two-character lookahead operators (e.g. `!=` vs `!`, `||` vs `|`).
 let two_char_or_one = (
     cur: Cursor,
     second: char,
     when_two: TokenKind,
     when_one: TokenKind,
-) => do {
-    let start = cur.pos;
-    if (peek_at(cur=cur, offset=1) == second) do {
-        let next = advance(cur=cur, count=2);
-        StepOutcome({
-            item = make_token(kind=when_two, src=cur.src, start=start, end=next.pos),
-            next = next,
-        })
-    } else do {
-        let next = advance(cur);
-        StepOutcome({
-            item = make_token(kind=when_one, src=cur.src, start=start, end=next.pos),
-            next = next,
-        })
-    }
-};
+) =>
+    if (peek(cur + 1) == second)
+        emit(kind=when_two, start=cur, end=cur + 2)
+    else
+        emit(kind=when_one, start=cur, end=cur + 1);
 
 let scan_next = (raw_cur: Cursor) => do {
-    let cur   = skip_trivia(raw_cur);
-    let start = cur.pos;
-    let ch    = peek(cur);
+    let cur = skip_trivia(raw_cur);
+    let ch  = peek(cur);
 
     match (ch) {
-        : None => StepOutcome({
-            item = make_token(kind=TokenKind.Eof, src=cur.src, start=start, end=start),
-            next = cur,
-        }),
+        : None => emit(kind=TokenKind.Eof, start=cur, end=cur),
 
-        : delimiter_ch ∪ simple_op_ch => do {
-            let next = advance(cur);
-            StepOutcome({
-                item = make_token(kind=simple_token_kind(ch), src=cur.src, start=start, end=next.pos),
-                next = next,
-            })
-        },
+        : delimiter_ch ∪ simple_op_ch =>
+            emit(kind=simple_token_kind(ch), start=cur, end=cur + 1),
 
-        '.' => if (peek_at(cur=cur, offset=1) == '.') do {
-            if (peek_at(cur=cur, offset=2) == '=') do {
-                let next = advance(cur=cur, count=3);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.DotDotEq, src=cur.src, start=start, end=next.pos),
-                    next = next,
-                })
-            } else do {
-                let next = advance(cur=cur, count=2);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.DotDot, src=cur.src, start=start, end=next.pos),
-                    next = next,
-                })
-            }
-        } else do {
-            let next = advance(cur);
-            StepOutcome({
-                item = make_token(kind=TokenKind.Dot, src=cur.src, start=start, end=next.pos),
-                next = next,
-            })
-        },
+        '.' => if (peek(cur + 1) == '.') do {
+            if (peek(cur + 2) == '=') emit(kind=TokenKind.DotDotEq, start=cur, end=cur + 3)
+            else emit(kind=TokenKind.DotDot, start=cur, end=cur + 2)
+        } else emit(kind=TokenKind.Dot, start=cur, end=cur + 1),
 
-        '=' => match (peek_at(cur=cur, offset=1)) {
-            '>' => do {
-                let next = advance(cur=cur, count=2);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.FatArrow, src=cur.src, start=start, end=next.pos),
-                    next = next,
-                })
-            },
-            '=' => do {
-                let next = advance(cur=cur, count=2);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.EqEq, src=cur.src, start=start, end=next.pos),
-                    next = next,
-                })
-            },
-            : _any => do {
-                let next = advance(cur);
-                StepOutcome({
-                    item = make_token(kind=TokenKind.Eq, src=cur.src, start=start, end=next.pos),
-                    next = next,
-                })
-            },
+        '=' => match (peek(cur + 1)) {
+            '>'    => emit(kind=TokenKind.FatArrow, start=cur, end=cur + 2),
+            '='    => emit(kind=TokenKind.EqEq,     start=cur, end=cur + 2),
+            : _any => emit(kind=TokenKind.Eq,       start=cur, end=cur + 1),
         },
 
         '-' => two_char_or_one(cur=cur, second='>', when_two=TokenKind.ThinArrow, when_one=TokenKind.Minus),
@@ -583,24 +538,15 @@ let scan_next = (raw_cur: Cursor) => do {
         '>' => two_char_or_one(cur=cur, second='=', when_two=TokenKind.Ge,        when_one=TokenKind.Gt),
         '|' => two_char_or_one(cur=cur, second='|', when_two=TokenKind.OrOr,      when_one=TokenKind.Pipe),
 
-        '&' => if (peek_at(cur=cur, offset=1) == '&') do {
-            let next = advance(cur=cur, count=2);
-            StepOutcome({
-                item = make_token(kind=TokenKind.AndAnd, src=cur.src, start=start, end=next.pos),
-                next = next,
-            })
-        } else do {
-            let next = advance(cur);
-            StepOutcome({
-                item = make_error(
-                    kind    = LexErrorKind.SingleAmpersand,
-                    start   = start,
-                    end     = next.pos,
-                    message = "unexpected `&`; boolean conjunction is `&&`",
-                ),
-                next = next,
-            })
-        },
+        '&' => if (peek(cur + 1) == '&')
+            emit(kind=TokenKind.AndAnd, start=cur, end=cur + 2)
+        else
+            emit_error(
+                kind    = LexErrorKind.SingleAmpersand,
+                start   = cur,
+                end     = cur + 1,
+                message = "unexpected `&`; boolean conjunction is `&&`",
+            ),
 
         '\'' => scan_char_literal(cur),
         '"'  => scan_string_literal(cur),
@@ -608,18 +554,12 @@ let scan_next = (raw_cur: Cursor) => do {
         : ascii_digit => scan_integer(cur),
         : {'_'} ∪ xid_start => scan_word(cur),
 
-        : _any => do {
-            let next = advance(cur);
-            StepOutcome({
-                item = make_error(
-                    kind    = LexErrorKind.UnexpectedChar,
-                    start   = start,
-                    end     = next.pos,
-                    message = "unexpected character in source text",
-                ),
-                next = next,
-            })
-        },
+        : _any => emit_error(
+            kind    = LexErrorKind.UnexpectedChar,
+            start   = cur,
+            end     = cur + 1,
+            message = "unexpected character in source text",
+        ),
     }
 };
 

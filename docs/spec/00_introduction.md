@@ -42,14 +42,14 @@ In Static Chirp, the analyzer must establish that the program cannot lead to any
 6. [Compiled runtime](06_compiled_runtime.md)
 
 > [!Note]
-> Chapters 2–6 are informational outlines of planned coverage except for the following sections and their subsections. The execution model specifies [Bindings and constraints](02_exec_model.md#bindings-and-constraints), [Invocation](02_exec_model.md#invocation), [Interface resolution](02_exec_model.md#interface-resolution), [Open trait registry and staging](02_exec_model.md#open-trait-registry-and-staging), and [Establishing facts](02_exec_model.md#establishing-facts). The core language specifies [Scalar and string natures](03_core_language.md#scalar-and-string-natures), [Enums](03_core_language.md#enums), [Predicate sets](03_core_language.md#predicate-sets), [Composed sets](03_core_language.md#composed-sets), [Ordering and ranges](03_core_language.md#ordering-and-ranges), and [Single-argument calls](03_core_language.md#single-argument-calls).
+> Chapters 2–6 are informational outlines of planned coverage except for the following sections and their subsections. The execution model specifies [Bindings and constraints](02_exec_model.md#bindings-and-constraints), [Invocation](02_exec_model.md#invocation), [Interface resolution](02_exec_model.md#interface-resolution), [Open trait registry and staging](02_exec_model.md#open-trait-registry-and-staging), and [Establishing facts](02_exec_model.md#establishing-facts). The core language specifies [Scalar and string natures](03_core_language.md#scalar-and-string-natures), [Boolean and arithmetic operators](03_core_language.md#boolean-and-arithmetic-operators), [Enums](03_core_language.md#enums), [Belonging and non-belonging](03_core_language.md#belonging-and-non-belonging), [Predicate sets](03_core_language.md#predicate-sets), [Composed sets](03_core_language.md#composed-sets), [Ordering and ranges](03_core_language.md#ordering-and-ranges), and [Single-argument calls](03_core_language.md#single-argument-calls).
 
 ### Appendices
 
 - [Appendix A. Lexical structure](appendix_a_lexical.md)
 - [Appendix B. Grammar (raw BNF)](appendix_b_grammar.bnf)
 
-Appendix B starts at `<module>`. Quoted terminals match their literal spelling, uppercase terminals name token classes from Appendix A, and `ε` denotes the empty sequence. The lexer maps `_in` to `∈` before parsing.
+Appendix B starts at `<module>`. Quoted terminals match their literal spelling, uppercase terminals name token classes from Appendix A, and `ε` denotes the empty sequence. The lexer maps `_in` to `∈`, `_notin` to `∉`, `<=` to `≤`, and `>=` to `≥` before parsing.
 
 > [!Note]
 > The grammar is a working draft. Where the examples leave grouping open, it proposes operator precedence, associates an `else` with the nearest eligible `if`, and extends an arrow body or final conditional branch as far right as its delimiter allows. Modifier combinations, trailing commas, and the prefix dereference-set form are provisional. The core language chapter governs which contexts require a value.

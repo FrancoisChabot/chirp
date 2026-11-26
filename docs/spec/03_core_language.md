@@ -27,6 +27,40 @@ The core language provides three additional built-in *natures*:
 
 Cover operator precedence, statement terminators, and how the final expression of a `do` block supplies its value.
 
+### Boolean and arithmetic operators
+
+#### Logical operators
+
+- Evaluating `!expr` evaluates `expr` in a value context; the yielded *value* MUST *belong* to the boolean *nature*, and `!expr` yields its logical negation (`false` for `true`, `true` for `false`).
+- Evaluating `lhs && rhs`:
+  1. Evaluate `lhs` in a value context; the yielded *value* MUST *belong* to the boolean *nature*.
+  2. If `lhs` yields `false`, yield `false` immediately without evaluating `rhs`.
+  3. If `lhs` yields `true`, evaluate `rhs` in a value context; the yielded *value* MUST *belong* to the boolean *nature*, and its *value* is the result of `lhs && rhs`.
+- Evaluating `lhs || rhs`:
+  1. Evaluate `lhs` in a value context; the yielded *value* MUST *belong* to the boolean *nature*.
+  2. If `lhs` yields `true`, yield `true` immediately without evaluating `rhs`.
+  3. If `lhs` yields `false`, evaluate `rhs` in a value context; the yielded *value* MUST *belong* to the boolean *nature*, and its *value* is the result of `lhs || rhs`.
+
+#### Addition and subtraction
+
+The *add trait* and *subtract trait* equip an implementing *nature* `Self` with binary `+` and `-` operations that support homogeneous or heterogeneous right-hand operands.
+
+- An *implementation* of the *add trait* supplies:
+  - `rhs_domain`, which MUST be a *set*.
+  - `add`, which MUST be a *pure* *callable* that *belongs* to the *callable set* `(self: Self, rhs: rhs_domain) -> _any`.
+- Symmetrically, an *implementation* of the *subtract trait* supplies `rhs_domain` (a *set*) and `sub` (a *pure* *callable* *belonging* to `(self: Self, rhs: rhs_domain) -> _any`).
+- An *implementation* of the *add trait* or *subtract trait* has the **obligation** that `add` (respectively `sub`) respects *sameness* in both `self` and `rhs`.
+- Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`):
+  1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
+  2. Let `N` be `a`'s intrinsic *nature*. `N` MUST *implement* the *add trait* (respectively *subtract trait*).
+  3. Let `impl` be `N`'s *implementation* of that *trait*.
+  4. *Invoke* `impl.add` (respectively `impl.sub`) with `{self = a, rhs = b}` (which MUST *belong* to its *parameter space*), and yield its resulting *value*.
+
+Integers *implement* both traits with `rhs_domain` equal to the integer *nature* and exact mathematical addition and subtraction.
+
+> [!Note]
+> Dispatching through the left operand's *nature* while allowing `add`'s *parameter space* to constrain `rhs` (and attach an optional *whole-record predicate*) supports both homogeneous arithmetic (`int + int -> int`) and heterogeneous stepping (`Iter + u64 -> Iter`).
+
 ## Declarations and scope
 
 Cover `let`, constraint annotations, assignment, and how `mut`, `final`, and `pub` affect a binding.
@@ -63,7 +97,18 @@ signals.red == colors.red; // false
 
 Cover enumerations, comprehensions, ranges, shapes, set algebra, belonging, and comparisons. Distinguish the meanings of braces in set, record, shape, and struct forms.
 
-The operand of complement (`~`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈`, both arguments of `_coextensive`, the selector of a reached `:`-prefixed match arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+The operand of complement (`~`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `:`-prefixed match arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+
+### Belonging and non-belonging
+
+- Evaluating `lhs ∈ rhs`:
+  1. Evaluate `lhs` in a value context (yielding `v`), then evaluate `rhs` in a value context (yielding `S`).
+  2. `S` MUST be a *set*.
+  3. Evaluate whether `v` *belongs* to `S` and yield its Boolean result.
+- Evaluating `lhs ∉ rhs`:
+  1. Evaluate `lhs` in a value context (yielding `v`), then evaluate `rhs` in a value context (yielding `S`).
+  2. `S` MUST be a *set*.
+  3. Evaluate `v ∈ S`: if it yields `true`, yield `false`; if it yields `false`, yield `true`; if it diverges, **panics**, or triggers an **error**, `lhs ∉ rhs` fails in the same way.
 
 ### Predicate sets
 
@@ -102,6 +147,19 @@ The *orderable trait* equips a *nature* with a total order (`≤`) over its *val
 - Strict order (`a < b`) holds if and only if `a ≤ b` and `a` and `b` are not the *same*.
 
 Integers implement this trait under the standard numerical order. Characters implement it under Unicode code point order.
+
+Evaluating a binary ordering comparison `lhs <op> rhs` for `<op>` in `{<, ≤, >, ≥}` proceeds as follows:
+
+1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
+2. `a` and `b` MUST have the *same* intrinsic *nature* `N`, and `N` MUST *implement* the *orderable trait*.
+3. Dispatch through `N`'s *orderable trait* *implementation* (`le`):
+   - `a ≤ b` yields `le(left=a, right=b)`.
+   - `a < b` yields `true` if `le(left=a, right=b)` yields `true` and `a` and `b` are not the *same*, and `false` otherwise.
+   - `a ≥ b` yields `le(left=b, right=a)`.
+   - `a > b` yields `true` if `le(left=b, right=a)` yields `true` and `a` and `b` are not the *same*, and `false` otherwise.
+
+> [!Note]
+> Because `a` and `b` MUST share the *same* *nature*, comparing *values* of different *natures* (such as `3 < 'a'`) is an **error**, matching range formation below.
 
 Range expressions construct *sets* of a distinct built-in *nature* implementing the *set trait*. The expression `lower .. upper` constructs a half-open range and `lower ..= upper` a closed range.
 

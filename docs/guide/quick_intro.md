@@ -518,8 +518,11 @@ Comments begin with `//` and extend to the end of the line.
 
 ## ASCII fallbacks
 
-- `_in` -> ∈
-- TODO: populate the list.
+- `_in` -> `∈`
+- `_notin` -> `∉`
+- `<=` -> `≤`
+- `>=` -> `≥`
+- TODO: populate remaining set operator fallbacks.
 
 # Closing notes
 

@@ -1,7 +1,7 @@
 # Proposal: Comparison sets and one-sided ranges
 
 > [!Note]
-> This draft extends the core language and static analysis. It uses the comparison tokens and ordering operations from the [operators proposal](operators_and_protocols.md). Comparison sets can be used in any set expression, including the selectors in [set-based matching](label_sets_and_match.md).
+> This draft extends the core language and static analysis. It uses the comparison tokens and ordering operations from [Ordering and ranges](../03_core_language.md#ordering-and-ranges) and [Appendix A](../appendix_a_lexical.md). Comparison sets can be used in any set expression, including the selectors in [set-based matching](label_sets_and_match.md).
 
 ## Syntax and evaluation
 

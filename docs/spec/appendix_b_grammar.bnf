@@ -40,10 +40,12 @@
 <value-arm> ::= <match-selector> "=>" <expression>
 <action-arm> ::= <match-selector> "=>" <action>
 
-<expression> ::= <conjunction>
+<expression> ::= <disjunction>
+<disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
 <comparison> ::= <union> | <union> <comparison-op> <union>
-<comparison-op> ::= "==" | "!=" | "∈" | "⊆" | "⊂"
+<comparison-op> ::= "==" | "!=" | "∈" | "∉" | "⊆" | "⊂"
+                  | "<" | "≤" | ">" | "≥"
 <union> ::= <intersection> | <union> "∪" <intersection> | <union> "\" <intersection>
 <intersection> ::= <range> | <intersection> "∩" <range>
 <range> ::= <sum> | <sum> ".." <sum> | <sum> "..=" <sum>

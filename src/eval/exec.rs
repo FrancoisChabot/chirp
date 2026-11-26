@@ -529,25 +529,49 @@ impl Evaluator {
         right: &Expr,
         span: Span,
     ) -> EvalResult {
-        // Short-circuit boolean operators first
+        // Short-circuit boolean operators first (with registry-stability absence isolation).
         if op == BinaryOp::And {
-            let lv = self.eval_value(left)?;
+            let cur_mode = self.stability.mode();
+            self.stability.push(cur_mode);
+            let lv_res = self.eval_value(left);
+            let frame_l = self.stability.pop();
+            let lv = lv_res?;
             let lb = sets::check_is_bool(self, &lv, Some(left.span))?;
             if !lb {
+                self.stability.merge_absences(frame_l.open_absences);
                 return Ok(Completion::Value(Value::Bool(false)));
             }
-            let rv = self.eval_value(right)?;
+            self.stability.push(cur_mode);
+            let rv_res = self.eval_value(right);
+            let frame_r = self.stability.pop();
+            let rv = rv_res?;
             let rb = sets::check_is_bool(self, &rv, Some(right.span))?;
+            if rb {
+                self.stability.merge_absences(frame_l.open_absences);
+            }
+            self.stability.merge_absences(frame_r.open_absences);
             return Ok(Completion::Value(Value::Bool(rb)));
         }
         if op == BinaryOp::Or {
-            let lv = self.eval_value(left)?;
+            let cur_mode = self.stability.mode();
+            self.stability.push(cur_mode);
+            let lv_res = self.eval_value(left);
+            let frame_l = self.stability.pop();
+            let lv = lv_res?;
             let lb = sets::check_is_bool(self, &lv, Some(left.span))?;
             if lb {
+                self.stability.merge_absences(frame_l.open_absences);
                 return Ok(Completion::Value(Value::Bool(true)));
             }
-            let rv = self.eval_value(right)?;
+            self.stability.push(cur_mode);
+            let rv_res = self.eval_value(right);
+            let frame_r = self.stability.pop();
+            let rv = rv_res?;
             let rb = sets::check_is_bool(self, &rv, Some(right.span))?;
+            if !rb {
+                self.stability.merge_absences(frame_l.open_absences);
+            }
+            self.stability.merge_absences(frame_r.open_absences);
             return Ok(Completion::Value(Value::Bool(rb)));
         }
 
@@ -571,6 +595,15 @@ impl Evaluator {
             BinaryOp::In => {
                 sets::require_set(self, &rv, Some(right.span))?;
                 Ok(Completion::Value(Value::Bool(sets::belongs(
+                    self,
+                    &lv,
+                    &rv,
+                    Some(span),
+                )?)))
+            }
+            BinaryOp::NotIn => {
+                sets::require_set(self, &rv, Some(right.span))?;
+                Ok(Completion::Value(Value::Bool(!sets::belongs(
                     self,
                     &lv,
                     &rv,
@@ -626,7 +659,7 @@ impl Evaluator {
                         Some(span),
                     ));
                 }
-                if !sets::is_orderable_nature(&lv.nature()) {
+                if !sets::is_orderable_nature(self, &lv.nature()) {
                     return Err(self.trap_error(
                         format!(
                             "range bounds nature {} does not implement `_Orderable`",
@@ -646,34 +679,114 @@ impl Evaluator {
                     kind,
                 }))))
             }
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                match (&lv, &rv) {
-                    (Value::Int(a), Value::Int(b)) => {
-                        let out = match op {
-                            BinaryOp::Add => a.add(b),
-                            BinaryOp::Sub => a.sub(b),
-                            BinaryOp::Mul => a.mul(b),
-                            BinaryOp::Div => a.div(b).ok_or_else(|| {
-                                self.trap_error("integer division by zero", Some(span))
-                            })?,
-                            BinaryOp::Mod => a.rem(b).ok_or_else(|| {
-                                self.trap_error("integer modulo by zero", Some(span))
-                            })?,
-                            _ => unreachable!(),
-                        };
-                        Ok(Completion::Value(Value::Int(out)))
-                    }
-                    _ => Err(self.trap_error(
-                        format!(
-                            "arithmetic operator requires `int` operands, got {} and {}",
-                            lv.nature(),
-                            rv.nature()
-                        ),
-                        Some(span),
-                    )),
+            BinaryOp::Add => self.eval_add_sub(true, lv, rv, span),
+            BinaryOp::Sub => self.eval_add_sub(false, lv, rv, span),
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => match (&lv, &rv) {
+                (Value::Int(a), Value::Int(b)) => {
+                    let out = match op {
+                        BinaryOp::Mul => a.mul(b),
+                        BinaryOp::Div => a.div(b).ok_or_else(|| {
+                            self.trap_error("integer division by zero", Some(span))
+                        })?,
+                        BinaryOp::Mod => a.rem(b).ok_or_else(|| {
+                            self.trap_error("integer modulo by zero", Some(span))
+                        })?,
+                        _ => unreachable!(),
+                    };
+                    Ok(Completion::Value(Value::Int(out)))
                 }
-            }
+                _ => Err(self.trap_error(
+                    format!(
+                        "arithmetic operator requires `int` operands, got {} and {}",
+                        lv.nature(),
+                        rv.nature()
+                    ),
+                    Some(span),
+                )),
+            },
             BinaryOp::And | BinaryOp::Or => unreachable!(),
+        }
+    }
+
+    fn eval_add_sub(
+        &mut self,
+        is_add: bool,
+        lv: Value,
+        rv: Value,
+        span: Span,
+    ) -> EvalResult {
+        let trait_opt = if is_add {
+            self.registry.add_trait.clone()
+        } else {
+            self.registry.sub_trait.clone()
+        };
+        let (trait_name, method_name) = if is_add {
+            ("_Add", "add")
+        } else {
+            ("_Sub", "sub")
+        };
+
+        // Pre-bootstrap or built-in `int` fast path when `int` implements the registered trait.
+        if let Value::Int(a) = &lv {
+            let int_enabled = match &trait_opt {
+                Some(tr) => self.registry.implements(tr, &Nature::Int),
+                None => true,
+            };
+            if int_enabled {
+                if let Value::Int(b) = &rv {
+                    let out = if is_add { a.add(b) } else { a.sub(b) };
+                    return Ok(Completion::Value(Value::Int(out)));
+                }
+                return Err(self.trap_error(
+                    format!(
+                        "`int` {trait_name} right-hand operand must belong to `int`, got {}",
+                        rv.nature()
+                    ),
+                    Some(span),
+                ));
+            }
+        }
+
+        let Some(tr) = trait_opt else {
+            return Err(self.trap_error(
+                format!(
+                    "arithmetic operator requires `int` operands, got {} and {}",
+                    lv.nature(),
+                    rv.nature()
+                ),
+                Some(span),
+            ));
+        };
+
+        let nat = lv.nature();
+        let Some(impl_sv) = self.registry.get_implementation(&tr, &nat) else {
+            return Err(self.trap_error(
+                format!("nature {nat} does not implement `{trait_name}`"),
+                Some(span),
+            ));
+        };
+        let op_fn = impl_sv
+            .members
+            .get(method_name)
+            .ok_or_else(|| {
+                self.trap_error(
+                    format!("`{trait_name}` implementation missing `{method_name}`"),
+                    Some(span),
+                )
+            })?
+            .clone();
+
+        let mut args = BTreeMap::new();
+        args.insert("self".to_string(), lv);
+        args.insert("rhs".to_string(), rv);
+        let arg_rec = Value::Record(Rc::new(Record(args)));
+
+        match call::invoke_value_direct(self, &op_fn, arg_rec, Some(span))? {
+            Completion::Value(v) => Ok(Completion::Value(v)),
+            Completion::NoValue => Err(self.trap_error(
+                format!("`{trait_name}.{method_name}` completed without yielding a value"),
+                Some(span),
+            )),
         }
     }
 }

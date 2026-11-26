@@ -60,6 +60,10 @@ fn error_vs_panic_matrix() {
     expect_error("1 || false;");
     run_ok("let a: bool = true || 1; let b: bool = false && 1;");
     expect_error("1 ∈ 2;");
+    expect_error("1 ∉ 2;");
+    expect_error("3 < 'a';");
+    expect_error(r#""a" + "b";"#);
+    expect_error(r#""a" - "b";"#);
     expect_error("1 ⊆ int;");
     expect_error("int ⊂ 2;");
     expect_error("~1;");
@@ -97,6 +101,9 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
     assert!(world.registry.is_frozen());
     assert!(world.globals.contains_key("_Set"));
     assert!(world.globals.contains_key("_Callable"));
+    assert!(world.globals.contains_key("_Orderable"));
+    assert!(world.globals.contains_key("_Add"));
+    assert!(world.globals.contains_key("_Sub"));
     assert!(world.globals.contains_key("int"));
 
     // Idempotent re-registration succeeds after freeze
@@ -202,4 +209,44 @@ fn cli_end_to_end_exit_codes_and_io() {
     // Quick sanity check on run_ok / run_stdout in conformance
     run_ok("let a: u16 = 65535;");
     assert_eq!(run_stdout("_print('z' ∈ ('a'..='z'));"), "true\n");
+}
+
+#[test]
+fn branch_refinement_and_open_trait_short_circuit_stability() {
+    let out = run_stdout(
+        r#"
+        // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
+        let clamp_u8 = (val: int) => if (val >= 0 && val <= 255) val else 0;
+        _print(clamp_u8 ∈ ((val: int) -> u8));
+
+        // `∉` true-branch and false-branch refinements
+        let non_zero = (x: u8) => if (x ∉ {0}) x else 1;
+        _print(non_zero ∈ ((x: u8) -> (1..=255)));
+
+        // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
+        let collapse_low = (x: 0..=2) => if (x == 0 || x == 1) 10 else x;
+        _print(collapse_low ∈ ((x: 0..=2) -> {2, 10}));
+
+        // Short-circuit `||` discards open-trait absence from a false left operand
+        // when the right operand holds permanently!
+        let OpenT = _make_trait((Self: _nature) => struct { k: int });
+        let Stable = struct {
+            x: int | (x ∈ OpenT) || (x ∈ u8)
+        };
+        let s = Stable({ x = 42 });
+        _print(s.x);
+        "#,
+    );
+    assert_eq!(out, "true\ntrue\ntrue\n42\n");
+
+    // Relying on `x ∉ OpenT` for a persistent struct construction still traps while `OpenT` is open!
+    expect_error(
+        r#"
+        let OpenT = _make_trait((Self: _nature) => struct { k: int });
+        let Unstable = struct {
+            x: int | x ∉ OpenT
+        };
+        Unstable({ x = 42 });
+        "#,
+    );
 }

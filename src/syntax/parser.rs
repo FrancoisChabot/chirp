@@ -584,6 +584,7 @@ impl<'a> Parser<'a> {
             TokenKind::Gt => BinaryOp::Gt,
             TokenKind::Ge => BinaryOp::Ge,
             TokenKind::In => BinaryOp::In,
+            TokenKind::NotIn => BinaryOp::NotIn,
             TokenKind::SubsetEq => BinaryOp::SubsetEq,
             TokenKind::Subset => BinaryOp::Subset,
             _ => return Ok(lhs),

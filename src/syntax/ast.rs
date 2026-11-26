@@ -122,6 +122,7 @@ pub enum BinaryOp {
     Gt,
     Ge,
     In,
+    NotIn,
     SubsetEq,
     Subset,
     Union,

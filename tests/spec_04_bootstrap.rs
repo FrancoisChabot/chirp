@@ -42,6 +42,10 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         "lambda_param_space",
         "construction_args",
         "construct",
+        "int_le",
+        "char_le",
+        "int_add",
+        "int_sub",
     ] {
         expect_error(&format!("{priv_name};"));
     }
@@ -248,4 +252,171 @@ fn user_module_import_and_cycle_detection() {
     assert!(trap.message.contains("cyclic"));
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
+    let out = run_stdout(
+        r#"
+        // Built-in implementations on `int` and `char`
+        _print(42 ∈ _Orderable);
+        _print('a' ∈ _Orderable);
+        _print("hi" ∉ _Orderable);
+        _print(42 ∈ _Add);
+        _print(42 ∈ _Sub);
+        _print('a' ∉ _Add);
+
+        // Direct protocol calls do not recurse infinitely
+        _print(_implementation(trait=_Add, nature=int).add(self=10, rhs=5));
+        _print(_implementation(trait=_Sub, nature=int).sub(self=10, rhs=4));
+        _print(_implementation(trait=_Orderable, nature=int).le(left=3, right=3));
+
+        // Tight integer range propagation through `_Add` and `_Sub`
+        let add_bounded = (x: 0..=10, y: 1..=2) => x + y;
+        let sub_bounded = (x: 10..=20, y: 1..=3) => x - y;
+        _print(add_bounded ∈ ((x: 0..=10, y: 1..=2) -> 1..=12));
+        _print(add_bounded ∈ ((x: 0..=10, y: 1..=2) -> 1..=11));
+        _print(sub_bounded ∈ ((x: 10..=20, y: 1..=3) -> 7..=19));
+
+        // Heterogeneous iterator stepping (`Iter + u64 -> Iter` and `Iter - Iter -> int`)
+        // plus custom `_Orderable` supporting `<`, `<=`, ranges, and ordered enumeration
+        let Iter = struct { pos: u64, len: u64 | pos <= len };
+
+        _implement(
+            trait=_Orderable,
+            on=Iter,
+            impl=_interface_of(_Orderable)(Iter)({
+                le = (left: Iter, right: Iter) =>
+                    if (left.len != right.len) left.len < right.len
+                    else left.pos <= right.pos,
+            })
+        );
+
+        _implement(
+            trait=_Add,
+            on=Iter,
+            impl=_interface_of(_Add)(Iter)({
+                rhs_domain = u64,
+                add = (self: Iter, rhs: u64) => do {
+                    let next = self.pos + rhs;
+                    let clamped = if (next <= self.len) next else self.len;
+                    Iter({ pos = clamped, len = self.len })
+                },
+            })
+        );
+
+        _implement(
+            trait=_Sub,
+            on=Iter,
+            impl=_interface_of(_Sub)(Iter)({
+                rhs_domain = Iter,
+                sub = (self: Iter, rhs: Iter) => self.pos - rhs.pos,
+            })
+        );
+
+        let start = Iter({ pos = 1, len = 5 });
+        let cur = start + 2;
+        let end = cur + 99; // clamped to 5
+        _print(cur.pos);
+        _print(end.pos);
+        _print(end - start);
+        _print(start < cur && cur <= end);
+        _print(cur ∈ (start..end));
+        _print(end ∉ (start..end));
+        _print(end ∈ (start..=end));
+
+        // Result-space propagation through custom `_Add`
+        let step_one = (it: Iter) => it + 1;
+        _print(step_one ∈ ((it: Iter) -> Iter));
+
+        // Ordered iteration over an enumerated set of custom `_Orderable` values
+        for (it ∈ {end, start, cur}) do {
+            _print(it.pos);
+        }
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\n15\n6\ntrue\ntrue\nfalse\ntrue\n3\n5\n4\ntrue\ntrue\ntrue\ntrue\ntrue\n1\n3\n5\n"
+    );
+
+    // Invalid RHS outside `rhs_domain` traps with error
+    expect_error(
+        r#"
+        let Iter = struct { pos: u64 };
+        _implement(
+            trait=_Add,
+            on=Iter,
+            impl=_interface_of(_Add)(Iter)({
+                rhs_domain = u64,
+                add = (self: Iter, rhs: u64) => Iter({ pos = self.pos + rhs }),
+            })
+        );
+        let it = Iter({ pos = 0 });
+        it + (-1);
+        "#,
+    );
+
+    // Impure `add` rejected by `_Add` interface constraint
+    expect_error(
+        r#"
+        let Boxed = struct { v: int };
+        _implement(
+            trait=_Add,
+            on=Boxed,
+            impl=_interface_of(_Add)(Boxed)({
+                rhs_domain = int,
+                add = (self: Boxed, rhs: int) => do {
+                    _print(rhs);
+                    Boxed({ v = self.v + rhs })
+                },
+            })
+        );
+        "#,
+    );
+
+    // `_Orderable.le` obligation contradictions trap in Dynamic Chirp
+    // 1. Reflexivity violation
+    expect_error(
+        r#"
+        let BadOrd = struct { v: int };
+        _implement(
+            trait=_Orderable,
+            on=BadOrd,
+            impl=_interface_of(_Orderable)(BadOrd)({
+                le = (left: BadOrd, right: BadOrd) => left.v < right.v,
+            })
+        );
+        let a = BadOrd({ v = 1 });
+        a <= a;
+        "#,
+    );
+    // 2. Antisymmetry violation
+    expect_error(
+        r#"
+        let BadOrd = struct { v: int };
+        _implement(
+            trait=_Orderable,
+            on=BadOrd,
+            impl=_interface_of(_Orderable)(BadOrd)({
+                le = (left: BadOrd, right: BadOrd) => true,
+            })
+        );
+        BadOrd({ v = 1 }) <= BadOrd({ v = 2 });
+        "#,
+    );
+    // 3. Totality violation
+    expect_error(
+        r#"
+        let BadOrd = struct { v: int };
+        _implement(
+            trait=_Orderable,
+            on=BadOrd,
+            impl=_interface_of(_Orderable)(BadOrd)({
+                le = (left: BadOrd, right: BadOrd) => left.v == right.v,
+            })
+        );
+        BadOrd({ v = 1 }) <= BadOrd({ v = 2 });
+        "#,
+    );
 }

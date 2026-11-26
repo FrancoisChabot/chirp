@@ -52,6 +52,11 @@ pub enum NativeId {
     SetsCoextensive,
     SetsIsSet,
 
+    MathIntLe,
+    MathCharLe,
+    MathIntAdd,
+    MathIntSub,
+
     IoPrint,
     IoWrite,
     IoInput,
@@ -103,6 +108,10 @@ impl NativeId {
             | NativeId::SetsFinite
             | NativeId::SetsCoextensive
             | NativeId::SetsIsSet
+            | NativeId::MathIntLe
+            | NativeId::MathCharLe
+            | NativeId::MathIntAdd
+            | NativeId::MathIntSub
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange => true,
         }
@@ -169,6 +178,10 @@ impl NativeId {
             NativeId::SetsFinite => "_is_finite",
             NativeId::SetsCoextensive => "_coextensive",
             NativeId::SetsIsSet => "sets.is_set",
+            NativeId::MathIntLe => "math.int_le",
+            NativeId::MathCharLe => "math.char_le",
+            NativeId::MathIntAdd => "math.int_add",
+            NativeId::MathIntSub => "math.int_sub",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
             NativeId::IoInput => "_input",

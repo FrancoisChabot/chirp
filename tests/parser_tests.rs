@@ -37,13 +37,24 @@ fn parses_bootstrap_files() {
         let dumped = dump_ast(&module);
         assert!(dumped.contains("Module(id=0)"));
     }
+
+    let lexer_example = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join("lexer.chirp");
+    let lexer_src = fs::read_to_string(&lexer_example).expect("read examples/lexer.chirp");
+    let lexer_mod = parse_src(&lexer_src);
+    assert!(
+        !lexer_mod.entries.is_empty(),
+        "examples/lexer.chirp should parse cleanly"
+    );
 }
 
 #[test]
 fn lexer_handles_in_fallback_and_longest_match() {
+    let src = "0..=255 x _in s _input y _notin t _notin_var a ∉ b <= ≤ >= ≥ || // comment\n";
     let mut sm = SourceMap::new();
-    let fid = sm.add_file("<lex>", None, "0..=255 x _in s _input // comment\n");
-    let tokens = lex(fid, "0..=255 x _in s _input // comment\n").unwrap();
+    let fid = sm.add_file("<lex>", None, src);
+    let tokens = lex(fid, src).unwrap();
     let kinds: Vec<_> = tokens.into_iter().map(|t| t.kind).collect();
     assert_eq!(
         kinds,
@@ -55,9 +66,55 @@ fn lexer_handles_in_fallback_and_longest_match() {
             TokenKind::In,
             TokenKind::Ident("s".into()),
             TokenKind::Ident("_input".into()),
+            TokenKind::Ident("y".into()),
+            TokenKind::NotIn,
+            TokenKind::Ident("t".into()),
+            TokenKind::Ident("_notin_var".into()),
+            TokenKind::Ident("a".into()),
+            TokenKind::NotIn,
+            TokenKind::Ident("b".into()),
+            TokenKind::Le,
+            TokenKind::Le,
+            TokenKind::Ge,
+            TokenKind::Ge,
+            TokenKind::OrOr,
             TokenKind::Eof,
         ]
     );
+}
+
+#[test]
+fn disjunction_and_comparison_precedence_and_non_associativity() {
+    let m = parse_src(
+        r#"
+        let p = a || b && c;
+        let q = x ∉ a ∪ b && y <= z + 1 || w ≥ 0;
+        "#,
+    );
+    assert_eq!(m.entries.len(), 2);
+    // `a || b && c` parses as `Or(a, And(b, c))`
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Or,
+                right,
+                ..
+            } => assert!(matches!(
+                right.kind,
+                ExprKind::Binary {
+                    op: chirp::syntax::ast::BinaryOp::And,
+                    ..
+                }
+            )),
+            other => panic!("expected Or, got {other:?}"),
+        },
+        _ => panic!("expected let"),
+    }
+
+    // Chained comparisons are non-associative syntax errors
+    assert_parse_fails("let bad = a < b < c;");
+    assert_parse_fails("let bad = x ∈ s == true;");
+    assert_parse_fails("let bad = x ∉ s != false;");
 }
 
 #[test]

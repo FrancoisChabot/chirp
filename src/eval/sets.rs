@@ -387,33 +387,107 @@ fn belongs_struct_input(
     belongs_shape(eval, &Value::Record(Rc::new(Record(completed))), &def.shape, span)
 }
 
-/// Built-in `_Orderable` comparison (`int`, `char`, and future `_Orderable` trait dispatch).
+/// Built-in and user-defined `_Orderable` comparison (`int`, `char`, and `_Orderable` trait dispatch).
 pub fn orderable_cmp(
-    eval: &Evaluator,
+    eval: &mut Evaluator,
     a: &Value,
     b: &Value,
     span: Option<Span>,
 ) -> Result<Ordering, Signal> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
-        (Value::Char(x), Value::Char(y)) => Ok(x.cmp(y)),
-        _ if same_nature(&a.nature(), &b.nature()) => Err(eval.trap_error(
-            format!("nature {} does not implement `_Orderable`", a.nature()),
-            span,
-        )),
-        _ => Err(eval.trap_error(
+    if !same_nature(&a.nature(), &b.nature()) {
+        return Err(eval.trap_error(
             format!(
                 "ordered comparison requires values of the same nature, got {} and {}",
                 a.nature(),
                 b.nature()
             ),
             span,
+        ));
+    }
+
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) if is_orderable_nature(eval, &Nature::Int) => {
+            return Ok(x.cmp(y));
+        }
+        (Value::Char(x), Value::Char(y)) if is_orderable_nature(eval, &Nature::Char) => {
+            return Ok(x.cmp(y));
+        }
+        _ => {}
+    }
+
+    let nat = a.nature();
+    if let Some(ord_trait) = eval.registry.orderable_trait.clone() {
+        if let Some(impl_sv) = eval.registry.get_implementation(&ord_trait, &nat) {
+            let le_fn = impl_sv
+                .members
+                .get("le")
+                .ok_or_else(|| eval.trap_error("`_Orderable` implementation missing `le`", span))?
+                .clone();
+
+            let ab = invoke_orderable_le(eval, &le_fn, a, b, span)?;
+            let ba = invoke_orderable_le(eval, &le_fn, b, a, span)?;
+
+            if same(a, b) {
+                if !ab || !ba {
+                    return Err(eval.trap_error(
+                        "obligation violation: `_Orderable.le` returned `false` on values that are the same",
+                        span,
+                    ));
+                }
+                return Ok(Ordering::Equal);
+            }
+
+            return match (ab, ba) {
+                (true, false) => Ok(Ordering::Less),
+                (false, true) => Ok(Ordering::Greater),
+                (true, true) => Err(eval.trap_error(
+                    "obligation violation: `_Orderable.le` violated antisymmetry (`a <= b` and `b <= a` both held for non-same values)",
+                    span,
+                )),
+                (false, false) => Err(eval.trap_error(
+                    "obligation violation: `_Orderable.le` violated totality (neither `a <= b` nor `b <= a` held)",
+                    span,
+                )),
+            };
+        }
+    }
+
+    Err(eval.trap_error(
+        format!("nature {nat} does not implement `_Orderable`"),
+        span,
+    ))
+}
+
+fn invoke_orderable_le(
+    eval: &mut Evaluator,
+    le_fn: &Value,
+    left: &Value,
+    right: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let mut args = BTreeMap::new();
+    args.insert("left".to_string(), left.clone());
+    args.insert("right".to_string(), right.clone());
+    let rec = Value::Record(Rc::new(Record(args)));
+    match call::invoke_value_direct(eval, le_fn, rec, span)? {
+        Completion::Value(Value::Bool(b)) => Ok(b),
+        Completion::Value(other) => Err(eval.trap_error(
+            format!("`_Orderable.le` must return a bool, got {}", other.nature()),
+            span,
+        )),
+        Completion::NoValue => Err(eval.trap_error(
+            "`_Orderable.le` completed without returning a bool",
+            span,
         )),
     }
 }
 
-pub fn is_orderable_nature(nat: &Nature) -> bool {
-    matches!(nat, Nature::Int | Nature::Char)
+pub fn is_orderable_nature(eval: &Evaluator, nat: &Nature) -> bool {
+    if let Some(ord_trait) = &eval.registry.orderable_trait {
+        eval.registry.implements(ord_trait, nat)
+    } else {
+        matches!(nat, Nature::Int | Nature::Char)
+    }
 }
 
 /// Sound over-approximation of the natures possibly present in `set` (`_natures_in_set`).
@@ -725,7 +799,7 @@ pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
         | Value::Nature(Nature::Char)
         | Value::Nature(Nature::Enum(_))
         | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => is_orderable_nature(&rs.lower.nature()),
+        Value::RangeSet(rs) => matches!(rs.lower.nature(), Nature::Int | Nature::Char),
         Value::PredicateSet(ps) => is_enumerable(eval, ps.domain()),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_enumerable(eval, a) && is_enumerable(eval, b),
@@ -746,7 +820,7 @@ pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
         | Value::Nature(Nature::Char)
         | Value::Nature(Nature::Enum(_))
         | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => is_orderable_nature(&rs.lower.nature()),
+        Value::RangeSet(rs) => matches!(rs.lower.nature(), Nature::Int | Nature::Char),
         Value::PredicateSet(ps) => is_finite(eval, ps.domain()),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_finite(eval, a) && is_finite(eval, b),
@@ -861,7 +935,7 @@ pub fn make_set_iter(
     match source {
         Value::EnumeratedSet(es) => {
             let mut items = es.0.clone();
-            sort_if_uniform_orderable(&mut items);
+            sort_if_uniform_orderable(eval, &mut items, span)?;
             Ok(SetIter::Vec { items, idx: 0 })
         }
         Value::Nature(Nature::Bool) => Ok(SetIter::Vec {
@@ -934,7 +1008,7 @@ pub fn make_set_iter(
                         items.push(v);
                     }
                 }
-                sort_if_uniform_orderable(&mut items);
+                sort_if_uniform_orderable(eval, &mut items, span)?;
                 Ok(SetIter::Vec { items, idx: 0 })
             }
             ComposedSet::Intersection(a, b) => {
@@ -963,21 +1037,46 @@ pub fn make_set_iter(
     }
 }
 
-fn sort_if_uniform_orderable(items: &mut [Value]) {
+fn sort_if_uniform_orderable(
+    eval: &mut Evaluator,
+    items: &mut [Value],
+    span: Option<Span>,
+) -> Result<(), Signal> {
     if items.len() <= 1 {
-        return;
+        return Ok(());
     }
     if items.iter().all(|v| matches!(v, Value::Int(_))) {
         items.sort_by(|a, b| match (a, b) {
             (Value::Int(x), Value::Int(y)) => x.cmp(y),
             _ => Ordering::Equal,
         });
-    } else if items.iter().all(|v| matches!(v, Value::Char(_))) {
+        return Ok(());
+    }
+    if items.iter().all(|v| matches!(v, Value::Char(_))) {
         items.sort_by(|a, b| match (a, b) {
             (Value::Char(x), Value::Char(y)) => x.cmp(y),
             _ => Ordering::Equal,
         });
+        return Ok(());
     }
+    let first_nat = items[0].nature();
+    if items.iter().all(|v| same_nature(&v.nature(), &first_nat))
+        && is_orderable_nature(eval, &first_nat)
+    {
+        for i in 1..items.len() {
+            let mut j = i;
+            while j > 0 {
+                let ord = orderable_cmp(eval, &items[j - 1], &items[j], span)?;
+                if ord == Ordering::Greater {
+                    items.swap(j - 1, j);
+                    j -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Evaluates `a ⊆ b`, returning `Err` if undecided.
@@ -1326,9 +1425,23 @@ fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
     }
     if matches!(
         set,
-        Value::Nature(_) | Value::Trait(_) | Value::EnumeratedSet(_) | Value::RangeSet(_)
+        Value::Nature(_) | Value::Trait(_) | Value::EnumeratedSet(_)
     ) {
         return true;
+    }
+    if let Value::RangeSet(rs) = set {
+        let nat = rs.lower.nature();
+        if matches!(nat, Nature::Int | Nature::Char) {
+            return true;
+        }
+        if let Some(ord_trait) = &eval.registry.orderable_trait {
+            if let Some(impl_sv) = eval.registry.get_implementation(ord_trait, &nat) {
+                if let Some(le_fn) = impl_sv.members.get("le") {
+                    return analysis::is_terminating(eval, le_fn);
+                }
+            }
+        }
+        return false;
     }
     if let Some(set_trait) = &eval.registry.set_trait {
         if let Some(impl_sv) = eval.registry.get_implementation(set_trait, &set.nature()) {
@@ -1421,7 +1534,7 @@ fn is_known_non_empty(
 }
 
 fn is_empty_range(
-    eval: &Evaluator,
+    eval: &mut Evaluator,
     rs: &RangeSet,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
@@ -1433,7 +1546,7 @@ fn is_empty_range(
 }
 
 fn range_subset_range(
-    eval: &Evaluator,
+    eval: &mut Evaluator,
     a: &RangeSet,
     b: &RangeSet,
     span: Option<Span>,

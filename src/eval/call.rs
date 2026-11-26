@@ -611,6 +611,38 @@ fn invoke_native(
             let v = rec.0.values().next().unwrap();
             Ok(Completion::Value(Value::Bool(sets::is_set(eval, v))))
         }
+        NativeId::MathIntLe => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) =
+                (rec.0.get("left"), rec.0.get("right"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_le`", span));
+            };
+            Ok(Completion::Value(Value::Bool(l <= r)))
+        }
+        NativeId::MathCharLe => {
+            let (Some(Value::Char(l)), Some(Value::Char(r))) =
+                (rec.0.get("left"), rec.0.get("right"))
+            else {
+                return Err(eval.trap_error("expected `char` arguments for `math.char_le`", span));
+            };
+            Ok(Completion::Value(Value::Bool(l <= r)))
+        }
+        NativeId::MathIntAdd => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) =
+                (rec.0.get("self"), rec.0.get("rhs"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_add`", span));
+            };
+            Ok(Completion::Value(Value::Int(l.add(r))))
+        }
+        NativeId::MathIntSub => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) =
+                (rec.0.get("self"), rec.0.get("rhs"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_sub`", span));
+            };
+            Ok(Completion::Value(Value::Int(l.sub(r))))
+        }
         NativeId::ComputePromise => {
             let cond = rec.0.values().next().unwrap();
             match cond {

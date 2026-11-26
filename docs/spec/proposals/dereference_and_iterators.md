@@ -218,7 +218,7 @@ let pub Iter = struct {
 ## 6. Worked examples
 
 > [!Note]
-> All examples below are informational. Examples using `cur + n` assume the additive stepping protocol from [operators_and_protocols.md](operators_and_protocols.md).
+> All examples below are informational. Examples using `cur + n` use the `_Add` stepping protocol from [Addition and subtraction](../03_core_language.md#addition-and-subtraction).
 
 ```chirp
 let str = _import("std/string");

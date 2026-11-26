@@ -314,3 +314,38 @@ fn binding_modifiers_and_underscore_restrictions() {
     // Reassignment failing constraint traps with error
     expect_core_error("let mut x: 0..=10 = 5; x = 20;");
 }
+
+#[test]
+fn notin_disjunction_and_ordering_comparisons() {
+    let out = run_core_stdout(
+        r#"
+        _print(3 ∉ {1, 2});
+        _print(2 ∉ {1, 2});
+        _print(5 _notin (0..=4));
+        _print(4 _notin (0..=4));
+        _print("hi" ∉ int);
+
+        // Short-circuit `||` and `&&` skip right-hand side errors when decided
+        _print(true || (1 / 0 == 0));
+        _print(false && (1 / 0 == 0));
+        _print(false || (2 < 3));
+
+        // Ordering comparisons (ASCII and Unicode) on `int` and `char`
+        _print(2 < 3 && 3 ≤ 3 && 3 <= 3);
+        _print(5 > 4 && 5 ≥ 5 && 5 >= 5);
+        _print('a' < 'z' && 'z' ≥ 'z' && !('b' < 'b'));
+        "#,
+    );
+    assert_eq!(
+        out,
+        "true\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\n"
+    );
+
+    // Non-set RHS on `∉` is an error
+    expect_core_error("1 ∉ 2;");
+    // Error inside predicate set propagates through `∉`
+    expect_core_error("0 ∉ { x: int | 1 / x == 0 };");
+    // Cross-nature or unorderable ordering comparisons are errors
+    expect_core_error("3 < 'a';");
+    expect_core_error(r#""abc" < "def";"#);
+}

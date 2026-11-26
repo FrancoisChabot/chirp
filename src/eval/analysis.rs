@@ -4,8 +4,8 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, CallableSet, ChirpInt, Computation, EnumeratedSet, NativeId, Nature,
-    Record, Shape, Value,
+    same, same_nature, CallableSet, ChirpInt, ComposedSet, Computation, EnumeratedSet, NativeId,
+    Nature, RangeKind, RangeSet, Record, Shape, Value,
 };
 use crate::syntax::ast::{BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
@@ -201,145 +201,254 @@ pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
     };
     match comp.as_ref() {
         Computation::Native { id, .. } => id.is_terminating(),
-        Computation::PredicateLambda { expr, captures, .. } => {
+        Computation::PredicateLambda {
+            expr,
+            captures,
+            param_space,
+            ..
+        } => {
             let cap_map: HashMap<&str, &Value> =
                 captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            expr_is_terminating(eval, expr, &cap_map)
+            let param_map: HashMap<&str, &Value> = param_space
+                .fields
+                .iter()
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+            expr_is_terminating(eval, expr, &cap_map, &param_map)
         }
-        Computation::UserLambda { body, captures, .. } => {
+        Computation::UserLambda {
+            body,
+            captures,
+            param_space,
+            ..
+        } => {
             let cap_map: HashMap<&str, &Value> =
                 captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            stmt_is_terminating(eval, body, &cap_map)
+            let param_map: HashMap<&str, &Value> = param_space
+                .fields
+                .iter()
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+            stmt_is_terminating(eval, body, &cap_map, &param_map)
         }
     }
 }
 
-fn stmt_is_terminating(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> bool {
+fn stmt_is_terminating(
+    eval: &Evaluator,
+    stmt: &Stmt,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
     match &stmt.kind {
         StmtKind::Let {
             constraint, init, ..
         } => {
             constraint
                 .as_ref()
-                .is_none_or(|c| expr_is_terminating(eval, c, caps))
-                && expr_is_terminating(eval, init, caps)
+                .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
+                && expr_is_terminating(eval, init, caps, params)
         }
-        StmtKind::Assign { value, .. } => expr_is_terminating(eval, value, caps),
+        StmtKind::Assign { value, .. } => expr_is_terminating(eval, value, caps, params),
         StmtKind::Break | StmtKind::Continue => true,
-        StmtKind::Expr(e) => expr_is_terminating(eval, e, caps),
-        StmtKind::Block { entries } => entries.iter().all(|s| stmt_is_terminating(eval, s, caps)),
+        StmtKind::Expr(e) => expr_is_terminating(eval, e, caps, params),
+        StmtKind::Block { entries } => entries
+            .iter()
+            .all(|s| stmt_is_terminating(eval, s, caps, params)),
         StmtKind::While { .. } | StmtKind::For { .. } => false,
         StmtKind::If {
             cond,
             then_branch,
             else_branch,
         } => {
-            expr_is_terminating(eval, cond, caps)
-                && stmt_is_terminating(eval, then_branch, caps)
+            expr_is_terminating(eval, cond, caps, params)
+                && stmt_is_terminating(eval, then_branch, caps, params)
                 && else_branch
                     .as_ref()
-                    .is_none_or(|e| stmt_is_terminating(eval, e, caps))
+                    .is_none_or(|e| stmt_is_terminating(eval, e, caps, params))
         }
         StmtKind::Match { subject, arms } => {
-            expr_is_terminating(eval, subject, caps)
+            expr_is_terminating(eval, subject, caps, params)
                 && arms.iter().all(|a| {
                     let sel_ok = match &a.selector {
                         crate::syntax::ast::MatchSelector::Value(e)
                         | crate::syntax::ast::MatchSelector::Set(e) => {
-                            expr_is_terminating(eval, e, caps)
+                            expr_is_terminating(eval, e, caps, params)
                         }
                     };
-                    sel_ok && stmt_is_terminating(eval, &a.body, caps)
+                    sel_ok && stmt_is_terminating(eval, &a.body, caps, params)
                 })
         }
     }
 }
 
-fn expr_is_terminating(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> bool {
+fn is_known_int_expr(
+    eval: &Evaluator,
+    expr: &Expr,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
+    match &expr.kind {
+        ExprKind::IntLit(_) => true,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr: inner,
+        } => is_known_int_expr(eval, inner, caps, params),
+        ExprKind::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
+            left,
+            right,
+        } => {
+            is_known_int_expr(eval, left, caps, params)
+                && is_known_int_expr(eval, right, caps, params)
+        }
+        ExprKind::Ident(name) => {
+            if let Some(c) = params.get(name.as_str()) {
+                return is_known_int_constraint(c);
+            }
+            if let Some(v) = caps.get(name.as_str()) {
+                return matches!(v, Value::Int(_));
+            }
+            if let Some(b) = eval.env.globals.get(name) {
+                return matches!(b.value, Value::Int(_));
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn is_known_int_constraint(c: &Value) -> bool {
+    match c {
+        Value::Nature(Nature::Int) => true,
+        Value::RangeSet(rs) => matches!(rs.lower, Value::Int(_)),
+        Value::EnumeratedSet(es) => es.0.iter().all(|v| matches!(v, Value::Int(_))),
+        Value::PredicateSet(ps) => is_known_int_constraint(ps.domain()),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => is_known_int_constraint(a) && is_known_int_constraint(b),
+            ComposedSet::Intersection(a, b) => {
+                is_known_int_constraint(a) || is_known_int_constraint(b)
+            }
+            ComposedSet::Complement(_) => false,
+        },
+        _ => false,
+    }
+}
+
+fn expr_is_terminating(
+    eval: &Evaluator,
+    expr: &Expr,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
     match &expr.kind {
         ExprKind::Ident(_)
         | ExprKind::IntLit(_)
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
         | ExprKind::EnumDef { .. } => true,
-        ExprKind::Unary { expr: inner, .. } => expr_is_terminating(eval, inner, caps),
+        ExprKind::Unary { expr: inner, .. } => expr_is_terminating(eval, inner, caps, params),
         ExprKind::Binary { op, left, right } => {
-            if matches!(op, BinaryOp::In | BinaryOp::SubsetEq | BinaryOp::Subset) {
+            if matches!(
+                op,
+                BinaryOp::In | BinaryOp::NotIn | BinaryOp::SubsetEq | BinaryOp::Subset
+            ) {
                 return false;
             }
-            expr_is_terminating(eval, left, caps) && expr_is_terminating(eval, right, caps)
+            if matches!(op, BinaryOp::Add | BinaryOp::Sub) {
+                let trait_opt = if *op == BinaryOp::Add {
+                    &eval.registry.add_trait
+                } else {
+                    &eval.registry.sub_trait
+                };
+                if trait_opt.is_some() && !is_known_int_expr(eval, left, caps, params) {
+                    return false;
+                }
+            }
+            expr_is_terminating(eval, left, caps, params)
+                && expr_is_terminating(eval, right, caps, params)
         }
-        ExprKind::Member { object, .. } => expr_is_terminating(eval, object, caps),
+        ExprKind::Member { object, .. } => expr_is_terminating(eval, object, caps, params),
         ExprKind::Index { object, index } => {
-            expr_is_terminating(eval, object, caps) && expr_is_terminating(eval, index, caps)
+            expr_is_terminating(eval, object, caps, params)
+                && expr_is_terminating(eval, index, caps, params)
         }
-        ExprKind::EnumeratedSet(items) => items.iter().all(|e| expr_is_terminating(eval, e, caps)),
+        ExprKind::EnumeratedSet(items) => items
+            .iter()
+            .all(|e| expr_is_terminating(eval, e, caps, params)),
         ExprKind::RecordLit(fields) => fields
             .iter()
-            .all(|f| expr_is_terminating(eval, &f.value, caps)),
+            .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
         ExprKind::PredicateSet { domain, .. } => domain
             .as_ref()
-            .is_none_or(|d| expr_is_terminating(eval, d, caps)),
+            .is_none_or(|d| expr_is_terminating(eval, d, caps, params)),
         ExprKind::ShapeExpr { fields, .. } => fields
             .iter()
-            .all(|f| expr_is_terminating(eval, &f.constraint, caps)),
+            .all(|f| expr_is_terminating(eval, &f.constraint, caps, params)),
         ExprKind::StructDef { slots, .. } => slots.iter().all(|s| {
-            expr_is_terminating(eval, &s.constraint, caps)
+            expr_is_terminating(eval, &s.constraint, caps, params)
                 && s.default
                     .as_ref()
-                    .is_none_or(|d| expr_is_terminating(eval, d, caps))
+                    .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
         }),
-        ExprKind::Lambda { params, .. } => params.iter().all(|p| {
+        ExprKind::Lambda { params: lparams, .. } => lparams.iter().all(|p| {
             p.constraint
                 .as_ref()
-                .is_none_or(|c| expr_is_terminating(eval, c, caps))
+                .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
                 && p.default
                     .as_ref()
-                    .is_none_or(|d| expr_is_terminating(eval, d, caps))
+                    .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
         }),
-        ExprKind::CallableSet { params, result, .. } => {
-            params.iter().all(|p| {
+        ExprKind::CallableSet {
+            params: cparams,
+            result,
+            ..
+        } => {
+            cparams.iter().all(|p| {
                 p.constraint
                     .as_ref()
-                    .is_none_or(|c| expr_is_terminating(eval, c, caps))
+                    .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
             }) && result
                 .as_ref()
-                .is_none_or(|r| expr_is_terminating(eval, r, caps))
+                .is_none_or(|r| expr_is_terminating(eval, r, caps, params))
         }
         ExprKind::DoBlock { entries, tail } => {
-            entries.iter().all(|s| stmt_is_terminating(eval, s, caps))
-                && expr_is_terminating(eval, tail, caps)
+            let empty_params = HashMap::new();
+            entries
+                .iter()
+                .all(|s| stmt_is_terminating(eval, s, caps, &empty_params))
+                && expr_is_terminating(eval, tail, caps, &empty_params)
         }
         ExprKind::IfExpr {
             cond,
             then_expr,
             else_expr,
         } => {
-            expr_is_terminating(eval, cond, caps)
-                && expr_is_terminating(eval, then_expr, caps)
-                && expr_is_terminating(eval, else_expr, caps)
+            expr_is_terminating(eval, cond, caps, params)
+                && expr_is_terminating(eval, then_expr, caps, params)
+                && expr_is_terminating(eval, else_expr, caps, params)
         }
         ExprKind::MatchExpr { subject, arms } => {
-            expr_is_terminating(eval, subject, caps)
+            expr_is_terminating(eval, subject, caps, params)
                 && arms.iter().all(|a| {
                     let sel_ok = match &a.selector {
                         crate::syntax::ast::MatchSelector::Value(e)
                         | crate::syntax::ast::MatchSelector::Set(e) => {
-                            expr_is_terminating(eval, e, caps)
+                            expr_is_terminating(eval, e, caps, params)
                         }
                     };
-                    sel_ok && expr_is_terminating(eval, &a.body, caps)
+                    sel_ok && expr_is_terminating(eval, &a.body, caps, params)
                 })
         }
         ExprKind::Call { callee, args } => {
             let args_term = match args {
                 CallArgs::Empty => true,
-                CallArgs::Single(e) => expr_is_terminating(eval, e, caps),
+                CallArgs::Single(e) => expr_is_terminating(eval, e, caps, params),
                 CallArgs::Named(fs) => fs
                     .iter()
-                    .all(|f| expr_is_terminating(eval, &f.value, caps)),
+                    .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
             };
-            if !args_term || !expr_is_terminating(eval, callee, caps) {
+            if !args_term || !expr_is_terminating(eval, callee, caps, params) {
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
@@ -481,7 +590,23 @@ pub fn lambda_result_space(
     span: Option<Span>,
 ) -> Result<Value, Signal> {
     match comp {
-        Computation::Native { id, .. } => Ok(native_result_space(eval, *id)),
+        Computation::Native { id, .. } => match id {
+            NativeId::MathIntAdd => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                let rhs_c = extract_field_constraint_from_set(params, "rhs")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_add_sub_range(true, &self_c, &rhs_c))
+            }
+            NativeId::MathIntSub => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                let rhs_c = extract_field_constraint_from_set(params, "rhs")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_add_sub_range(false, &self_c, &rhs_c))
+            }
+            _ => Ok(native_result_space(eval, *id)),
+        },
         Computation::PredicateLambda { .. } => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(
             vec![Value::Bool(true), Value::Bool(false)],
         )))),
@@ -520,9 +645,12 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::SetsFinite
         | NativeId::SetsCoextensive
         | NativeId::SetsIsSet
+        | NativeId::MathIntLe
+        | NativeId::MathCharLe
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
         | NativeId::BuiltinSetBelongs => Value::Nature(Nature::Bool),
+        NativeId::MathIntAdd | NativeId::MathIntSub => Value::Nature(Nature::Int),
         NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),
@@ -589,26 +717,166 @@ fn stmt_range(
             ..
         } => {
             let c = if let Some(c_expr) = constraint {
-                eval_static_const(c_expr, env).unwrap_or(Value::UniversalSet)
+                eval_static_const(eval, c_expr, env).unwrap_or(Value::UniversalSet)
             } else {
                 expr_range(eval, init, env, depth - 1)
             };
             env.insert(name.clone(), c);
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
+        StmtKind::Assign { target, value } => {
+            let v_range = expr_range(eval, value, env, depth - 1);
+            env.insert(target.clone(), v_range);
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        StmtKind::Block { entries } => {
+            let mut assigned = Vec::new();
+            collect_assigned_vars_stmts(entries, &mut assigned);
+            for var in assigned {
+                if env.contains_key(&var) {
+                    env.insert(var, Value::UniversalSet);
+                }
+            }
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        StmtKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let mut assigned = Vec::new();
+            collect_assigned_vars_stmt(then_branch, &mut assigned);
+            if let Some(el) = else_branch {
+                collect_assigned_vars_stmt(el, &mut assigned);
+            }
+            for var in assigned {
+                if env.contains_key(&var) {
+                    env.insert(var, Value::UniversalSet);
+                }
+            }
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
+            let mut assigned = Vec::new();
+            collect_assigned_vars_stmt(body, &mut assigned);
+            for var in assigned {
+                if env.contains_key(&var) {
+                    env.insert(var, Value::UniversalSet);
+                }
+            }
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        StmtKind::Match { arms, .. } => {
+            let mut assigned = Vec::new();
+            for a in arms {
+                collect_assigned_vars_stmt(&a.body, &mut assigned);
+            }
+            for var in assigned {
+                if env.contains_key(&var) {
+                    env.insert(var, Value::UniversalSet);
+                }
+            }
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
         _ => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
     }
 }
 
-fn eval_static_const(expr: &Expr, env: &HashMap<String, Value>) -> Option<Value> {
-    if let ExprKind::Ident(n) = &expr.kind {
-        if let Some(Value::EnumeratedSet(es)) = env.get(n) {
-            if es.0.len() == 1 {
-                return Some(es.0[0].clone());
+fn collect_assigned_vars_stmts(stmts: &[Stmt], out: &mut Vec<String>) {
+    for s in stmts {
+        collect_assigned_vars_stmt(s, out);
+    }
+}
+
+fn collect_assigned_vars_stmt(stmt: &Stmt, out: &mut Vec<String>) {
+    match &stmt.kind {
+        StmtKind::Assign { target, .. } => out.push(target.clone()),
+        StmtKind::Block { entries } => collect_assigned_vars_stmts(entries, out),
+        StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
+            collect_assigned_vars_stmt(body, out)
+        }
+        StmtKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_assigned_vars_stmt(then_branch, out);
+            if let Some(el) = else_branch {
+                collect_assigned_vars_stmt(el, out);
             }
         }
+        StmtKind::Match { arms, .. } => {
+            for a in arms {
+                collect_assigned_vars_stmt(&a.body, out);
+            }
+        }
+        _ => {}
     }
-    None
+}
+
+fn eval_static_const(
+    eval: &Evaluator,
+    expr: &Expr,
+    env: &HashMap<String, Value>,
+) -> Option<Value> {
+    match &expr.kind {
+        ExprKind::Ident(n) => {
+            if let Some(Value::EnumeratedSet(es)) = env.get(n) {
+                if es.0.len() == 1 {
+                    return Some(es.0[0].clone());
+                }
+            }
+            eval.env.globals.get(n).map(|b| b.value.clone())
+        }
+        ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits).ok().map(Value::Int),
+        ExprKind::CharLit(c) => Some(Value::Char(crate::model::CodePoint::from_char(*c))),
+        ExprKind::StringLit(s) => Some(Value::String(crate::model::ChirpString::from_str(s))),
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr: inner,
+        } => match eval_static_const(eval, inner, env)? {
+            Value::Int(i) => Some(Value::Int(i.neg())),
+            _ => None,
+        },
+        ExprKind::Unary {
+            op: UnaryOp::Complement,
+            expr: inner,
+        } => {
+            let s = eval_static_const(eval, inner, env)?;
+            sets::is_set(eval, &s).then(|| Value::ComposedSet(Rc::new(ComposedSet::Complement(s))))
+        }
+        ExprKind::Binary {
+            op: BinaryOp::RangeHalf | BinaryOp::RangeClosed,
+            left,
+            right,
+        } => {
+            let l = eval_static_const(eval, left, env)?;
+            let r = eval_static_const(eval, right, env)?;
+            if same_nature(&l.nature(), &r.nature()) && sets::is_orderable_nature(eval, &l.nature())
+            {
+                let kind = if matches!(expr.kind, ExprKind::Binary { op: BinaryOp::RangeClosed, .. }) {
+                    RangeKind::Closed
+                } else {
+                    RangeKind::HalfOpen
+                };
+                Some(Value::RangeSet(Rc::new(RangeSet {
+                    lower: l,
+                    upper: r,
+                    kind,
+                })))
+            } else {
+                None
+            }
+        }
+        ExprKind::EnumeratedSet(items) => {
+            let mut vals = Vec::with_capacity(items.len());
+            for item in items {
+                vals.push(eval_static_const(eval, item, env)?);
+            }
+            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vals))))
+        }
+        _ => None,
+    }
 }
 
 fn expr_range(
@@ -657,10 +925,10 @@ fn expr_range(
             UnaryOp::Complement => Value::Nature(Nature::ComposedSet),
             UnaryOp::Deref => Value::Nature(Nature::DerefSet),
         },
-        ExprKind::Binary { op, .. } => match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                Value::Nature(Nature::Int)
-            }
+        ExprKind::Binary { op, left, right } => match op {
+            BinaryOp::Add => add_sub_expr_range(eval, true, left, right, env, depth - 1),
+            BinaryOp::Sub => add_sub_expr_range(eval, false, left, right, env, depth - 1),
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => Value::Nature(Nature::Int),
             BinaryOp::Or
             | BinaryOp::And
             | BinaryOp::Eq
@@ -670,6 +938,7 @@ fn expr_range(
             | BinaryOp::Gt
             | BinaryOp::Ge
             | BinaryOp::In
+            | BinaryOp::NotIn
             | BinaryOp::SubsetEq
             | BinaryOp::Subset => Value::Nature(Nature::Bool),
             BinaryOp::Union | BinaryOp::Diff | BinaryOp::Intersect => {
@@ -711,12 +980,16 @@ fn expr_range(
             expr_range(eval, tail, &mut inner_env, depth - 1)
         }
         ExprKind::IfExpr {
+            cond,
             then_expr,
             else_expr,
-            ..
         } => {
-            let a = expr_range(eval, then_expr, env, depth - 1);
-            let b = expr_range(eval, else_expr, env, depth - 1);
+            let mut then_env = env.clone();
+            let mut else_env = env.clone();
+            refine_condition(eval, cond, true, &mut then_env);
+            refine_condition(eval, cond, false, &mut else_env);
+            let a = expr_range(eval, then_expr, &mut then_env, depth - 1);
+            let b = expr_range(eval, else_expr, &mut else_env, depth - 1);
             union_ranges(a, b)
         }
         ExprKind::MatchExpr { arms, .. } => {
@@ -731,10 +1004,8 @@ fn expr_range(
             acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
         }
         ExprKind::Call { callee, .. } => {
-            if let ExprKind::Ident(name) = &callee.kind {
-                if let Some(callee_val) = eval_static_const(callee, env).or_else(|| {
-                    eval.env.globals.get(name).map(|b| b.value.clone())
-                }) {
+            if let ExprKind::Ident(_) = &callee.kind {
+                if let Some(callee_val) = eval_static_const(eval, callee, env) {
                     match &callee_val {
                         Value::Computation(c) => {
                             if let Ok(r) = lambda_result_space(eval, c, &Value::UniversalSet, None) {
@@ -799,6 +1070,12 @@ fn expr_range(
 }
 
 fn union_ranges(a: Value, b: Value) -> Value {
+    if a.is_empty_enumerated_set() {
+        return b;
+    }
+    if b.is_empty_enumerated_set() {
+        return a;
+    }
     if same(&a, &b) {
         return a;
     }
@@ -808,6 +1085,484 @@ fn union_ranges(a: Value, b: Value) -> Value {
         return Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(combined)));
     }
     Value::ComposedSet(Rc::new(crate::model::ComposedSet::Union(a, b)))
+}
+
+#[derive(Clone, Debug)]
+enum IntBounds {
+    Empty,
+    Bounded(ChirpInt, ChirpInt),
+    Unbounded,
+}
+
+fn extract_int_bounds(set: &Value) -> IntBounds {
+    match set {
+        Value::EnumeratedSet(es) => {
+            if es.0.is_empty() {
+                return IntBounds::Empty;
+            }
+            let mut min_v: Option<ChirpInt> = None;
+            let mut max_v: Option<ChirpInt> = None;
+            for item in &es.0 {
+                let Value::Int(i) = item else {
+                    return IntBounds::Unbounded;
+                };
+                min_v = Some(match min_v {
+                    None => i.clone(),
+                    Some(m) => m.min(i.clone()),
+                });
+                max_v = Some(match max_v {
+                    None => i.clone(),
+                    Some(m) => m.max(i.clone()),
+                });
+            }
+            IntBounds::Bounded(min_v.unwrap(), max_v.unwrap())
+        }
+        Value::RangeSet(rs) => {
+            let (Value::Int(l), Value::Int(u)) = (&rs.lower, &rs.upper) else {
+                return IntBounds::Unbounded;
+            };
+            let u_inc = match rs.kind {
+                RangeKind::Closed => u.clone(),
+                RangeKind::HalfOpen => u.sub(&ChirpInt::from_i64(1)),
+            };
+            if *l > u_inc {
+                IntBounds::Empty
+            } else {
+                IntBounds::Bounded(l.clone(), u_inc)
+            }
+        }
+        _ => IntBounds::Unbounded,
+    }
+}
+
+fn int_add_sub_range(is_add: bool, self_c: &Value, rhs_c: &Value) -> Value {
+    match (extract_int_bounds(self_c), extract_int_bounds(rhs_c)) {
+        (IntBounds::Empty, _) | (_, IntBounds::Empty) => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        (IntBounds::Bounded(l1, u1), IntBounds::Bounded(l2, u2)) => {
+            let (lo, hi) = if is_add {
+                (l1.add(&l2), u1.add(&u2))
+            } else {
+                (l1.sub(&u2), u1.sub(&l2))
+            };
+            if lo == hi {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
+            } else {
+                Value::RangeSet(Rc::new(RangeSet {
+                    lower: Value::Int(lo),
+                    upper: Value::Int(hi),
+                    kind: RangeKind::Closed,
+                }))
+            }
+        }
+        _ => Value::Nature(Nature::Int),
+    }
+}
+
+fn add_sub_expr_range(
+    eval: &mut Evaluator,
+    is_add: bool,
+    left: &Expr,
+    right: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::UniversalSet;
+    }
+    let l_range = expr_range(eval, left, env, depth);
+    let r_range = expr_range(eval, right, env, depth);
+    if l_range.is_empty_enumerated_set() {
+        return l_range;
+    }
+
+    let trait_opt = if is_add {
+        eval.registry.add_trait.clone()
+    } else {
+        eval.registry.sub_trait.clone()
+    };
+    let Some(tr) = trait_opt else {
+        return int_add_sub_range(is_add, &l_range, &r_range);
+    };
+
+    let Ok(ns_val) = sets::natures_in_set(eval, &l_range, eval.config.proof_budget, None) else {
+        return Value::UniversalSet;
+    };
+    let Value::EnumeratedSet(ns) = ns_val else {
+        return Value::UniversalSet;
+    };
+    if ns.0.is_empty() {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+    }
+
+    let method_name = if is_add { "add" } else { "sub" };
+    let mut acc: Option<Value> = None;
+    for nat_val in &ns.0 {
+        let Value::Nature(nat) = nat_val else {
+            return Value::UniversalSet;
+        };
+        let part = if matches!(nat, Nature::Int) && eval.registry.implements(&tr, &Nature::Int) {
+            int_add_sub_range(is_add, &l_range, &r_range)
+        } else if let Some(impl_sv) = eval.registry.get_implementation(&tr, nat) {
+            let Some(op_fn) = impl_sv.members.get(method_name).cloned() else {
+                return Value::UniversalSet;
+            };
+            let self_narrowed = if ns.0.len() == 1 {
+                l_range.clone()
+            } else {
+                Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                    l_range.clone(),
+                    Value::Nature(nat.clone()),
+                )))
+            };
+            let mut fields = BTreeMap::new();
+            fields.insert("self".to_string(), self_narrowed);
+            fields.insert("rhs".to_string(), r_range.clone());
+            let arg_shape = Value::Shape(Rc::new(Shape {
+                fields,
+                predicate: None,
+            }));
+            callable_value_result_space(eval, &op_fn, &arg_shape, depth)
+        } else if eval.registry.is_trait_sealed(&tr) {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        } else {
+            return Value::UniversalSet;
+        };
+        acc = Some(match acc {
+            None => part,
+            Some(prev) => union_ranges(prev, part),
+        });
+    }
+    acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
+}
+
+fn callable_value_result_space(
+    eval: &mut Evaluator,
+    callee: &Value,
+    arg_shape: &Value,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::UniversalSet;
+    }
+    match callee {
+        Value::Computation(c) => {
+            lambda_result_space(eval, c, arg_shape, None).unwrap_or(Value::UniversalSet)
+        }
+        Value::Nature(n) => Value::Nature(n.clone()),
+        other => {
+            if let Some(callable_trait) = eval.registry.callable_trait.clone() {
+                if let Some(impl_sv) = eval.registry.get_implementation(&callable_trait, &other.nature())
+                {
+                    if let Some(rs_fn) = impl_sv.members.get("result_space").cloned() {
+                        let mut args = BTreeMap::new();
+                        args.insert("self".to_string(), other.clone());
+                        args.insert("params".to_string(), arg_shape.clone());
+                        if let Ok(crate::eval::Completion::Value(v)) = call::invoke_value_direct(
+                            eval,
+                            &rs_fn,
+                            Value::Record(Rc::new(Record(args))),
+                            None,
+                        ) {
+                            return v;
+                        }
+                    }
+                }
+            }
+            Value::UniversalSet
+        }
+    }
+}
+
+fn refine_var(env: &mut HashMap<String, Value>, var: &str, fact: Value) {
+    let Some(prev) = env.get(var).cloned() else {
+        return;
+    };
+    let narrowed = intersect_constraints(prev, fact);
+    env.insert(var.to_string(), narrowed);
+}
+
+fn intersect_constraints(a: Value, b: Value) -> Value {
+    if same(&a, &b) {
+        return a;
+    }
+    if a.is_empty_enumerated_set() || b.is_empty_enumerated_set() {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+    }
+    if let Value::ComposedSet(cs) = &b {
+        if let ComposedSet::Complement(Value::EnumeratedSet(excl)) = cs.as_ref() {
+            if let Value::EnumeratedSet(items) = &a {
+                let kept: Vec<Value> = items
+                    .0
+                    .iter()
+                    .filter(|v| !excl.contains(v))
+                    .cloned()
+                    .collect();
+                return Value::EnumeratedSet(Rc::new(EnumeratedSet(kept)));
+            }
+            if let IntBounds::Bounded(mut lo, mut hi) = extract_int_bounds(&a) {
+                let one = ChirpInt::from_i64(1);
+                while lo <= hi && excl.contains(&Value::Int(lo.clone())) {
+                    lo = lo.add(&one);
+                }
+                while lo <= hi && excl.contains(&Value::Int(hi.clone())) {
+                    hi = hi.sub(&one);
+                }
+                if lo > hi {
+                    return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+                }
+                let remaining: Vec<Value> = excl
+                    .0
+                    .iter()
+                    .filter(|v| matches!(v, Value::Int(i) if *i >= lo && *i <= hi))
+                    .cloned()
+                    .collect();
+                let trimmed = if lo == hi {
+                    Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
+                } else {
+                    Value::RangeSet(Rc::new(RangeSet {
+                        lower: Value::Int(lo),
+                        upper: Value::Int(hi),
+                        kind: RangeKind::Closed,
+                    }))
+                };
+                return if remaining.is_empty() {
+                    trimmed
+                } else {
+                    let rem_comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(
+                        Value::EnumeratedSet(Rc::new(EnumeratedSet(remaining))),
+                    )));
+                    Value::ComposedSet(Rc::new(ComposedSet::Intersection(trimmed, rem_comp)))
+                };
+            }
+        }
+    }
+    if let (IntBounds::Bounded(l1, u1), IntBounds::Bounded(l2, u2)) =
+        (extract_int_bounds(&a), extract_int_bounds(&b))
+    {
+        let lo = l1.max(l2);
+        let hi = u1.min(u2);
+        return if lo > hi {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        } else if lo == hi {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(lo)])))
+        } else {
+            Value::RangeSet(Rc::new(RangeSet {
+                lower: Value::Int(lo),
+                upper: Value::Int(hi),
+                kind: RangeKind::Closed,
+            }))
+        };
+    }
+    Value::ComposedSet(Rc::new(ComposedSet::Intersection(a, b)))
+}
+
+fn refine_int_bound(
+    env: &mut HashMap<String, Value>,
+    var: &str,
+    op: BinaryOp,
+    bound: &ChirpInt,
+) {
+    let Some(prev) = env.get(var).cloned() else {
+        return;
+    };
+    let prev_bounds = extract_int_bounds(&prev);
+    let one = ChirpInt::from_i64(1);
+    match prev_bounds {
+        IntBounds::Empty => {}
+        IntBounds::Bounded(lo, hi) => {
+            let (new_lo, new_hi) = match op {
+                BinaryOp::Lt => (lo, hi.min(bound.sub(&one))),
+                BinaryOp::Le => (lo, hi.min(bound.clone())),
+                BinaryOp::Gt => (lo.max(bound.add(&one)), hi),
+                BinaryOp::Ge => (lo.max(bound.clone()), hi),
+                _ => return,
+            };
+            let narrowed = if new_lo > new_hi {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+            } else if new_lo == new_hi {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(new_lo)])))
+            } else {
+                Value::RangeSet(Rc::new(RangeSet {
+                    lower: Value::Int(new_lo),
+                    upper: Value::Int(new_hi),
+                    kind: RangeKind::Closed,
+                }))
+            };
+            env.insert(var.to_string(), narrowed);
+        }
+        IntBounds::Unbounded => {
+            // Keep tracking half-open upper/lower constraints if later combined with another bound!
+            // Store a half-bounded marker? Even simpler: check if `prev` is `ComposedSet::Intersection`
+            // or represent combined bounds directly in `refine_condition` for `&&`!
+        }
+    }
+}
+
+fn refine_condition(
+    eval: &Evaluator,
+    cond: &Expr,
+    branch: bool,
+    env: &mut HashMap<String, Value>,
+) {
+    match &cond.kind {
+        ExprKind::Unary {
+            op: UnaryOp::Not,
+            expr: inner,
+        } => refine_condition(eval, inner, !branch, env),
+        ExprKind::Binary {
+            op: BinaryOp::And,
+            left,
+            right,
+        } => {
+            if branch {
+                // Combine direct integer lower + upper bounds (e.g. `x >= 0 && x <= 255`) even from `int`!
+                refine_condition(eval, left, true, env);
+                refine_condition(eval, right, true, env);
+                refine_conjunction_int_interval(eval, left, right, env);
+            }
+        }
+        ExprKind::Binary {
+            op: BinaryOp::Or,
+            left,
+            right,
+        } => {
+            if !branch {
+                refine_condition(eval, left, false, env);
+                refine_condition(eval, right, false, env);
+            }
+        }
+        ExprKind::Binary {
+            op: op @ (BinaryOp::In | BinaryOp::NotIn),
+            left,
+            right,
+        } => {
+            let effective_in = if *op == BinaryOp::In { branch } else { !branch };
+            if let ExprKind::Ident(var) = &left.kind {
+                if let Some(set_val) = eval_static_const(eval, right, env) {
+                    if sets::is_set(eval, &set_val)
+                        && !constraint_depends_on_open_trait(eval, &set_val)
+                    {
+                        let fact = if effective_in {
+                            set_val
+                        } else {
+                            Value::ComposedSet(Rc::new(ComposedSet::Complement(set_val)))
+                        };
+                        refine_var(env, var, fact);
+                    }
+                }
+            }
+        }
+        ExprKind::Binary {
+            op: op @ (BinaryOp::Eq | BinaryOp::Ne),
+            left,
+            right,
+        } => {
+            let effective_eq = if *op == BinaryOp::Eq { branch } else { !branch };
+            if let ExprKind::Ident(var) = &left.kind {
+                if let Some(cval) = eval_static_const(eval, right, env) {
+                    let single = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![cval])));
+                    let fact = if effective_eq {
+                        single
+                    } else {
+                        Value::ComposedSet(Rc::new(ComposedSet::Complement(single)))
+                    };
+                    refine_var(env, var, fact);
+                }
+            }
+        }
+        ExprKind::Binary {
+            op: op @ (BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge),
+            left,
+            right,
+        } => {
+            if let ExprKind::Ident(var) = &left.kind {
+                if let Some(Value::Int(bound)) = eval_static_const(eval, right, env) {
+                    let eff_op = if branch {
+                        *op
+                    } else {
+                        match op {
+                            BinaryOp::Lt => BinaryOp::Ge,
+                            BinaryOp::Le => BinaryOp::Gt,
+                            BinaryOp::Gt => BinaryOp::Le,
+                            BinaryOp::Ge => BinaryOp::Lt,
+                            _ => unreachable!(),
+                        }
+                    };
+                    refine_int_bound(env, var, eff_op, &bound);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn extract_single_int_cmp(
+    eval: &Evaluator,
+    expr: &Expr,
+    env: &HashMap<String, Value>,
+) -> Option<(String, BinaryOp, ChirpInt)> {
+    let ExprKind::Binary { op, left, right } = &expr.kind else {
+        return None;
+    };
+    if !matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+        return None;
+    }
+    let ExprKind::Ident(var) = &left.kind else {
+        return None;
+    };
+    let Some(Value::Int(bound)) = eval_static_const(eval, right, env) else {
+        return None;
+    };
+    Some((var.clone(), *op, bound))
+}
+
+fn refine_conjunction_int_interval(
+    eval: &Evaluator,
+    left: &Expr,
+    right: &Expr,
+    env: &mut HashMap<String, Value>,
+) {
+    let (Some((v1, op1, b1)), Some((v2, op2, b2))) = (
+        extract_single_int_cmp(eval, left, env),
+        extract_single_int_cmp(eval, right, env),
+    ) else {
+        return;
+    };
+    if v1 != v2 {
+        return;
+    }
+    let one = ChirpInt::from_i64(1);
+    let mut lo: Option<ChirpInt> = None;
+    let mut hi: Option<ChirpInt> = None;
+    for (op, b) in [(op1, b1), (op2, b2)] {
+        match op {
+            BinaryOp::Ge => lo = Some(lo.map_or(b.clone(), |cur| cur.max(b))),
+            BinaryOp::Gt => {
+                let b1 = b.add(&one);
+                lo = Some(lo.map_or(b1.clone(), |cur| cur.max(b1)));
+            }
+            BinaryOp::Le => hi = Some(hi.map_or(b.clone(), |cur| cur.min(b))),
+            BinaryOp::Lt => {
+                let b1 = b.sub(&one);
+                hi = Some(hi.map_or(b1.clone(), |cur| cur.min(b1)));
+            }
+            _ => {}
+        }
+    }
+    if let (Some(l), Some(u)) = (lo, hi) {
+        let range = if l > u {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        } else {
+            Value::RangeSet(Rc::new(RangeSet {
+                lower: Value::Int(l),
+                upper: Value::Int(u),
+                kind: RangeKind::Closed,
+            }))
+        };
+        refine_var(env, &v1, range);
+    }
 }
 
 /// Evaluates `candidate ∈ CallableSet` soundly (`02_exec_model.md#establishing-facts`).
