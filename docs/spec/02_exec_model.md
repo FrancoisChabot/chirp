@@ -1,0 +1,220 @@
+# Chirp: Execution model
+
+## Evaluation and completion
+
+Distinguish yielding a value, completing normally without a value, and diverging. An empty result space allows both of the latter outcomes.
+
+- When a context requires a value, it is an **error** for evaluation to return control normally to that context without supplying exactly one value. (TODO: This is really neat, emphasise it!)
+
+## Value and statement contexts
+
+A value context requires exactly one value on normal completion. A statement context discards any yielded value while preserving side effects.
+
+## Bindings and constraints
+
+A *binding* holds a single *value* for the duration of its lifetime.
+
+- *Bindings* are not *values*. They cannot be stored inside *values* or returned as *values*.
+- Every *binding* has a *constraint*, which is a *set*.
+- The *value* held by a *binding* MUST *belong* to its *constraint*.
+- A *binding* is either *immutable* or *mutable*:
+  - An *immutable* *binding* holds the *value* it was initialized with for its entire lifetime.
+  - A *mutable* *binding* may be reassigned to hold a different *value* during its lifetime.
+
+> [!Note]
+> How *bindings* are scoped and when their lifetimes begin and end is determined by higher language layers (such as blocks, loops, and modules), subject to the [invocation rules](#invocation). Because *bindings* are not *values* and *computations* capture outer *bindings* only by value, mutability stays pragmatic without reference-lifetime tracking or aliasing hazards:
+> - A *mutable* *binding* cannot be aliased across *invocations* or reassigned from another *invocation*.
+> - Calling a *callable* can never silently mutate a caller's *mutable* *bindings*, so the identity of the held *value* persists until an explicit reassignment.
+> - Local *mutable* *bindings* inside a *computation* (such as loop accumulators) are invisible outside that *invocation* and do not make the *computation* impure.
+> - Updating composite data in a *mutable* *binding* conceptually rebinds it to a new *struct-value* (checked against its *constraint* and *invariant*); an implementation can reuse storage whenever all other bindings and captures continue to observe their original values.
+
+On initialization, reassignment, struct slot binding, or lambda parameter binding, the supplied value MUST belong to the target constraint. The binding holds that value. This rule also applies when a slot or parameter takes its default value.
+
+For construction and parameter binding, Dynamic Chirp checks the [whole-record predicate](01_data_model.md#shapes) on the completed candidate after the slot or field checks. Static Chirp MUST establish that validation cannot encounter an **error** on any reachable construction or call. Each reached slot, field, or predicate test must yield true whenever it returns normally. A proof of mathematical belonging alone does not license skipping a test that could diverge or **panic**. Once a value is known to be an instance, its invariant holds for its member values. Likewise, once a value is known to belong to a [shape](01_data_model.md#shapes), its declared fields or members satisfy their field constraints and the shape's predicate, if present, holds for their values. Thus the body of `(T: _nature, x | x ∈ T) => x` may rely on `x ∈ T`. After reassignment, facts about the binding must hold for its new value.
+
+During staging, initialization, reassignment, construction, and invocation admission MUST establish [registry stability](#registry-stability-of-constraints) for persistent bindings, slots, and invariants as applicable. Invoking a shape's whole-record predicate during a belonging test uses [transient bindings](#transient-evaluation-of-predicates). Branch tests can use the current registry. A refinement MUST still hold in the state where it is used. If an intervening call could invalidate it through registration, sealing, or freezing, it must be re-established.
+
+Static analysis uses the frozen registry. For a given trait and nature, both the presence and the absence of an implementation persist across compiled calls.
+
+```chirp
+let vec3 = struct { x: int = 0, y: int, z: int = 0 };
+let fields = {y=1};
+let depth = (p: vec3) => p.z;
+
+fields ∈ vec3;                         // false
+depth(fields);                         // error
+let v = vec3(fields);                  // x = 0, y = 1, z = 0
+depth(v);                              // 0
+
+let mixed : vec3 ∪ int = fields;       // error
+let kept : vec3 ∪ {fields} = fields;   // binds fields itself
+
+let has_y = shape { y: int };
+let record : has_y = fields;           // binds the record
+let vector : has_y = v;                // binds the vec3 instance
+
+let envelope = struct { position: vec3 };
+envelope({position=fields});           // error
+envelope({position=v});                // valid
+```
+
+### Record completion
+
+Given a *shape* `H`, a *record* of defaults `D` (mapping a subset of `H`'s declared field identifiers to default *values* *belonging* to their field *constraints*), and a supplied *record* `fields`, *record completion* proceeds as follows:
+
+- Each supplied key in `fields` MUST name a declared field of `H`.
+- Each omitted declared field of `H` MUST be present in `D`.
+- Completing `fields` with the default *value* from `D` for each omitted field produces a candidate *record* with the exact fields of `H`.
+- The candidate *record* MUST *belong* to `H`:
+  - If the test yields `true` (and stability is established when the *trait registry* is open; see [Registry stability of constraints](#registry-stability-of-constraints)), completion yields that candidate *record*.
+  - If it yields `false`, completion is an **error**.
+  - If it diverges, **panics**, or encounters an **error**, completion has the same outcome.
+
+## Invocation
+
+- *Invoking* a *callable* applies `invoke` directly to an *argument*, which MUST *belong* to the *callable*'s *parameter space*. (When the *trait registry* is open, see [Registry stability of constraints](#registry-stability-of-constraints).)
+- *Calling* a *callable* supplies a *record* of named arguments, resolves `param_space` and `param_defaults`, completes and validates that *record* against them (see [Record completion](#record-completion)), and *invokes* the *callable* with the resulting exact-field *record*.
+- An *invocation* that does not encounter an **error** has one of three outcomes:
+  - It completes normally, yielding either exactly one *value* or no *value*.
+  - It diverges (fails to terminate).
+  - It **panics** (terminates abnormally without returning control to the caller).
+- During the *invocation*, for each declared field of the *parameter space*, the corresponding field or member of the *argument* is available as an *immutable* *parameter binding* whose *constraint* is that field's *constraint*. Any additional fields or members of the *argument* are ignored.
+- The lifetime of every *binding* introduced during an *invocation* (including its *parameter bindings*) ends no later than the end of that *invocation*.
+- A capture retains its *value* across calls. Calling a *callable* preserves the caller’s *mutable bindings*. A registry-dependent fact about a captured or bound *value* must hold in the state where it is used.
+
+> [!Note]
+> In Dynamic Chirp, encountering an **error** traps without returning control; Static Chirp rejects programs with reachable **errors**.
+
+```chirp
+let keep = (T: _nature, x | x ∈ T) => x;
+keep(T=int, x=3);       // the argument belongs to the parameter space
+keep(T=int, x="abc");   // error: the invariant `x ∈ T` does not hold
+```
+
+### Side-effects and purity
+
+An *invocation* MAY produce *side-effects*.
+
+- Interacting with the external environment or mutating the *trait registry* during staging produces an *external side-effect*. External interactions include I/O and non-deterministic host operations. An *external side-effect* is a *side-effect* of the *invocation* that performs it and of every enclosing *invocation*.
+- Reassigning a *mutable binding* introduced within an *invocation* is not a *side-effect* of that *invocation*; reassigning a *mutable binding* introduced outside an *invocation* is a *side-effect* of that *invocation*.
+- Reading the *trait registry* has no *side-effect*. Registry reads include looking up or resolving an *interface*.
+
+A *callable* is *pure* if both conditions hold:
+
+- No *invocation* of the *callable* produces a *side-effect*.
+- The *callable*, its *argument*, and the state of the *trait registry* at entry fully determine whether the *invocation* completes normally, diverges, **panics**, or encounters an **error**. On normal completion, they also determine whether the *invocation* yields a *value* and, if so, which *value* it yields.
+
+## Expression properties
+
+Describe the conservative information available about yielded values, side effects, and termination, including for expressions evaluated on demand.
+
+## Interface resolution
+
+The first request for the *interface* of an unresolved `(trait, nature)` pair in an environment *invokes* the *interface factory* on that *nature*. Registration follows the same rule when it makes the first request. Requesting a pair whose resolution is already in progress, directly or indirectly, is an **error**.
+
+On normal completion the factory MUST yield a *struct-definition*. On success, every subsequent lookup of the pair in that environment returns the resolved *interface*. Divergence, **panic**, or an **error** propagates to the requester. Only success resolves the pair. Freezing preserves resolved interfaces. A first request after freezing follows the same resolution rule.
+
+## Open trait registry and staging
+
+During staging (Dynamic Chirp before freezing), an execution environment's *trait registry* is open and can change over time. Every fixed-registry definition in the [data model](01_data_model.md) applies with respect to the *current* state of the *trait registry*. *Sameness* never depends on the *trait registry*.
+
+### Registration
+
+- The *trait registry* records, for the execution environment, the open or sealed status of each *trait* and every registered `(trait, nature)` *implementation*.
+- Registering an *implementation* is a *side-effect* on the execution environment. It never alters any existing *value*, its *nature*, or its *sameness*.
+- Registration is monotonic:
+  - Once registered, an *implementation* cannot be removed or replaced.
+  - Registering a different *implementation* for an already-registered `(trait, nature)` pair is an **error**.
+  - Re-registering the *same* *implementation* is a no-op.
+- A *permitted extension* of a registry state is any state reachable by zero or more valid registrations, sealings, or a freeze.
+- Which *values* exist may depend on the current state of the *trait registry* (for example, *struct-values*). A permitted registry extension can only add *values*; every previously existing *value* persists with the same *nature* and *sameness*.
+
+```chirp
+let int_addition = _interface_of(addition)(int);
+_implement(
+    trait=addition,
+    on=int,
+    impl=int_addition({
+        zero = 0,
+        add = (left: int, right: int) => left + right
+    })
+);
+```
+
+### Sealing and freezing
+
+- During staging, a *trait* is open to registration until sealed in that environment. A lookup observes the current *trait registry*.
+- Sealing a *trait* is a *side-effect* on the execution environment that permanently closes registration for that *trait* across all *natures* in the environment. Adding a new *implementation* for a sealed *trait* is an **error**. Sealing it again or re-registering the *same* *implementation* is a no-op.
+- Freezing an environment for compilation makes every *trait* sealed, including any first encountered after freezing. Static analysis and compiled dispatch use that same frozen registry, collapsing the data model to the fixed-registry model.
+
+### Registry stability of constraints
+
+Stability quantifies over every permitted extension of the current registry state, including changes observed indirectly by a *pure* *computation*.
+
+- The following persistent commitments MUST hold (or yield the *same* *interface*) in every permitted registry extension; failure to establish this is an **error** at the corresponding operation:
+  1. Binding initialization, reassignment, and *invocation* argument admission: the bound *value* remains in the *binding*'s *constraint*, and the *argument* remains in the *callable*'s *parameter space* (subject to the transient exception below).
+  2. Default *value* definition (on a *struct-definition* or a *callable*'s *parameter defaults*): each default *value* remains in its field's *constraint*.
+  3. *Record completion* (for *struct-value* construction or *calling* a *callable*): the completed candidate *record* remains in the target *shape*. Consequently, every *struct-value* of `S` permanently *belongs* to `S`'s *shape* and persists in every permitted registry extension.
+  4. Fresh *trait* *interface* resolution: fresh resolution of that `(trait, nature)` pair yields the *same* *struct-definition* in every permitted registry extension. A previously resolved interface for the pair cannot serve as evidence for its own stability.
+- A successful implementation lookup establishes a persistent fact. A failed lookup on a sealed *trait* establishes a persistent absence.
+- If any commitment above depends on an absent *implementation* of an open *trait*, directly or through another *computation*, the *trait* MUST first be sealed unless it can be established that the guarantee holds (or the *same* *interface* is yielded) even if the missing *implementation* is added.
+
+> [!Note]
+> - A program may form `~T` while `T` is open. A branch may test whether a *value* *belongs* to `~T`, `{ x: ~T | x != 0 }`, or `shape { a: ~T | a != 0 }` while `T` is open. Storing that same *value* in a persistent *binding* or slot constrained to `~T` requires sealing `T` first. A slot constrained to `T` can accept the *value* as soon as its *nature* *implements* `T`.
+> - The same sealing requirement applies to a persistent *binding* constrained to `{x | !(x ∈ T)}`. A *binding* constrained to `int ∪ (~T)` can hold `42` while `T` is open because `42 ∈ int` holds in every permitted extension.
+> - While a *trait* `T` is open, an exact-field *record* may pass an ordinary current-state test against `shape { x: ~T }` without yet corresponding to a *struct-value* of `struct { x: ~T }`. Sealing `T` (or freezing the registry) makes the absence permanent, allowing construction to succeed.
+
+### Transient evaluation of predicates
+
+When a *shape* belonging test *invokes* its *whole-record predicate* while the *trait registry* is open:
+
+- The field *constraints* need only hold in the current registry state, so the projected *record* need only *belong* to the *predicate*'s *parameter space* in the current registry state.
+- The *predicate*'s *parameter bindings* and any local *bindings* introduced within that *predicate* *invocation* are transient to that single *pure* test. Because a *predicate* is *pure* (so the *trait registry* cannot change while it runs) and yields only `true` or `false` (so no closure or *binding* carrying transient assumptions can escape), those transient *bindings* rely only on the current *trait registry*.
+- This exception does not apply to *calls* or *invocations* made from within the *predicate*, explicit *struct-value* constructions, or *interface* resolutions: *calling* another *callable* (even a *pure* helper) follows the ordinary *call* and *binding* rules, which remain subject to permanent registry stability.
+
+```chirp
+// Suppose T is an open trait and int does not currently implement T:
+let D = ~T;
+
+// Inline: succeeds while T is open (transient current-registry parameter binding)
+let inline_shape = shape { x: D | x != 0 };
+{x=42} ∈ inline_shape;                               // true
+
+// Extracted helper with a registry-stable parameter constraint: succeeds while T is open
+let non_zero = (x) => x != 0;
+let ok_shape = shape { x: D | non_zero(x) };
+{x=42} ∈ ok_shape;                                   // true
+
+// Extracted helper repeating D on its parameter: error while T is open, because
+// calling non_zero_d admits its argument and binds x: D under ordinary registry stability
+let non_zero_d = (x: D) => x != 0;
+let err_shape = shape { x: D | non_zero_d(x) };
+{x=42} ∈ err_shape;                                  // error until T is sealed
+```
+
+### Effectful invocations and captures across registry states
+
+While the *trait registry* is open, effectful *invocations* can transition the environment from an entry registry state `R_entry` to a return registry state `R_return` (a permitted extension of `R_entry`):
+
+- Purity and side-effects: Registration, sealing, and freezing are *side-effects*. Reading the *trait registry*—including looking up or resolving a registry-stable *interface*—is not a *side-effect*. A *pure* *callable*'s outcome depends only on the *callable*, its *argument*, and the current state of the *trait registry* (and its `R_return` is always `R_entry`). A *predicate*'s guarantees hold in each registry state.
+- Value-ranges: For any entry state `R_entry` and any *subset* `P` of the *parameter space*, let `S` be any reported *value-range* over `P` in `R_entry`. For every *argument* *belonging* to `P` in `R_entry` whose *invocation* starting in `R_entry` completes normally in `R_return` yielding `v`, `v` *belongs* to `S` in `R_return`. Upon normal return, the caller may rely on `v ∈ S` holding in `R_return`; retaining that fact in a persistent *binding*, in a *struct-value*, or across subsequent effectful *invocations* is governed by [Registry stability of constraints](#registry-stability-of-constraints) in `R_return`.
+- Callable sets: In an entry state `R_entry`, mathematical belonging of `c` to a *callable set* evaluates *callable trait* implementation, admitted argument *records*, `param_space` and `param_defaults` lookup, and argument *record completion* in `R_entry`, and evaluates any *result constraint* `R` in each *invocation*'s return state `R_return`.
+
+> [!Note]
+> - For a *pure* *computation*, `R_return` is always the same state as `R_entry`.
+> - For an effectful *computation* that registers an *implementation* of an open *trait* `T` for `int` and yields `0`, reporting `T` as its *value-range* satisfies the **obligation** (since `0 ∈ T` holds in `R_return`), whereas reporting `~T` violates the **obligation** (since `0 ∉ ~T` in `R_return`).
+
+## Establishing facts
+
+When a rule requires establishing a fact, an implementation MAY use any sound proof. Every implementation MUST recognize the proofs required by the proof floor defined by higher layers. Replacing a prescribed evaluation with a proof MUST preserve its observable behavior, including side effects, divergence, **panic**, and **error**.
+
+Evaluating a [set comparison](01_data_model.md#comparisons) (`⊆`, `⊂`, or coextensiveness) returns its Boolean answer when established. If neither answer can be established, it is an **error**. For two sets that are the *same*, inclusion and coextensiveness yield `true` and proper inclusion yields `false`. Comparing two enumerated sets always gives an answer by finite comparisons of their entries using *sameness*.
+
+A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicates) establishes purity, value production over the applicable domain, and a sound *value-range* over that domain contained in `{true, false}`. A broader range leaves the Boolean result requirement open to other evidence.
+
+Evaluating `belongs` on a [callable set](01_data_model.md#callable-sets) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
+
+> [!Note]
+> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `() -> string` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `() -> string` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
+
+For a [callable set](01_data_model.md#callable-sets) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.

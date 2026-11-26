@@ -1,0 +1,30 @@
+# Chirp: Static analysis
+
+## Proof of error freedom
+
+State what must hold on every reachable path, including assignment inclusion, fixed slot checks and whole-record invariants for construction and calls, and exactly one value on normal return to a value context.
+
+## Constraint propagation
+
+Trace expression constraints through membership tests, member access, and calls using `belongs_range`, shape and struct constraints, and `result_space`. Identify the semantic obligations on which those approximations rely.
+
+## Control-flow refinement
+
+Describe how branch tests (including shape membership tests) narrow bindings and member constraints, how reassignment changes available facts, and how reachable arms determine exhaustiveness and result constraints.
+
+Use the frozen registry for refinements from branch tests, promises, and `belongs_range`. For example, if `x ∈ T` yields `false` for a trait `T`, the result holds across compiled calls for that value of `x`. Apply the [staging refinement rule](02_exec_model.md#bindings-and-constraints) to any facts carried forward from before freeze.
+
+For reachability and exhaustiveness, a value arm with selector value `v` covers the singleton `{v}`. A set arm with selector set `S` covers `S`. When using `belongs_range`, use the corresponding set as the receiver and the remaining subject candidates as its argument.
+
+## Promises
+
+> [!Note]
+> - A successful `_promise(...)` establishes its condition for subsequent reasoning while the fact remains valid. If the condition yields `false`, the promise raises a **panic**.
+> - An implementation may omit the check if it proves that evaluating the condition completes normally with true and has no observable *side-effects*. An implementation that lacks that proof can run the check.
+> - When an implementation accepts a program using a proof beyond the [proof floor](02_exec_model.md#establishing-facts), we recommend emitting a warning if it cannot establish the same fact using the floor alone. The warning can suggest `_promise(...)` when the condition can be checked at runtime.
+
+Cover the facts established after a successful `_promise`, the runtime check, and the treatment of provably true and provably false predicates.
+
+## Staging and analysis limits
+
+Distinguish top-level evaluation from analysis of a callable body. Cover conservative answers and the cases where compilation requires a particular value or proof.

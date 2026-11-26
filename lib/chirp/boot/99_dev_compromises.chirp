@@ -1,0 +1,5 @@
+// Once we get to implementing the standard library, these will likely be deprecated and replaced with lower-level primitives, or FFI-driven lookups.
+
+let pub final _print = _import(key="io.print", format="__chirp_boot");
+let pub final _write = _import(key="io.write", format="__chirp_boot");
+let pub final _input = _import(key="io.input", format="__chirp_boot");

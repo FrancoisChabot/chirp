@@ -1,0 +1,354 @@
+# Chirp: Data model
+
+> [!Note]
+> A *nature* identifies what a value is. A *constraint* describes the values a binding can hold or a computation can yield.
+
+> [!Note]
+> Some of these definitions are unavoidably circular, so we are forced to use some terms before introducing them. The later definitions still fully apply even when used out-of-order.
+
+This chapter defines the data model with respect to a fixed state of the *trait registry*—which is the complete data model once an environment is frozen (including throughout Static Chirp). How execution manages *bindings*, evaluates *invocations*, and mutates an open *trait registry* during staging is defined in the [execution model](02_exec_model.md).
+
+## Values
+
+A *value* is the unit of data in Chirp.
+
+- Every *value* has exactly one intrinsic *nature*.
+- *Values* are immutable and well-founded (finitely constructed from their formation rules).
+- *Values* have no lifetime: a *value* exists whenever its formation rules admit it.
+
+### Sameness
+
+*Sameness* is an intrinsic equivalence relation (reflexive, symmetric, and transitive) over *values*, dispatched through the built-in *sameness trait*.
+
+- If both *values* are *natures*, they are the *same* if and only if the *nature-of-natures*' *implementation* of the *sameness trait* deems them the *same*.
+- Otherwise, the two *values* are the *same* if and only if:
+  - Their *natures* are the *same*; and
+  - That *nature*'s *implementation* of the *sameness trait* deems the two *values* the *same*.
+- *Sameness* is *pure*, always terminates, and never depends on the state of the *trait registry*.
+
+> [!Note]
+> - *Natures* need a special case; otherwise comparing the *nature-of-natures* against itself would recurse infinitely.
+
+#### Origin/signature sameness
+
+*Values* whose *sameness* is driven by the Origin/Signature mechanism share the same logic:
+
+- *Origin* identifies the definition from which the *value* arises.
+- *Signature* is the fixed data specified by the *nature*; two *signatures* are the *same* if and only if their corresponding components are the *same*.
+- Two such *values* are the *same* if and only if their *origins* are the *same* and their *signatures* are the *same*.
+
+> [!Note]
+> What constitutes an *origin* and when two *origins* are the *same* is determined by the language layers above the data model (e.g. syntactic definition sites).
+
+## Computations
+
+A *computation* is a *value* that encapsulates executable behavior and can be [*invoked*](02_exec_model.md#invocation).
+
+- Every *computation* has the built-in *computation nature*.
+- Every *computation* has:
+  - A *parameter space*, which is a *shape* (with one field per parameter).
+  - *Parameter defaults*, which is a *record* mapping a subset of the *parameter space*'s declared field identifiers to default *values*. Each default *value* MUST *belong* to its field's *constraint*.
+- Within a *computation*, each outer *binding* it refers to resolves to the *value* that *binding* held when the *computation* was created (its *captured value*), not the *binding* itself.
+- *Computations* use Origin/Signature sameness. The *signature* consists of:
+  - The *parameter space*.
+  - The *parameter defaults*.
+  - The sequence of *captured values* in a fixed order for that origin, one per outer *binding* it refers to.
+- The *computation nature* implements the *callable trait*.
+
+> [!Note]
+> *Computations* are the conceptual model for executable behavior, not only first-class lambdas. An expression in a higher layer that does not reassign outer *bindings* can be understood as a *computation* whose *parameter space* has one field for each outer *binding* it reads: at a given program point, the flow-refined state of those *bindings* defines a *subset* `P` of that *parameter space*, and the expression's *constraint* is its *value-range* over `P`. Local control flow and reassignments operate directly on the *mutable* *bindings* of the enclosing *invocation* rather than through by-reference captures.
+
+### Value-ranges
+
+A *value-range* describes the *values* a *callable* can yield for a given *set* of *arguments*.
+
+- The *argument* *set* is a *subset* of the *callable*'s *parameter space*.
+- A program-supplied range operation has the following **obligation** whenever it returns a *set*. For every *argument* *belonging* to the supplied *subset*, if the *invocation* completes normally and yields a *value*, that *value* *belongs* to the returned *set*.
+- A *value-range* MAY include *values* that no such *invocation* yields.
+- A program that explicitly requests a *value-range* can observe the returned *set*. Whether the *callable* is a *predicate* or satisfies the result condition of a *callable set* depends on how it behaves when *invoked*.
+
+> [!Note]
+> A *universal set* is always a valid *value-range*. If no *invocation* on the supplied *arguments* yields a *value*, any *set* is a valid *value-range*, including the *empty set* `{}`.
+
+### Value producers
+
+A *callable* is a *value producer* over a *set* of valid *arguments* if every *invocation* on those *arguments* yields a *value* whenever it completes normally. With no domain specified, this condition applies over its entire *parameter space*.
+
+> [!Note]
+> This requirement applies only to normal completion, so a *computation* that always diverges or **panics** (with the empty *value-range* `{}`) is a *value producer*. This allows `if (c) 12 else abort()` to act as a *value producer* with the *value-range* `{12} ∪ {} = {12}`.
+
+### Predicates
+
+A *predicate* is a [*pure*](02_exec_model.md#side-effects-and-purity) *callable* that yields `true` or `false` whenever an *invocation* on a valid *argument* completes normally.
+
+Where a *predicate* is required, its guarantees MUST be established over the applicable domain.
+
+## Natures
+
+A *nature* identifies what a *value* is, and is itself a *value* that can be passed around and compared.
+
+- Every *value* has exactly one intrinsic *nature*.
+- All *natures* share the same *nature*: the built-in *nature-of-natures*.
+- The *nature-of-natures* implements the *set trait*: a *value* *belongs* to a *nature* `N` if and only if its intrinsic *nature* is the *same* as `N`.
+- *Natures* use Origin/Signature sameness. Distinct kinds of *natures* (such as built-in *natures*, *struct-definitions*, and nature kinds introduced by higher layers) have disjoint *origins* and are therefore never the *same*.
+
+## Traits
+
+A *trait* is a *value* describing an *interface* that *natures* can *implement*.
+
+- Every *trait* has the built-in *trait nature*.
+- The *trait nature* implements the *set trait*: a *value* *belongs* to a *trait* `T` if and only if its intrinsic *nature* *implements* `T`.
+- Every *trait* has an *interface factory*, which is a *pure* *value producer*:
+  - Its *parameter space* is a one-field *shape* accepting every *nature*, with no *whole-record predicate*.
+  - On normal completion, it MUST yield a *struct-definition*.
+- *Traits* use Origin/Signature sameness. The *signature* is the *interface factory*.
+
+```chirp
+let addition = _make_trait((Self: _nature) => struct {
+    zero: Self,
+    add: (left: Self, right: Self) -> Self,
+});
+```
+
+A *nature* *implements* a *trait* when the trait is the intrinsic [sameness trait](#sameness-1), or an *implementation* is present for that `(trait, nature)` pair in the execution environment's *trait registry*.
+
+- For each `(trait, nature)` pair, [interface resolution](02_exec_model.md#interface-resolution) is *pure*. Once resolved, the *interface* is the *same* *struct-definition* throughout the environment’s permitted registry extensions.
+- An *implementation* MUST be a *struct-value* of the *trait*'s *interface* for that *nature*.
+- An *implementation* applies to every *value* of that *nature*.
+
+(For populating, sealing, and freezing an open *trait registry*, see [Open trait registry and staging](02_exec_model.md#open-trait-registry-and-staging).)
+
+### Built-in traits
+
+#### Sameness
+
+The *sameness trait*:
+
+- Is automatically *implemented* for every *nature* according to that *nature*'s intrinsic *sameness* rule.
+- Is reflexive, symmetric, and transitive.
+- Is *pure*, always terminates, and is independent of the *trait registry*.
+- MUST NOT be manually *implemented* or overridden for any *nature*.
+
+#### Set
+
+The *set trait* requires two operations:
+
+- `belongs`:
+  - MUST be a [*predicate*](#predicates).
+  - Takes the *set* and a candidate *value*.
+  - On normal completion its Boolean answer agrees with [belonging](#sets).
+- `belongs_range`:
+  - MUST be a *pure* *value producer*.
+  - Takes the *set* and a *set* of candidates.
+  - On normal completion yields one of the three enumerated sets `{true}`, `{false}`, or `{true, false}`.
+  - MAY include an outcome that no candidate yields.
+
+An *implementation* of the *set trait* has the following **obligations**:
+
+- `belongs` respects *sameness*: if `x` and `y` are the *same*, `belongs` has the same outcome (yields `true`, yields `false`, diverges, **panics**, or triggers an **error**) for both.
+- For each candidate belonging to the supplied set, the answer from `belongs_range` contains `true` if the candidate belongs to the receiver and `false` otherwise. This bounds both mathematical answers and every Boolean the test can yield. With no candidates any of the three answers is sound.
+
+If `belongs_range` yields `{b}`, every such test that completes normally yields `b`. Replacing a test with `b` also requires establishing that the test completes normally.
+
+> [!Note]
+> If `belongs_range` yields `{true, false}`, the `belongs_range` **obligation** is necessarily fulfilled.
+
+#### Callable
+
+A *callable* is a *value* whose *nature* *implements* the *callable trait*. The *callable trait* generalizes *invocation* beyond *computations* (for example, to *natures* acting as constructors or user-defined callable *struct-values*).
+
+The *callable trait* requires four operations:
+
+- `param_space`:
+  - MUST be a *pure* *value producer*.
+  - Takes the *callable*.
+  - Yields a *shape* (the *callable*'s *parameter space*).
+- `param_defaults`:
+  - MUST be a *pure* *value producer*.
+  - Takes the *callable*.
+  - Yields a *record* (the *callable*'s *parameter defaults*). Every key MUST name a declared field of `param_space`, and its *value* MUST *belong* to that field's *constraint*.
+- `result_space`:
+  - MUST be a *pure* *value producer*.
+  - Takes the *callable* and a *set* `P` of candidate *arguments* (a *subset* of its *parameter space*).
+  - Yields a *set* (the *callable*'s *value-range* over `P`).
+- `invoke`:
+  - Takes the *callable* and an *argument* *belonging* to `param_space`.
+  - Executes the *callable*: it MAY produce *side-effects*, MAY diverge or **panic**, and on normal completion yields either exactly one *value* or no *value*.
+
+A program-supplied `result_space` has the [value-range **obligation**](#value-ranges) for every candidate set `P` within the *parameter space*.
+
+A *callable* is a *value producer* over a *subset* `P` of its *parameter space* if and only if every *invocation* with an *argument* *belonging* to `P` yields a *value* whenever it completes normally.
+
+For the *computation nature*, `param_space`, `param_defaults`, `result_space`, and `invoke` correspond directly to each *computation*'s own *parameter space*, *parameter defaults*, *value-ranges*, and *invocation*.
+
+(For how *calling* relates to *invocation*, see [Invocation](02_exec_model.md#invocation).)
+
+## Sets
+
+A *set* is a *value* whose *nature* *implements* the *set trait*.
+
+- Every *set* determines an extension, the values that *belong* to it. For a user-defined set, a candidate belongs exactly when evaluating its `belongs` operation completes normally with `true`. Built-in sets have the belonging relations specified for them below, in the definitions of natures and traits, or in higher layers.
+- An explicit belonging test evaluates the operation specified for the receiver. Tests against natures, traits, and enumerated sets always return their Boolean answer, using intrinsic nature, implementation lookup, and finite sameness checks respectively. A normal Boolean result gives the mathematical answer. Divergence, **panic**, or an **error** propagates to the caller. In particular, absence from an extension does not guarantee that testing will yield `false`.
+- For every *set* `S` and *values* `x` and `y` that are the *same*, `x ∈ S` if and only if `y ∈ S`.
+
+### Comparisons
+
+All set comparisons are defined under the belonging relation above:
+
+- A *set* `A` is a *subset* of a *set* `B` (`A ⊆ B`) if and only if every *value* that *belongs* to `A` also *belongs* to `B`.
+- A *set* `A` is a *proper subset* of a *set* `B` (`A ⊂ B`) if and only if `A` is a *subset* of `B` and some *value* *belongs* to `B` and not to `A`.
+- Two *sets* are *coextensive* if and only if each is a *subset* of the other.
+
+(For evaluating set comparisons and the minimum proof floor, see [Establishing facts](02_exec_model.md#establishing-facts).)
+
+> [!Note]
+> - Equivalently, two *sets* are *coextensive* when exactly the same *values* *belong* to both.
+> - Every *empty set* is a *subset* of every *set*, and every *set* is a *subset* of every *universal set*.
+
+## Built-in natures
+
+Each built-in *nature* is a distinguished *value* that always exists.
+
+Distinct built-in *natures* are never the *same*. Higher language layers may introduce additional built-in *natures*.
+
+### Core natures
+
+#### Booleans
+
+- Its *values* are exactly `true` and `false`.
+- Two booleans are the *same* if and only if both are `true` or both are `false`.
+
+#### Records
+
+- A *record* is a finite, unordered collection of key-value pairs.
+- Each key is an identifier, and MUST be unique within its *record*.
+- Each value is an arbitrary *value*.
+- Two *records* are the *same* if and only if they have the same keys and their *values* at each corresponding key are the *same*.
+
+#### Natures
+
+- Its *values* are exactly all *natures*, including itself (see [Natures](#natures)).
+
+#### Traits
+
+- Its *values* are exactly all *traits* (see [Traits](#traits)).
+
+#### Computations
+
+- Its *values* are exactly all *computations* (see [Computations](#computations)).
+
+### Set natures
+
+Enumerated sets, shapes, and callable sets each have a distinct built-in *nature* implementing the *set trait*.
+
+#### Enumerated sets
+
+- An *enumerated set* lists finitely many *values* (possibly zero).
+- A *value* *belongs* to an *enumerated set* if and only if it is the *same* as one of the listed *values*.
+- Two *enumerated sets* are the *same* if and only if they are *coextensive*.
+
+> [!Note]
+> - Reordering or repeating entries preserves *sameness*.
+> - The *enumerated set* with zero entries (`{}`) is an *empty set*.
+
+#### Shapes
+
+A *shape* is a *value* of the built-in *shape nature*.
+
+- A *shape* has a finite set of fields and an optional *whole-record predicate* (also called an *invariant*).
+- Each field pairs an identifier with a *constraint*, which MUST be a *set*.
+- Each field identifier MUST be unique within its *shape*.
+- The *whole-record predicate*, if present, is a *predicate* whose *parameter space* is the *shape* with the same declared fields and *constraints* and no *whole-record predicate* of its own.
+- Testing whether a *value* `v` *belongs* to a *shape* proceeds in the following deterministic order:
+  1. If `v` is neither a *record* nor a *struct-value*, the test yields `false` immediately.
+  2. If any declared field identifier is absent from `v`, the test yields `false` immediately without evaluating any field *constraint* or the *whole-record predicate*.
+  3. Declared fields are tested in canonical lexicographical order of their field identifiers (by Unicode code point order). For each field, its *value* is tested against its *constraint*:
+     - If a field *constraint* test yields `false`, the shape test yields `false` immediately without testing remaining fields or the *whole-record predicate*.
+     - If an evaluated field *constraint* test fails to complete normally (diverges or **panics**) or triggers an **error**, the shape test fails in the same way.
+  4. If all field *constraint* tests yield `true` and a *whole-record predicate* is present, that *predicate* is *invoked* with the exact-field *record* mapping each declared field identifier to its corresponding field or member *value* in `v` (without retesting the field *constraints*); its outcome is the outcome of the shape test. If no *whole-record predicate* is present, the shape test yields `true`.
+- Two *shapes* are the *same* if and only if:
+  - They declare the same field identifiers; and
+  - Their corresponding field *constraints* are the *same*, regardless of field order or definition site; and
+  - Both lack a *whole-record predicate*, or both have one and the two *predicates* are the *same*.
+
+> [!Note]
+> The empty shape `shape {}` admits every *record* and every *struct-value*.
+
+```chirp
+let named = shape { name: string };
+let span = shape { min: int, max: int | min != max };
+let person = struct { name: string, email: string };
+let joe = person({name="Joe", email="joe@example.com"});
+
+{name="Joe", age=34} ∈ named;       // true
+{age=34} ∈ named;                   // false: name is missing
+{name=34} ∈ named;                  // false: 34 is outside string
+joe ∈ named;                        // true
+{min=0, max=10, step=2} ∈ span;     // true
+{min=5, max=5} ∈ span;              // false: predicate is false
+42 ∈ shape {};                      // false
+```
+
+#### Callable sets
+
+A *callable set* is a *set* of *callables* specifying the *calls* a caller may make and an optional *constraint* on their results.
+
+- Every *callable set* has:
+  - An *input shape*, which MUST be a *shape*.
+  - An optional *result constraint*, which, when present, MUST be a *set*.
+- A *call* is admitted by a *callable set* if and only if its argument *record* has the exact fields of the *input shape* (no missing fields and no additional fields) and *belongs* to that *input shape*.
+- Mathematical belonging: a *value* `c` *belongs* to a *callable set* if and only if:
+  - Its *nature* *implements* the *callable trait*; and
+  - For every argument *record* admitted by the *callable set*, looking up `c`'s *parameter space* and *parameter defaults* and completing that *record* against them (see [Record completion](02_exec_model.md#record-completion)) both succeed (using `c`'s own defaults for any additional fields); and
+  - If a *result constraint* `R` is present: for every such completed argument *record* `args`, every *invocation* of `c` with `args` that completes normally yields a *value* `v` and `v` *belongs* to `R`.
+- When no *result constraint* is present, a *callable* MAY yield any *value* or no *value* on normal completion.
+- Two *callable sets* are the *same* if and only if:
+  - Their *input shapes* are the *same*; and
+  - Both lack a *result constraint*, or both have one and their *result constraints* are the *same*.
+
+(For evaluating `belongs` on a *callable set*, see [Establishing facts](02_exec_model.md#establishing-facts).)
+
+> [!Note]
+> - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `(v: u8) -> string` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `(v: u8) -> string` (or even `(v: u8) -> _any`), though it *belongs* to the *callable set* with input shape `shape { v: u8 }` and no *result constraint*.
+> - For `(v: u8) -> string`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `(v: int) => "hello"` *belongs* to `(v: u8) -> string` because `shape { v: u8 } ⊆ shape { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
+> - A *callable set* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `(a: int, b: int = 0) => a + b` *belongs* to both `(a: int) -> int` and `(a: int, b: int) -> int`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `((a: int) -> int) ∩ ((a: int, b: int) -> int)`.
+
+## User-defined natures
+
+### struct
+
+A *struct-definition* is a minimal *nature* over a *shape*.
+
+- Every *struct-definition* has:
+  - An underlying *shape*.
+  - Optional default *values* for a subset of that *shape*'s fields.
+- A *struct-definition*'s slots are the fields of its *shape*, each with its field *constraint* and optional default *value*.
+- Each default *value* MUST *belong* to its slot's *constraint*.
+- A *struct-definition*'s *invariant*, when present, is the *whole-record predicate* of its *shape*.
+- *Struct-definitions* use Origin/Signature sameness. The *signature* consists of:
+  - The underlying *shape*.
+  - The record mapping the names of defaulted slots to their default *values*.
+
+```chirp
+let vec3 = (of: _nature) => struct { x: of, y: of, z: of };
+let vec3_alt = struct { x: int, y: int, z: int };
+
+vec3(int) == vec3(int);  // true: same origin and signature
+vec3(int) == vec3(char); // false: same origin, different signatures
+vec3(int) == vec3_alt;   // false: different origin, same signatures
+```
+
+#### Struct values
+
+A *struct-value* is a *value* whose *nature* is a *struct-definition*.
+
+- Every *struct-value* of a *struct-definition* `S` has one member for each slot of `S` (and no other members) and *belongs* to `S`'s *shape*.
+- Successful [construction](#construction) from an exact-field record admits the unique value of `S` with those members. These formations account for all values of `S`. Mathematical satisfaction alone supplies no construction when a required test diverges or a required proof is missing.
+- Two *struct-values* are the *same* if and only if their *struct-definitions* are the *same* and their corresponding members are the *same*.
+
+> [!Note]
+> Because every *struct-value* of `S` *belongs* to `S`'s *shape*, `S` is always a *subset* of its *shape*, each member *belongs* to its slot's *constraint*, and the members together satisfy the *invariant*, if present.
+
+#### Construction
+
+For a *struct-definition* `S` and a *record* `fields`, constructing a *struct-value* of `S` from `fields` completes and validates `fields` against `S`'s *shape* and defaults (see [Record completion](02_exec_model.md#record-completion)). On success, construction yields the corresponding *struct-value* of `S`; otherwise construction has the same failure outcome (**error**, divergence, or **panic**).
