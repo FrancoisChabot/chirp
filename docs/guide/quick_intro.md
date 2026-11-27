@@ -23,7 +23,7 @@ for (v ∈ 1 ..= 100) do {
 }
 
 // Or how about this:
-let safe_div = (num: int, dem: int \ {0}) => num / dem;
+let safe_div(num: int, dem: int \ {0}) => num / dem;
 ```
 
 And we do mean **all the way** down. Traits are sets of values that implement them. Memory blocks are ranges, which are a category of sets in their own right, between two pointers (e.g. `ptr_from ..= ptr_to` is treated the same way as `1 ..= 100`).
@@ -67,19 +67,19 @@ let some_value : u8 = 12;
 A trait has an interface factory, a lambda that takes a nature and yields a struct-definition. The first interface lookup for a trait and nature runs the factory. Later lookups and registration reuse the resulting struct-definition in that environment. To implement a trait for a nature, register a struct-value of that interface. Its implementation applies to every value of the nature.
 
 ```chirp
-let addition = _make_trait((Self: _nature) => struct {
+let addition = _make_trait(fn(Self: _nature) => struct {
     zero: Self,
-    add: (left: Self, right: Self) -> Self,
+    add: sig(left: Self, right: Self -> Self),
 });
 
 let int_addition = _interface_of(addition)(int);
 _implement(trait=addition, on=int, impl=int_addition({
     zero = 0,
-    add = (left: int, right: int) => left + right
+    add = fn(left: int, right: int) => left + right
 }));
 ```
 
-Traits use origin/signature sameness. Two traits are the same when their origins match and their interface factory lambdas are the same.
+Traits use sameness by origin and components. Two traits are the same when their origins match and their interface factory lambdas are the same.
 
 By convention, all traits that chirp provides are assigned `_PascalCase` identifiers.
 
@@ -186,7 +186,7 @@ let zero = 0;
 let nonzero = int \ {zero};
 let small = {1, 2};
 
-let describe = (v) => match (v) {
+let describe(v) => match (v) {
     zero => "zero",
     : small => "one or two",
     small => "the set {1, 2}",
@@ -242,7 +242,7 @@ Because naked curly braces at the expression-level are reserved for set literals
 Code blocks that finish with an expression without a semicolon are *expressions*; they are *statements* otherwise.
 
 ```chirp
-let foo = () => do {
+let foo() => do {
     //...
 };
 ```
@@ -263,7 +263,7 @@ You can bind the result of an expression to an identifier using a `let` statemen
 
 ```chirp
 // Just to illustrate that constraints are regular expressions.
-let make_range = (from: int, to: int) => from ..= to;
+let make_range(from: int, to: int) => from ..= to;
 
 // These all mean the *exact* same thing.
 let mut value_a : u8                             = 32;
@@ -308,20 +308,21 @@ if( x != 3) do {
 }
 ```
 
-# Lambdas
+# Lambdas and named functions
 
-- `() => statement`
-- `(arg, ...) => statement`
+- `fn() => statement`
+- `fn(arg, ...) => statement`
+- `let name(arg, ...) => statement;` (shorthand for `let name = fn(arg, ...) => statement;`, supporting optional `pub` and `final`)
 
 Where `arg` is:
 - `id [: constraint] [= default]`
 
-All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `()` the parameter space is `shape {}`. An omitted constraint admits any value. A parameter list may end with a `| predicate` whole-record invariant over its parameters. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
+All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `fn() => ...` the parameter space is `shape {}`. An omitted constraint admits any value (`_any`). A parameter list may end with a `| predicate` whole-record invariant over its parameters. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
 
 Functions are just regular bindings with a lambda assigned to them.
 
 ```chirp
-let square = (x : int) => x * x;
+let square(x : int) => x * x;
 ```
 
 ## Calling lambdas
@@ -329,8 +330,8 @@ let square = (x : int) => x * x;
 Calls in Chirp use named arguments, with a single-argument shorthand: you may omit the parameter name when passing one argument to a callable that has either a single parameter total (defaulted or not) or a single non-default parameter.
 
 ```chirp
-let add = (a: int, b: int, c: int = 0) => a + b + c;
-let inc = (x: int, step: int = 1) => x + step;
+let add(a: int, b: int, c: int = 0) => a + b + c;
+let inc(x: int, step: int = 1) => x + step;
 
 add(a=1, b=2, c=3); // good
 add(a=1, b=2);      // good: c defaults to 0
@@ -340,22 +341,22 @@ square(5);          // good: single parameter `x`
 inc(5);             // good: single non-default parameter `x` (`step` defaults to 1)
 ```
 
-When calling through an abstract *callable set* constraint such as `(v: u8) -> string`, use a named call (`cb(v=3)`) in Static Chirp, because that set also admits callables with multiple defaulted parameters where a single-argument call would be ambiguous.
+A single-field *signature* such as `sig(v: u8 -> string)` guarantees that any matching callable either has only parameter `v` or leaves `v` without a default while defaulting all other parameters, so `cb(3)` unambiguously targets `v`. Multi-field signatures still require named calls (`f(a=1, b=2)`), because matching callables may carry extra defaulted parameters.
 
-## Function constraints
+## Signatures (function constraints)
 
-You can define the set of functions with a given input shape and result constraint like so:
+You can define the set of callables with a given input shape and optional result constraint using `sig(...)`:
 
 ```chirp
-let callback = (v: u8) -> string;
-let report = (v: int) => do { _print(v); };
+let callback = sig(v: u8 -> string);
+let report(v: int) => do { _print(v); };
 
-let foo = (v: int) => "hello!";
+let foo(v: int) => "hello!";
 let cb: callback = foo; // u8 ⊆ int and {"hello!"} ⊆ string
 report(3);              // may finish without a value in statement position
 ```
 
-A callable set carries no defaults of its own, though matching callables may have extra defaulted slots. To require a callable that accepts both `add(a=1, b=2)` and `add(a=1, b=2, c=3)`, intersect the two callable sets: `((a: int, b: int) -> int) ∩ ((a: int, b: int, c: int) -> int)`.
+A signature carries no defaults of its own, though matching callables may have extra defaulted slots. To require a callable that accepts both `add(a=1, b=2)` and `add(a=1, b=2, c=3)`, intersect the two signatures: `sig(a: int, b: int -> int) ∩ sig(a: int, b: int, c: int -> int)`.
 
 For any set of valid arguments, the result space contains every value the body can yield for those arguments. It can overestimate. An empty result space `{}` means the call cannot yield a value. It may finish without one or diverge.
 
@@ -366,14 +367,14 @@ Suppose `abort()` always diverges. Then `let s: string = if (ok) "hello" else ab
 Lambdas (and constructed sets!) capture outer bindings **by value** at the moment the lambda or set expression is evaluated: 
   
 ```chirp
-let make_adder = (delta: int) => (x: int) => x + delta;
-let multiple_of = (n: int \ {0}) => { x: int | x % n == 0 };
+let make_adder(delta: int) => fn(x: int) => x + delta;
+let multiple_of(n: int \ {0}) => { x: int | x % n == 0 };
   
 let add_five = make_adder(5);
 let fizz = multiple_of(3);
 ```
 
-A lambda captures each outer binding used in its body, parameter constraints, or defaults. Reassigning that binding later leaves the captured value unchanged. Lambda sameness uses an opaque origin and the tuple of captured values as its signature. For example, `make_adder(5) == make_adder(5)` is true, while `make_adder(5) == make_adder(6)` is false.
+A lambda captures each outer binding used in its body, parameter constraints, or defaults. Reassigning that binding later leaves the captured value unchanged. Lambda sameness uses an opaque origin and the tuple of captured values as its components. For example, `make_adder(5) == make_adder(5)` is true, while `make_adder(5) == make_adder(6)` is false.
 
 # Flow control
 
@@ -442,7 +443,7 @@ let v = match(value) {
 
 A struct-definition is a nature with uniquely named slots and an optional `| predicate` whole-record invariant. Each slot has a fixed constraint and an optional default. Members must always satisfy their slot constraints and the struct's invariant, if present. Values of the same struct-definition compare member by member.
 
-Natures use origin/signature sameness. For structs the signature includes the underlying shape (slot names, constraints, and optional invariant) and any slot defaults. Both origin and signature must match.
+Natures use sameness by origin and components. For structs the components include the underlying shape (slot names, constraints, and optional invariant) and any slot defaults. Both origin and components must match.
 
 ```chirp
 let vec3 = struct {
@@ -465,7 +466,7 @@ vec3 == other_vec3; // false
 
 
 // Repeated calls use the same struct origin. T determines the slot constraints.
-let vec3_of = (T: _nature) => struct { x: T, y: T, z: T };
+let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
 vec3_of(int) == vec3_of(char); // false
 
 let v1 = vec3_of(int)({x=0, y=1, z=2});
@@ -538,7 +539,7 @@ For example, let's have a look at the classic Russell's paradox in chirp form, a
 
 ```chirp
 let r = {x : _Set | !(x ∈ x)};
-let probe = () => r ∈ r;
+let probe() => r ∈ r;
 ```
 
 Evaluating the *constraint* of `r ∈ r` is simple. Chirp is under no obligation to return the actual value. It's only obligated to return a *conservative approximation* of which subset of `{true, false}` it can yield. `{true, false}` itself is a perfectly legitimate answer to that. One that the interpreter will reach via some resource exhaustion threshold. 

@@ -1,5 +1,5 @@
-let A = _make_trait((Self: _nature) => struct { code: int });
-let B = _make_trait((Self: _nature) => struct { code: int });
+let A = _make_trait(fn(Self: _nature) => struct { code: int });
+let B = _make_trait(fn(Self: _nature) => struct { code: int });
 
 let wrong_iface = _interface_of(B)(int);
 _implement(trait=A, on=int, impl=wrong_iface({ code = 1 }));

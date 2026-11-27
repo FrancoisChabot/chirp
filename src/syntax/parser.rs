@@ -217,7 +217,43 @@ impl<'a> Parser<'a> {
     fn parse_let(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Let)?;
         let modifiers = self.parse_modifiers()?;
-        let (name, _) = self.expect_ident()?;
+        let (name, name_sp) = self.expect_ident()?;
+        if self.at(&TokenKind::LParen) {
+            if modifiers.is_mut {
+                return Err(Trap::error(
+                    "`mut` modifier is not allowed on a named function declaration",
+                    Some(name_sp),
+                ));
+            }
+            let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
+            self.expect(&TokenKind::FatArrow)?;
+            let origin = self.fresh_origin();
+            let body = self.parse_statement()?.into_stmt();
+            let init_span = params_sp.merge(body.span);
+            let span = start.merge(body.span);
+            let init = Expr {
+                span: init_span,
+                kind: ExprKind::Lambda {
+                    origin,
+                    params,
+                    param_predicate,
+                    body: Box::new(body),
+                    free_vars: Vec::new(),
+                },
+            };
+            return Ok(ParsedStmt::Action {
+                stmt: Stmt {
+                    span,
+                    kind: StmtKind::Let {
+                        modifiers,
+                        name,
+                        constraint: None,
+                        init,
+                    },
+                },
+                brace_ended: false,
+            });
+        }
         let constraint = if self.eat(&TokenKind::Colon) {
             Some(self.parse_expression()?)
         } else {
@@ -835,7 +871,17 @@ impl<'a> Parser<'a> {
                     kind: ExprKind::StringLit(s),
                 })
             }
-            TokenKind::LParen => self.parse_paren_form(),
+            TokenKind::LParen => {
+                let start = self.expect(&TokenKind::LParen)?;
+                let inner = self.parse_expression()?;
+                let end = self.expect(&TokenKind::RParen)?;
+                Ok(Expr {
+                    span: start.merge(end),
+                    kind: inner.kind,
+                })
+            }
+            TokenKind::Fn => self.parse_lambda_literal(),
+            TokenKind::Sig => self.parse_signature_expr(),
             TokenKind::LBrace => self.parse_braced_literal(),
             TokenKind::Struct => self.parse_struct_def(),
             TokenKind::Enum => self.parse_enum_def(),
@@ -868,50 +914,29 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_paren_form(&mut self) -> Result<Expr, Trap> {
-        let checkpoint = self.pos;
-        let origin_checkpoint = self.next_origin;
-
-        if let Ok(Some(fn_or_set)) = self.try_parse_lambda_or_callable_set() {
-            return Ok(fn_or_set);
-        }
-
-        // Rewind and parse parenthesized grouping expression.
-        self.pos = checkpoint;
-        self.next_origin = origin_checkpoint;
-        let start = self.expect(&TokenKind::LParen)?;
-        let inner = self.parse_expression()?;
-        let end = self.expect(&TokenKind::RParen)?;
-        Ok(Expr {
-            span: start.merge(end),
-            kind: inner.kind,
-        })
-    }
-
-    fn try_parse_lambda_or_callable_set(&mut self) -> Result<Option<Expr>, Trap> {
+    fn parse_parameter_list(
+        &mut self,
+    ) -> Result<(Vec<LambdaParam>, Option<PredicateClause>, Span), Trap> {
         let start = self.expect(&TokenKind::LParen)?;
         let mut params: Vec<LambdaParam> = Vec::new();
         let mut param_predicate: Option<PredicateClause> = None;
 
-        if !self.eat(&TokenKind::RParen) {
+        if !self.at(&TokenKind::RParen) {
             loop {
-                if !matches!(self.peek_kind(), TokenKind::Ident(_)) {
-                    return Ok(None);
+                if self.at(&TokenKind::Pipe) {
+                    return Err(Trap::error(
+                        "parameter list predicate requires at least one parameter",
+                        Some(self.peek().span),
+                    ));
                 }
                 let (name, name_sp) = self.expect_ident()?;
                 let constraint = if self.eat(&TokenKind::Colon) {
-                    match self.parse_expression() {
-                        Ok(e) => Some(e),
-                        Err(_) => return Ok(None),
-                    }
+                    Some(self.parse_expression()?)
                 } else {
                     None
                 };
                 let default = if self.eat(&TokenKind::Eq) {
-                    match self.parse_expression() {
-                        Ok(e) => Some(e),
-                        Err(_) => return Ok(None),
-                    }
+                    Some(self.parse_expression()?)
                 } else {
                     None
                 };
@@ -937,66 +962,97 @@ impl<'a> Parser<'a> {
             }
 
             if self.at(&TokenKind::Pipe) {
-                match self.parse_predicate_clause() {
-                    Ok(clause) => param_predicate = Some(clause),
-                    Err(_) => return Ok(None),
+                param_predicate = Some(self.parse_predicate_clause()?);
+            }
+        }
+
+        let end = self.expect(&TokenKind::RParen)?;
+        Ok((params, param_predicate, start.merge(end)))
+    }
+
+    fn parse_lambda_literal(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Fn)?;
+        let (params, param_predicate, _) = self.parse_parameter_list()?;
+        self.expect(&TokenKind::FatArrow)?;
+        let origin = self.fresh_origin();
+        let body = self.parse_statement()?.into_stmt();
+        let span = start.merge(body.span);
+        Ok(Expr {
+            span,
+            kind: ExprKind::Lambda {
+                origin,
+                params,
+                param_predicate,
+                body: Box::new(body),
+                free_vars: Vec::new(),
+            },
+        })
+    }
+
+    fn parse_signature_expr(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Sig)?;
+        self.expect(&TokenKind::LParen)?;
+        let mut params: Vec<SignatureParam> = Vec::new();
+        let mut param_predicate: Option<PredicateClause> = None;
+
+        if !self.at(&TokenKind::RParen) && !self.at(&TokenKind::ThinArrow) {
+            loop {
+                if self.at(&TokenKind::Pipe) {
+                    return Err(Trap::error(
+                        "signature predicate requires at least one parameter",
+                        Some(self.peek().span),
+                    ));
+                }
+                let (name, name_sp) = self.expect_ident()?;
+                let constraint = if self.eat(&TokenKind::Colon) {
+                    Some(self.parse_expression()?)
+                } else {
+                    None
+                };
+                if self.at(&TokenKind::Eq) {
+                    return Err(Trap::error(
+                        "signature parameters cannot have default values",
+                        Some(self.peek().span),
+                    ));
+                }
+                let end_sp = constraint.as_ref().map(|e| e.span).unwrap_or(name_sp);
+                params.push(SignatureParam {
+                    span: name_sp.merge(end_sp),
+                    name,
+                    constraint,
+                });
+
+                if self.eat(&TokenKind::Comma) {
+                    if self.at(&TokenKind::RParen)
+                        || self.at(&TokenKind::ThinArrow)
+                        || self.at(&TokenKind::Pipe)
+                    {
+                        break;
+                    }
+                } else {
+                    break;
                 }
             }
-            if !self.eat(&TokenKind::RParen) {
-                return Ok(None);
+
+            if self.at(&TokenKind::Pipe) {
+                param_predicate = Some(self.parse_predicate_clause()?);
             }
         }
 
-        if self.eat(&TokenKind::FatArrow) {
-            let origin = self.fresh_origin();
-            let body = self.parse_statement()?.into_stmt();
-            let span = start.merge(body.span);
-            return Ok(Some(Expr {
-                span,
-                kind: ExprKind::Lambda {
-                    origin,
-                    params,
-                    param_predicate,
-                    body: Box::new(body),
-                    free_vars: Vec::new(),
-                },
-            }));
-        }
-
-        if self.at(&TokenKind::ThinArrow) {
-            // CallableSet requires NO defaults on parameters!
-            if params.iter().any(|p| p.default.is_some()) {
-                return Err(Trap::error(
-                    "callable set parameters cannot have default values",
-                    Some(start),
-                ));
-            }
-            let arrow_sp = self.bump().span;
-            let callable_params = params
-                .into_iter()
-                .map(|p| CallableParam {
-                    span: p.span,
-                    name: p.name,
-                    constraint: p.constraint,
-                })
-                .collect();
-            let result = if can_start_expr(self.peek_kind()) {
-                Some(Box::new(self.parse_expression()?))
-            } else {
-                None
-            };
-            let end_sp = result.as_ref().map(|r| r.span).unwrap_or(arrow_sp);
-            return Ok(Some(Expr {
-                span: start.merge(end_sp),
-                kind: ExprKind::CallableSet {
-                    params: callable_params,
-                    param_predicate,
-                    result,
-                },
-            }));
-        }
-
-        Ok(None)
+        let result = if self.eat(&TokenKind::ThinArrow) {
+            Some(Box::new(self.parse_expression()?))
+        } else {
+            None
+        };
+        let end = self.expect(&TokenKind::RParen)?;
+        Ok(Expr {
+            span: start.merge(end),
+            kind: ExprKind::Signature {
+                params,
+                param_predicate,
+                result,
+            },
+        })
     }
 
     fn parse_braced_literal(&mut self) -> Result<Expr, Trap> {
@@ -1209,6 +1265,7 @@ impl<'a> Parser<'a> {
     }
 }
 
+#[allow(dead_code)]
 fn can_start_expr(kind: &TokenKind) -> bool {
     matches!(
         kind,
@@ -1221,6 +1278,8 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::Struct
             | TokenKind::Enum
             | TokenKind::Shape
+            | TokenKind::Fn
+            | TokenKind::Sig
             | TokenKind::Do
             | TokenKind::If
             | TokenKind::Match

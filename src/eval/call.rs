@@ -69,7 +69,7 @@ pub fn record_completion(
 }
 
 /// Resolves `(param_space, param_defaults)` for any callable value.
-pub fn resolve_callable_signature(
+pub fn resolve_callable_params(
     eval: &mut Evaluator,
     callee: &Value,
     span: Option<Span>,
@@ -212,7 +212,7 @@ pub fn call_callable(
     args: ResolvedCallArgs,
     span: Option<Span>,
 ) -> EvalResult {
-    let (param_space, param_defaults) = resolve_callable_signature(eval, callee, span)?;
+    let (param_space, param_defaults) = resolve_callable_params(eval, callee, span)?;
 
     let supplied = match args {
         ResolvedCallArgs::Empty => BTreeMap::new(),
@@ -326,7 +326,7 @@ pub fn invoke_value_direct(
                     span,
                 ));
             };
-            let (ps, _) = resolve_callable_signature(eval, other, span)?;
+            let (ps, _) = resolve_callable_params(eval, other, span)?;
             eval.stability.push(StabilityMode::Strict);
             let ok = sets::belongs(eval, &arg_record, &Value::Shape(ps), span);
             let stab = eval.stability.finish_strict(span);
@@ -582,8 +582,15 @@ fn invoke_native(
                 construction_defaults_record(n),
             ))))
         }
+        NativeId::NaturesResultSpace => {
+            let nat = rec.0.get("self").or_else(|| rec.0.get("nature")).unwrap();
+            let Value::Nature(n) = nat else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            Ok(Completion::Value(Value::Nature(n.clone())))
+        }
         NativeId::NaturesConstruct => {
-            let nat = rec.0.get("nature").unwrap();
+            let nat = rec.0.get("self").or_else(|| rec.0.get("nature")).unwrap();
             let params = rec.0.get("params").unwrap();
             let Value::Nature(n) = nat else {
                 return Err(eval.trap_error("expected a nature", span));
@@ -815,6 +822,69 @@ fn invoke_native(
                 return Err(eval.trap_error("expected a lambda", span));
             };
             analysis::lambda_result_space(eval, comp, params, span).map(Completion::Value)
+        }
+        NativeId::ComputeMakeSignature => {
+            let Some(Value::Shape(input)) = rec.0.get("input") else {
+                return Err(eval.trap_error(
+                    "`_make_signature` `input` must be a shape",
+                    span,
+                ));
+            };
+            let result = rec.0.get("result").unwrap().clone();
+            sets::require_set(eval, &result, span)?;
+            Ok(Completion::Value(Value::Signature(Rc::new(
+                crate::model::Signature {
+                    input: input.clone(),
+                    result: Some(result),
+                },
+            ))))
+        }
+        NativeId::ComputeMakeProcedureSignature => {
+            let Some(Value::Shape(input)) = rec.0.get("input") else {
+                return Err(eval.trap_error(
+                    "`_make_procedure_signature` `input` must be a shape",
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::Signature(Rc::new(
+                crate::model::Signature {
+                    input: input.clone(),
+                    result: None,
+                },
+            ))))
+        }
+        NativeId::IntrinsicSetInterfaceFactory => {
+            let v = rec.0.values().next().unwrap();
+            let Value::Nature(n) = v else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            let set_trait = eval
+                .registry
+                .set_trait
+                .clone()
+                .expect("intrinsic `_Set` trait must be initialized");
+            let def = crate::boot::intrinsics::make_set_interface(n, &set_trait);
+            Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
+        }
+        NativeId::IntrinsicCallableInterfaceFactory => {
+            let v = rec.0.values().next().unwrap();
+            let Value::Nature(n) = v else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            let set_trait = eval
+                .registry
+                .set_trait
+                .clone()
+                .expect("intrinsic `_Set` trait must be initialized");
+            let def = crate::boot::intrinsics::make_callable_interface(n, &set_trait);
+            Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
+        }
+        NativeId::IntrinsicCallableInvokePred => {
+            let self_val = rec.0.get("self").unwrap();
+            let params_val = rec.0.get("params").unwrap();
+            let (ps, _) = resolve_callable_params(eval, self_val, span)?;
+            let ok = sets::belongs(eval, params_val, &Value::Shape(ps), span)?;
+            Ok(Completion::Value(Value::Bool(ok)))
         }
         NativeId::ComputeIsPure => {
             let v = rec.0.values().next().unwrap();

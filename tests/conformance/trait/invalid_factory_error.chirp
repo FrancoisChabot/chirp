@@ -1,3 +1,3 @@
 // Trait interface factory must yield a struct-definition; yielding `int` traps on resolution.
-let Bad = _make_trait((Self: _nature) => int);
+let Bad = _make_trait(fn(Self: _nature) => int);
 _interface_of(Bad)(int);

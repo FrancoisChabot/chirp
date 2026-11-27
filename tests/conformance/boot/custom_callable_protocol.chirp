@@ -4,10 +4,10 @@ _implement(
     trait=_Callable,
     on=Adder,
     impl=_interface_of(_Callable)(Adder)({
-        param_space = (self: Adder) => shape { x: int, y: int },
-        param_defaults = (self: Adder) => { y = 0 },
-        result_space = (self: Adder, params: _Set) => int,
-        invoke = (self: Adder, params) => self.base + params.x + params.y,
+        param_space = fn(self: Adder) => shape { x: int, y: int },
+        param_defaults = fn(self: Adder) => { y = 0 },
+        result_space = fn(self: Adder, params: _Set) => int,
+        invoke = fn(self: Adder, params) => self.base + params.x + params.y,
     })
 );
 
@@ -16,4 +16,4 @@ _expect(add10 ∈ _Callable);
 _expect(add10(5) == 15);
 _expect(add10(x=5, y=3) == 18);
 _expect(add10(y=4, x=2) == 16);
-_expect(add10 ∈ ((x: u8) -> int));
+_expect(add10 ∈ sig(x: u8 -> int));

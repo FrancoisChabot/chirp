@@ -4,7 +4,7 @@ _implement(
     trait=_Orderable,
     on=Version,
     impl=_interface_of(_Orderable)(Version)({
-        le = (left: Version, right: Version) =>
+        le = fn(left: Version, right: Version) =>
             if (left.major != right.major) left.major < right.major
             else left.minor <= right.minor
     })

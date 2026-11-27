@@ -18,9 +18,8 @@
 // the constraint of the variable it's assigned to.
 
 // During bootstrap, the interpreter still knows how to parse and construct
-// literals, structs, lambdas, intersections, and comprehensions. What this file
-// replaces is not their syntax, but the public semantic protocols used for
-// set belonging and call syntax after the corresponding traits are registered.
+// literals, structs, lambdas, signatures, intersections, and comprehensions. What this file
+// supplies are the public bindings for the intrinsic traits and core natures/protocols.
 
 
 // --------- The Implicit ---------
@@ -92,7 +91,7 @@ let pub _struct_nature = {v: _nature | _is_struct_nature(v)};
 // ------------------ Computation, part 1 ------------------ //
 
 // The core computation primitive.
-let pub final _lambda = _nature_of((args) => true);
+let pub final _lambda = _nature_of(fn(args) => true);
 
 // Invoke a lambda with an argument belonging to its parameter space, preserving its completion behavior.
 let pub _invoke = _import(key="compute.invoke", format="__chirp_boot");
@@ -119,165 +118,28 @@ let pub _is_finite = _import(key="sets.finite", format="__chirp_boot");
 // With one finite operand, equality also needs a decision about extra elements in the other.
 let pub _coextensive = _import(key="sets.coextensive", format="__chirp_boot");
 
-// This predicate uses the active membership protocol. Its domain can be constructed
-// before _Set exists, and accepts exactly the values in _Set after registration.
-let is_set = _import(key="sets.is_set", format="__chirp_boot");
-let set_values = {v | is_set(v)};
-
-// Bootstrap constraints supplied by the interpreter.
+// Bootstrap constraint supplied by the interpreter.
 // Predicates use the data model's purity and Boolean result rules.
 let predicates = _import(key="compute.predicates", format="__chirp_boot");
-// Pure value producers.
-let range_producers = _import(key="compute.range_producers", format="__chirp_boot");
 
-let pub _Set = _make_trait((Self: _nature) => struct {
-    // For each candidate in the supplied set, belongs_range includes the Boolean
-    // answer in that registry state, even if the test fails to return normally.
-    // Dynamic Chirp traps on an observed contradiction. Static Chirp may assume the obligation
-    // holds, and violating it has undefined behavior there.
-    belongs: predicates ∩ (self: Self, v) -> {true, false},
-
-    belongs_range: range_producers ∩ (self: Self, candidates: set_values) -> {
-        {true}, 
-        {false}, 
-        {true, false},
-    },
-});
-
-// --------- Lattice edges ---------
-let pub final _any = _mint_finite(1).values[0];
-// The empty set is just {}, so it doesn't need a special representation.
-
-_implement(
-    trait=_Set,
-    on=_nature_of(_any),
-    impl=_interface_of(_Set)(_nature_of(_any))({
-        belongs = (self, v) => true,
-        belongs_range = (self, candidates) => {true}
-    })
-);
-
-// --------- Define trait and nature setness ---------
-
+// Intrinsic universal set and set/trait/callable foundations.
+let pub final _any = _import(key="sets.any", format="__chirp_boot");
+let pub final _Set = _import(key="traits.set", format="__chirp_boot");
 let pub final _trait = _nature_of(_Set);
+let pub final _Callable = _import(key="traits.callable", format="__chirp_boot");
 
-// traits behave as sets that contain all values whose nature implements that trait
-_implement(
-    trait=_Set,
-    on=_trait,
-    impl=_interface_of(_Set)(_trait)({
-        belongs=(self: _trait, v) => _implements(trait=self, nature=_nature_of(v)),
-
-        belongs_range=(self: _trait, candidates: set_values) => do {
-            let ns = _natures_in_set(candidates);
-
-            if(_is_finite(ns)) do {
-                let mut saw_true : bool = false;
-                let mut saw_false : bool = false;
-
-                for (n ∈ ns) do {
-                    if(_implements(trait=self, nature=n)) do {
-                        saw_true = true;
-                    } else do {
-                        saw_false = true;
-                    }
-                }
-
-                if(saw_true && saw_false) {true, false}
-                else if(saw_true) {true}
-                else {false}
-            } else {true, false}
-        }, 
-    })
-);
-
-_implement(
-    trait=_Set,
-    on=_nature,
-    impl=_interface_of(_Set)(_nature)({
-        belongs=(self: _nature, v) => _same(left=_nature_of(v), right=self),
-
-        belongs_range=(self: _nature, candidates: set_values) => do {
-            let ns = _natures_in_set(candidates);
-
-            if(self ∈ ns)
-                if(_is_finite(ns) && _coextensive(left=ns, right={self})) {true}
-                else {true, false}
-            else {false}
-        }
-    })
-);
-
-// The universal set, traits and natures now have their public membership semantics.
-register(key="traits.set", value=_Set);
-
-// ------------------ Computation, part 2 ------------------ //
-
-// Resolve the receiver's parameter space through the active call protocol.
-let callable_param_space = _import(key="compute.param_space", format="__chirp_boot");
-
-let pub _Callable = _make_trait((Self: _nature) => struct {
-    // The shape of arguments that the callable accepts
-    param_space: _pure_fn ∩ (self: Self) -> _shape,
-
-    // Default values for a subset of param_space's declared fields
-    param_defaults: _pure_fn ∩ (self: Self) -> _record,
-    
-    // returns the set of possible results given a set of possible arguments
-    result_space: _pure_fn ∩ (self: Self, params: _Set) -> _Set,
-
-    // For every P ⊆ param_space(self=self) and args ∈ P, a yielded result belongs to result_space(self=self, params=P).
-    // Omitting the result constraint permits normal completion without a value as well as yielding a value.
-    invoke: (self: Self, params | params ∈ callable_param_space(self)) ->,
-});
-
-let lambda_param_space = _import(key="compute.lambda_param_space", format="__chirp_boot");
-let lambda_param_defaults = _import(key="compute.lambda_param_defaults", format="__chirp_boot");
-let lambda_result_space = _import(key="compute.lambda_result_space", format="__chirp_boot");
-
-// Make sure lambdas are formally callables.
-_implement(
-    trait=_Callable,
-    on=_lambda,
-    impl=_interface_of(_Callable)(_lambda)({
-        param_space = (self: _lambda) => lambda_param_space(self),
-        param_defaults = (self: _lambda) => lambda_param_defaults(self),
-        result_space = (self: _lambda, params: _Set) => lambda_result_space(self=self, params=params),
-        invoke = _invoke
-    })
-);
-
-let construction_args = _import(key="natures.construction_args", format="__chirp_boot");
-let construction_defaults = _import(key="natures.construction_defaults", format="__chirp_boot");
-let construct = _import(key="natures.construct", format="__chirp_boot");
-
-// Make natures constructors (structs need this)
-_implement(
-    trait=_Callable,
-    on=_nature,
-    impl=_interface_of(_Callable)(_nature)({
-        param_space = (self: _nature) => construction_args(self),
-        param_defaults = (self: _nature) => construction_defaults(self),
-
-        // self is a nature, and natures implement _Set as the set of their instances.
-        // Therefore, the result space of invoking a nature is the nature itself.
-        result_space = (self: _nature, params) => self,
-        invoke = (self: _nature, params | params ∈ construction_args(self)) => construct(nature=self, params=params)
-    })
-);
-
-// All calls use this protocol. Statement calls discard any yielded value.
-// Normal return to a value context requires exactly one value. Dynamic Chirp
-// traps on a missing value there. Static Chirp must rule out that error.
-register(key="traits.callable", value=_Callable);
+// Signature constructors and signature nature.
+let pub _make_signature = _import(key="compute.make_signature", format="__chirp_boot");
+let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
+let pub final _signature = _nature_of(sig());
 
 // ------------------ Order and arithmetic protocols ------------------ //
 
 let int_le = _import(key="math.int_le", format="__chirp_boot");
 let char_le = _import(key="math.char_le", format="__chirp_boot");
 
-let pub _Orderable = _make_trait((Self: _nature) => struct {
-    le: predicates ∩ (left: Self, right: Self) -> {true, false},
+let pub _Orderable = _make_trait(fn(Self: _nature) => struct {
+    le: predicates ∩ sig(left: Self, right: Self -> {true, false}),
 });
 
 _implement(
@@ -301,16 +163,16 @@ register(key="traits.orderable", value=_Orderable);
 let int_add = _import(key="math.int_add", format="__chirp_boot");
 let int_sub = _import(key="math.int_sub", format="__chirp_boot");
 
-let pub _Add = _make_trait((Self: _nature) => struct {
+let pub _Add = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     add:        _pure_fn ∩ _Callable,
-    | add ∈ ((self: Self, rhs: rhs_domain) -> _any)
+    | add ∈ sig(self: Self, rhs: rhs_domain -> _any)
 });
 
-let pub _Sub = _make_trait((Self: _nature) => struct {
+let pub _Sub = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     sub:        _pure_fn ∩ _Callable,
-    | sub ∈ ((self: Self, rhs: rhs_domain) -> _any)
+    | sub ∈ sig(self: Self, rhs: rhs_domain -> _any)
 });
 
 _implement(

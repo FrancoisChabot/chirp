@@ -1,11 +1,11 @@
-// Struct natures use origin + signature sameness
+// Struct natures use sameness by origin and components
 let vec3 = struct { x: int = 0, y: int = 0, z: int = 0 };
 let other_vec3 = struct { x: int = 0, y: int = 0, z: int = 0 };
 
 _expect(vec3 != other_vec3);
 _expect(vec3() != other_vec3());
 
-let vec3_of = (T: _nature) => struct { x: T, y: T, z: T };
+let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
 _expect(vec3_of(int) == vec3_of(int));
 _expect(vec3_of(int) != vec3_of(char));
 

@@ -147,16 +147,16 @@ Replace the provisional `"->" <prefix>` alternative with `"@" <prefix>` and add 
 `00_fundamental.chirp` defines and registers `_Dereferenceable` and `_Indexable`:
 
 ```chirp
-let pub _Dereferenceable = _make_trait((Self: _nature) => struct {
-    can_deref: predicates ∩ ((self: Self) -> {true, false}),
+let pub _Dereferenceable = _make_trait(fn(Self: _nature) => struct {
+    can_deref: predicates ∩ sig(self: Self -> {true, false}),
     deref:     _pure_fn ∩ _Callable,
-    | deref ∈ ((self: { x: Self | can_deref(self=x) }) -> _any)
+    | deref ∈ sig(self: { x: Self | can_deref(self=x) } -> _any)
 });
 
-let pub _Indexable = _make_trait((Self: _nature) => struct {
-    can_index: predicates ∩ ((self: Self, index) -> {true, false}),
+let pub _Indexable = _make_trait(fn(Self: _nature) => struct {
+    can_index: predicates ∩ sig(self: Self, index -> {true, false}),
     index:     _pure_fn ∩ _Callable,
-    | index ∈ ((self: Self, index | can_index(self=self, index=index)) -> _any)
+    | index ∈ sig(self: Self, index | can_index(self=self, index=index) -> _any)
 });
 
 register(key="traits.dereferenceable", value=_Dereferenceable);
@@ -240,10 +240,10 @@ let at_eof = str.Iter \ @_any;
 let comment_start = { it: str.Iter ∩ @{'/'} | (it + 1) ∈ @{'/'} };
 
 // Generic pure prefix-matching set constructor over read-only string iterators.
-let starts_with = (prefix: string) =>
+let starts_with(prefix: string) =>
     { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
 
-let classify_step = (cur: str.Iter) => match (cur) {
+let classify_step(cur: str.Iter) => match (cur) {
     at_eof          => "eof",
     @whitespace     => "ws",
     comment_start   => "comment",
@@ -260,7 +260,7 @@ let classify_step = (cur: str.Iter) => match (cur) {
 };
 
 // Slicing from an iterator range yields a `string` (zero-copy in Compiled Runtime):
-let read_digits = (start: str.Iter) => do {
+let read_digits(start: str.Iter) => do {
     let mut cur: str.Iter = start;
     while (cur ∈ @ascii_digit) do {
         cur = cur + 1;

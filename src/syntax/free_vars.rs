@@ -252,7 +252,7 @@ impl FreeVarCollector {
                     self.record_ref(&name);
                 }
             }
-            ExprKind::CallableSet {
+            ExprKind::Signature {
                 params,
                 param_predicate,
                 result,

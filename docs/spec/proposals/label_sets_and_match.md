@@ -64,7 +64,7 @@ let Tcp = struct { host: string, port: u16 };
 let Unix = struct { socket: string };
 let State = enum { idle, closed };
 
-let describe = (ep: State ∪ Tcp ∪ Unix) => match (ep) {
+let describe(ep: State ∪ Tcp ∪ Unix) => match (ep) {
     .idle   => "idle",
     .closed => "closed",
     .socket => ep.socket,

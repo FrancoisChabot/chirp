@@ -1,5 +1,5 @@
-let internal_double = (x: int) => x * 2;
+let internal_double(x: int) => x * 2;
 
 let pub pi = 3;
 let pub tau = pi * 2;
-let pub scale = (x: int) => internal_double(x);
+let pub scale(x: int) => internal_double(x);

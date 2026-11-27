@@ -163,18 +163,41 @@ fn braced_form_disambiguation() {
 }
 
 #[test]
-fn parenthesized_forms_and_callable_sets() {
+fn parenthesized_forms_lambdas_and_signatures() {
     let m = parse_src(
         r#"
         let grouped = (1 + 2) * 3;
-        let f0 = () => 1;
-        let f1 = (x: int, y: int = 0 | x != y) => x + y;
-        let c1 = (v: u8) -> string;
-        let c2 = (self: Self, params | params ∈ space(self)) ->;
-        let c3 = ((a: int) -> int) ∩ ((a: int, b: int) -> int);
+        let f0 = fn() => 1;
+        let f1 = fn(x: int, y: int = 0 | x != y) => x + y;
+        let named(x: int) => x + 1;
+        let pub pnamed(x: int) => x;
+        let final fnamed(x: int) => x;
+        let pub final pfnamed(x: int) => do { x };
+        let c0 = sig();
+        let c0r = sig(-> int);
+        let c1 = sig(v: u8 -> string);
+        let c1_trail = sig(x: int, -> int);
+        let c2 = sig(self: Self, params | params ∈ space(self));
+        let c2_r = sig(x: int | x > 0 -> int);
+        let c3 = sig(a: int -> int) ∩ sig(a: int, b: int -> int);
+        let nested = sig(x: int -> sig(y: int -> int));
+        let fname = 1;
+        let signal = 2;
+        let neg_sig = ~sig();
         "#,
     );
-    assert_eq!(m.entries.len(), 6);
+    assert_eq!(m.entries.len(), 18);
+
+    // Reject invalid syntax: `let mut f(...) => ...`, missing `;` after named fn block,
+    // invalid signatures, and old lambda/callable-set syntax.
+    assert_parse_fails("let mut f(x: int) => x;");
+    assert_parse_fails("let f() => do {} let y = 1;");
+    assert_parse_fails("let bad = sig(->);");
+    assert_parse_fails("let bad = sig(x: int ->);");
+    assert_parse_fails("let bad = sig(| true);");
+    assert_parse_fails("let bad = sig(x: int = 0 -> int);");
+    assert_parse_fails("let old_lam = (x: int) => x;");
+    assert_parse_fails("let old_sig = (x: int) -> int;");
 }
 
 #[test]
@@ -226,8 +249,8 @@ fn parses_all_readme_and_spec_examples() {
         }
 
         let nonzero  = int \ {0};
-        let safe_div = (num: int, den: nonzero) => num / den;
-        let clamp = (min: int, val: int, max: int | min <= max) =>
+        let safe_div(num: int, den: nonzero) => num / den;
+        let clamp(min: int, val: int, max: int | min <= max) =>
             if (val < min) min else if (val > max) max else val;
 
         let named  = shape { name: string };
@@ -243,9 +266,9 @@ fn parses_all_readme_and_spec_examples() {
 fn computes_free_variables_for_lambdas_and_predicates() {
     let m = parse_src(
         r#"
-        let make = (delta: int) => do {
+        let make(delta: int) => do {
             let local = 10;
-            (x: int) => x + delta + local + global_var
+            fn(x: int) => x + delta + local + global_var
         };
         let p = { x: int | x % n == 0 };
         let s = struct { min: int, max: int | min <= max && max <= limit };
@@ -318,8 +341,8 @@ fn comparison_sets_prefix_precedence_and_grouping() {
         let not_lt = ~<3;
         let sum_bound = <(a + b);
         let prod_vs_prefix = <a + b;
-        let safe_div = (num: int, den: int ∩ !=0) => num / den;
-        let non_neg_fn = (x: int) -> >=0;
+        let safe_div(num: int, den: int ∩ !=0) => num / den;
+        let non_neg_fn = sig(x: int -> >=0);
         let uni = ≤10 ∪ ≥20;
         let nested = ==!=0;
         "#,

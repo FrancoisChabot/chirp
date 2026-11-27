@@ -1,6 +1,6 @@
 // Branching on `~OpenT` is permitted while `OpenT` is open; storing into a persistent
 // binding constrained to `~OpenT` succeeds once `_seal_trait(OpenT)` closes `OpenT`.
-let OpenT = _make_trait((Self: _nature) => struct { id: int });
+let OpenT = _make_trait(fn(Self: _nature) => struct { id: int });
 
 let saw_absent = 42 ∈ ~OpenT;
 _expect(saw_absent);

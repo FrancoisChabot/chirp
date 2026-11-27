@@ -47,8 +47,8 @@ The *add trait* and *subtract trait* equip an implementing *nature* `Self` with 
 
 - An *implementation* of the *add trait* supplies:
   - `rhs_domain`, which MUST be a *set*.
-  - `add`, which MUST be a *pure* *callable* that *belongs* to the *callable set* `(self: Self, rhs: rhs_domain) -> _any`.
-- Symmetrically, an *implementation* of the *subtract trait* supplies `rhs_domain` (a *set*) and `sub` (a *pure* *callable* *belonging* to `(self: Self, rhs: rhs_domain) -> _any`).
+  - `add`, which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self, rhs: rhs_domain -> _any)`.
+- Symmetrically, an *implementation* of the *subtract trait* supplies `rhs_domain` (a *set*) and `sub` (a *pure* *callable* *belonging* to `sig(self: Self, rhs: rhs_domain -> _any)`).
 - An *implementation* of the *add trait* or *subtract trait* has the **obligation** that `add` (respectively `sub`) respects *sameness* in both `self` and `rhs`.
 - Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`):
   1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
@@ -83,7 +83,7 @@ An *enum-definition* is a *nature* with a finite, unordered set of uniquely name
 
 - Each symbol denotes one distinct *value* of the *enum-definition*, and these are all its values.
 - Two *values* of the *same* *enum-definition* are the *same* if and only if they correspond to the same symbol.
-- *Enum-definitions* use Origin/Signature sameness. The *signature* is the set of its symbols.
+- *Enum-definitions* use [sameness by origin and components](01_data_model.md#sameness-by-origin-and-components). The compared component is the set of its symbols.
 
 ```chirp
 let colors = enum { red, green };
@@ -204,23 +204,28 @@ A prefix comparison constructs the *set* of candidates satisfying the written co
 > `"hello" ∈ !=3` and `"hello" ∈ ~(<3)` are `true`. Both `"hello" ∈ <3` and `"hello" ∈ >=3` are `false`. Within `int`, the complement of `<3` (`int \ (<3)`) is *coextensive* with `>=3`.
 
 ```chirp
-let safe_div = (num: int, den: int ∩ !=0) => num / den;
+let safe_div(num: int, den: int ∩ !=0) => num / den;
 let adult_age = >=18;
-let between = (lo: int, hi: int) => (>=lo) ∩ (<hi);
+let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
 ```
 
-## Lambdas, calls, and callable sets
+## Lambdas, calls, and signatures
 
-Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, and the distinction between lambda syntax (`=>`) and callable-set syntax (`->`).
+Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) => body;`), lambda expressions (`fn(params) => body`), and signature expressions (`sig(...)`).
 
 (N.B. Draft rules relocated from the data model's Computations section, to be cleaned up:)
 
-- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda has the empty *shape* `shape {}` and no defaults.
-- An omitted parameter constraint admits every value. Each parameter constraint expression is evaluated once in the surrounding scope when the parameter space is created and MUST yield a set. Parameter declarations introduce no bindings in that scope.
+- A declaration `let name(params) => body;` expands to `let name = fn(params) => body;` at the declaration site, carrying through any `pub` and `final` modifiers. Like other `let` declarations, it requires a terminating semicolon even when the body ends in a block.
+- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda `fn() => body` has the empty *shape* `shape {}` and no defaults.
+- An omitted parameter *constraint* in a lambda or *signature* expression, or an omitted domain in a *predicate set*, denotes *the any set* without name lookup. Each parameter constraint expression is evaluated once in the surrounding scope when the parameter space is created and MUST yield a set. Parameter declarations introduce no bindings in that scope.
 - A parameter list may end with `| predicate` under the same scope and capture rules as a shape invariant.
 - A named call supplies arguments by name. Each parameter MUST receive at most one supplied argument, and each omitted parameter MUST have a default. A supplied argument takes precedence over its default.
 - The completed arguments undergo the field and predicate checks for [record completion](02_exec_model.md#record-completion). On success the body receives the fields of the resulting argument record as its parameter bindings.
-- A callable-set expression (`(...) -> expr`) specifies its input shape without defaults and evaluates `expr` once in the surrounding scope as its result constraint.
+- A signature expression `sig(params [| p] [-> R])` constructs a *signature*:
+  1. Evaluate the parameter *constraints* once in declaration order in the surrounding scope. Each MUST yield a *set*. Parameter identifiers MUST be pairwise distinct. Parameters MUST omit defaults.
+  2. Form the optional *whole-record predicate* (`| p`) under the usual *shape* capture and definition-site rules, with parameter names in scope within `p` (see [Structs, enums, and definition sites](#structs-enums-and-definition-sites)). A predicate requires at least one parameter.
+  3. If `-> R` is present, evaluate `R` once in the surrounding scope. Parameter names are not in scope within `R`. `R` MUST yield a *set*. (`->` with no result expression is a syntax **error**.)
+  4. Construct the *input shape* from these fields and predicate, and construct the *signature* without looking up any *binding* (so `sig(...)` works during bootstrap before those *bindings* exist).
 
 ### Single-argument calls
 
@@ -237,19 +242,21 @@ A call expression `callee(arg)` MAY omit the parameter name when supplying a sin
 > [!Note]
 > - Because target resolution uses the *callable trait* (`param_space` and `param_defaults`), single-argument calls work uniformly for lambdas, *natures* acting as constructors (such as `vec3({y=1})`, whose sole constructor parameter `fields` may or may not have a default), and user-defined `_Callable` *values*.
 > - Allowing at most one unnamed argument preserves the unordered nature of *shapes*: parameter declaration order never affects call resolution.
-> - A *callable set* such as `(x: int) -> int` admits *callables* with multiple defaulted parameters (for example `(x: int = 0, y: int = 0) => x + y`), for which a single-argument call has no unique target and is an **error**. Consequently, calling an abstract *binding* constrained only to `(x: int) -> int` requires a named call (`f(x=v)`) in Static Chirp, whereas direct calls to known *callables* can omit the name.
+> - Under [Signatures](01_data_model.md#signatures), every *callable* *belonging* to a single-field *signature* such as `sig(x: int -> int)` or `sig(x: int)` either declares only `x` or declares `x` without a default alongside defaulted additional parameters (rejecting callables with multiple defaulted parameters such as `fn(x: int = 0, y: int = 0) => x + y`). Consequently, Static Chirp knows that calling a *binding* constrained to a single-field *signature* with one unnamed argument `f(arg)` unambiguously targets `x`, and must still establish that the argument and context are valid for `f`.
 
 ```chirp
-let square = (x: int) => x * x;
-let greet  = (name: string = "world") => name;
-let inc    = (x: int, step: int = 1) => x + step;
-let sum2   = (a: int = 0, b: int = 0) => a + b;
+let square(x: int) => x * x;
+let greet(name: string = "world") => name;
+let inc(x: int, step: int = 1) => x + step;
+let sum2(a: int = 0, b: int = 0) => a + b;
 let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
+let apply(f: sig(x: int -> int)) => f(4);
 
 square(5);        // 25: single parameter `x`
 greet("Chirp");   // "Chirp": single parameter `name` (even though defaulted)
 inc(5);           // 6: single non-default parameter `x` (`step` defaults to 1)
 vec3({y=1});      // single constructor parameter `fields`
+apply(square);    // 16: single-field signature permits unnamed `f(4)`
 sum2(5);          // error: two parameters, zero non-default parameters
 ```
 

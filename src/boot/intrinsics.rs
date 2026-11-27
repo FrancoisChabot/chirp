@@ -6,8 +6,9 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{analysis, call, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, ChirpInt, ChirpString, Computation, NativeId, Nature, PredicateSet, RangeKind, RangeSet,
-    Record, Shape, StructValue, Value,
+    same, ChirpInt, ChirpString, Computation, EnumeratedSet, NativeId, Nature, PredicateSet,
+    RangeKind, RangeSet, Record, Shape, Signature, StructDef, StructValue, Trait, TraitRegistry,
+    Value,
 };
 use crate::syntax::{lex, parse, OriginId};
 
@@ -39,6 +40,321 @@ fn native_fn(
         param_defaults: Rc::new(Record(def_map)),
         captures: Vec::new(),
     }))
+}
+
+fn native_comp(id: NativeId, origin: OriginId, fields: &[(&str, Value)]) -> Rc<Computation> {
+    Rc::new(Computation::Native {
+        id,
+        origin,
+        param_space: shape_fields(fields),
+        param_defaults: Rc::new(Record::empty()),
+        captures: Vec::new(),
+    })
+}
+
+fn predicate_set(id: NativeId, origin_num: u32) -> Value {
+    let ps = shape_fields(&[("v", Value::UniversalSet)]);
+    let shape = Rc::new(Shape {
+        fields: ps.fields.clone(),
+        predicate: Some(native_comp(id, OriginId::Builtin(origin_num), &[("v", Value::UniversalSet)])),
+    });
+    Value::PredicateSet(Rc::new(PredicateSet { shape }))
+}
+
+/// Builds the `_Set` interface struct-definition for `self_nat`.
+pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<StructDef> {
+    let predicates = predicate_set(NativeId::ComputeIsPredicate, 29);
+    let range_producers = predicate_set(NativeId::ComputeIsRangeProducer, 30);
+
+    let bool_outcomes = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![
+        Value::Bool(true),
+        Value::Bool(false),
+    ])));
+    let belongs_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[
+            ("self", Value::Nature(self_nat.clone())),
+            ("v", Value::UniversalSet),
+        ]),
+        result: Some(bool_outcomes),
+    }));
+    let belongs_constraint = Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
+        predicates,
+        belongs_sig,
+    )));
+
+    let br_outcomes = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![
+        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
+        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),
+        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::Bool(true),
+            Value::Bool(false),
+        ]))),
+    ])));
+    let belongs_range_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[
+            ("self", Value::Nature(self_nat.clone())),
+            ("candidates", Value::Trait(set_trait.clone())),
+        ]),
+        result: Some(br_outcomes),
+    }));
+    let belongs_range_constraint = Value::ComposedSet(Rc::new(
+        crate::model::ComposedSet::Intersection(range_producers, belongs_range_sig),
+    ));
+
+    let shape = shape_fields(&[
+        ("belongs", belongs_constraint),
+        ("belongs_range", belongs_range_constraint),
+    ]);
+    Rc::new(StructDef {
+        origin: OriginId::INTRINSIC_SET_INTERFACE,
+        shape,
+        defaults: Rc::new(Record::empty()),
+    })
+}
+
+/// Builds the `_Callable` interface struct-definition for `self_nat`.
+pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<StructDef> {
+    let pure_fn = predicate_set(NativeId::ComputeIsPure, 27);
+    let set_val = Value::Trait(set_trait.clone());
+
+    let ps_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
+        result: Some(Value::Nature(Nature::Shape)),
+    }));
+    let pd_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
+        result: Some(Value::Nature(Nature::Record)),
+    }));
+    let rs_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[
+            ("self", Value::Nature(self_nat.clone())),
+            ("params", set_val.clone()),
+        ]),
+        result: Some(set_val),
+    }));
+
+    let invoke_fields = shape_fields(&[
+        ("self", Value::Nature(self_nat.clone())),
+        ("params", Value::UniversalSet),
+    ]);
+    let invoke_pred = native_comp(
+        NativeId::IntrinsicCallableInvokePred,
+        OriginId::INTRINSIC_CALLABLE_INVOKE_PRED,
+        &[
+            ("self", Value::Nature(self_nat.clone())),
+            ("params", Value::UniversalSet),
+        ],
+    );
+    let invoke_sig = Value::Signature(Rc::new(Signature {
+        input: Rc::new(Shape {
+            fields: invoke_fields.fields.clone(),
+            predicate: Some(invoke_pred),
+        }),
+        result: None,
+    }));
+
+    let shape = shape_fields(&[
+        (
+            "param_space",
+            Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
+                pure_fn.clone(),
+                ps_sig,
+            ))),
+        ),
+        (
+            "param_defaults",
+            Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
+                pure_fn.clone(),
+                pd_sig,
+            ))),
+        ),
+        (
+            "result_space",
+            Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
+                pure_fn, rs_sig,
+            ))),
+        ),
+        ("invoke", invoke_sig),
+    ]);
+    Rc::new(StructDef {
+        origin: OriginId::INTRINSIC_CALLABLE_INTERFACE,
+        shape,
+        defaults: Rc::new(Record::empty()),
+    })
+}
+
+/// Initializes intrinsic `_Set` and `_Callable` traits and their non-overridable built-in implementations.
+pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
+    let set_trait = Rc::new(Trait {
+        factory: native_comp(
+            NativeId::IntrinsicSetInterfaceFactory,
+            OriginId::INTRINSIC_SET_FACTORY,
+            &[("Self", Value::Nature(Nature::Nature))],
+        ),
+    });
+    let callable_trait = Rc::new(Trait {
+        factory: native_comp(
+            NativeId::IntrinsicCallableInterfaceFactory,
+            OriginId::INTRINSIC_CALLABLE_FACTORY,
+            &[("Self", Value::Nature(Nature::Nature))],
+        ),
+    });
+    registry.set_trait = Some(set_trait.clone());
+    registry.callable_trait = Some(callable_trait.clone());
+
+    let mut set_natures = Nature::all_builtin_set_natures().to_vec();
+    set_natures.push(Nature::Nature);
+    set_natures.push(Nature::Trait);
+
+    for nat in set_natures {
+        let iface = make_set_interface(&nat, &set_trait);
+        registry.cache_interface(&set_trait, &nat, iface.clone());
+        let belongs_fn = native_fn(
+            NativeId::BuiltinSetBelongs,
+            50,
+            &[
+                ("self", Value::Nature(nat.clone())),
+                ("v", Value::UniversalSet),
+            ],
+            &[],
+        );
+        let belongs_range_fn = native_fn(
+            NativeId::BuiltinSetBelongsRange,
+            51,
+            &[
+                ("self", Value::Nature(nat.clone())),
+                ("candidates", Value::Trait(set_trait.clone())),
+            ],
+            &[],
+        );
+        let mut members = BTreeMap::new();
+        members.insert("belongs".to_string(), belongs_fn);
+        members.insert("belongs_range".to_string(), belongs_range_fn);
+        registry.insert_implementation(
+            &set_trait,
+            &nat,
+            Rc::new(StructValue {
+                def: iface,
+                members,
+            }),
+        );
+    }
+
+    // `_Callable` on `_lambda` (`Nature::Computation`)
+    {
+        let nat = Nature::Computation;
+        let iface = make_callable_interface(&nat, &set_trait);
+        registry.cache_interface(&callable_trait, &nat, iface.clone());
+        let mut members = BTreeMap::new();
+        members.insert(
+            "param_space".to_string(),
+            native_fn(
+                NativeId::ComputeLambdaParamSpace,
+                31,
+                &[("self", Value::Nature(nat.clone()))],
+                &[],
+            ),
+        );
+        members.insert(
+            "param_defaults".to_string(),
+            native_fn(
+                NativeId::ComputeLambdaParamDefaults,
+                32,
+                &[("self", Value::Nature(nat.clone()))],
+                &[],
+            ),
+        );
+        members.insert(
+            "result_space".to_string(),
+            native_fn(
+                NativeId::ComputeLambdaResultSpace,
+                33,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("params", Value::Trait(set_trait.clone())),
+                ],
+                &[],
+            ),
+        );
+        members.insert(
+            "invoke".to_string(),
+            native_fn(
+                NativeId::ComputeInvoke,
+                24,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("params", Value::UniversalSet),
+                ],
+                &[],
+            ),
+        );
+        registry.insert_implementation(
+            &callable_trait,
+            &nat,
+            Rc::new(StructValue {
+                def: iface,
+                members,
+            }),
+        );
+    }
+
+    // `_Callable` on `_nature` (`Nature::Nature`)
+    {
+        let nat = Nature::Nature;
+        let iface = make_callable_interface(&nat, &set_trait);
+        registry.cache_interface(&callable_trait, &nat, iface.clone());
+        let mut members = BTreeMap::new();
+        members.insert(
+            "param_space".to_string(),
+            native_fn(
+                NativeId::NaturesConstructionArgs,
+                15,
+                &[("self", Value::Nature(nat.clone()))],
+                &[],
+            ),
+        );
+        members.insert(
+            "param_defaults".to_string(),
+            native_fn(
+                NativeId::NaturesConstructionDefaults,
+                16,
+                &[("self", Value::Nature(nat.clone()))],
+                &[],
+            ),
+        );
+        members.insert(
+            "result_space".to_string(),
+            native_fn(
+                NativeId::NaturesResultSpace,
+                46,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("params", Value::Trait(set_trait.clone())),
+                ],
+                &[],
+            ),
+        );
+        members.insert(
+            "invoke".to_string(),
+            native_fn(
+                NativeId::NaturesConstruct,
+                17,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("params", Value::UniversalSet),
+                ],
+                &[],
+            ),
+        );
+        registry.insert_implementation(
+            &callable_trait,
+            &nat,
+            Rc::new(StructValue {
+                def: iface,
+                members,
+            }),
+        );
+    }
 }
 
 /// Builds the `_import(key: string, format: string = "chirp")` computation seeded into boot scope.
@@ -111,6 +427,18 @@ pub fn resolve_boot_intrinsic(
             17,
             &[("nature", nat.clone()), ("params", u.clone())],
             &[],
+        ),
+        "traits.set" => Value::Trait(
+            eval.registry
+                .set_trait
+                .clone()
+                .expect("intrinsic `_Set` trait must be initialized"),
+        ),
+        "traits.callable" => Value::Trait(
+            eval.registry
+                .callable_trait
+                .clone()
+                .expect("intrinsic `_Callable` trait must be initialized"),
         ),
         "traits.make" => native_fn(NativeId::TraitsMake, 18, &[("factory", u.clone())], &[]),
         "traits.interface" => {
@@ -196,9 +524,25 @@ pub fn resolve_boot_intrinsic(
         "compute.lambda_result_space" => native_fn(
             NativeId::ComputeLambdaResultSpace,
             33,
-            &[("self", lam.clone()), ("params", set_c)],
+            &[("self", lam.clone()), ("params", set_c.clone())],
             &[],
         ),
+        "compute.make_signature" => native_fn(
+            NativeId::ComputeMakeSignature,
+            47,
+            &[
+                ("input", Value::Nature(Nature::Shape)),
+                ("result", set_c),
+            ],
+            &[],
+        ),
+        "compute.make_procedure_signature" => native_fn(
+            NativeId::ComputeMakeProcedureSignature,
+            48,
+            &[("input", Value::Nature(Nature::Shape))],
+            &[],
+        ),
+        "sets.any" => Value::UniversalSet,
         "sets.natures_in_set" => {
             native_fn(NativeId::SetsNaturesInSet, 34, &[("s", u.clone())], &[])
         }
@@ -400,59 +744,6 @@ pub fn exec_system_register(
     span: Option<Span>,
 ) -> EvalResult {
     match key {
-        "traits.set" => {
-            let Value::Trait(tr) = value else {
-                return Err(eval.trap_error(
-                    format!("`traits.set` must be a trait, got {}", value.nature()),
-                    span,
-                ));
-            };
-            // Register `_Set` implementations for all built-in set natures BEFORE flipping
-            // `registry.set_trait`, so interface evaluation still sees pre-bootstrap set natures.
-            for nat in Nature::all_builtin_set_natures() {
-                let iface = eval.resolve_interface(&tr, &nat, span)?;
-                let belongs_fn = Value::Computation(Rc::new(Computation::Native {
-                    id: NativeId::BuiltinSetBelongs,
-                    origin: OriginId::Builtin(50),
-                    param_space: shape_fields(&[
-                        ("self", Value::Nature(nat.clone())),
-                        ("v", Value::UniversalSet),
-                    ]),
-                    param_defaults: Rc::new(Record::empty()),
-                    captures: Vec::new(),
-                }));
-                let belongs_range_fn = Value::Computation(Rc::new(Computation::Native {
-                    id: NativeId::BuiltinSetBelongsRange,
-                    origin: OriginId::Builtin(51),
-                    param_space: shape_fields(&[
-                        ("self", Value::Nature(nat.clone())),
-                        ("candidates", Value::UniversalSet),
-                    ]),
-                    param_defaults: Rc::new(Record::empty()),
-                    captures: Vec::new(),
-                }));
-                let mut members = BTreeMap::new();
-                members.insert("belongs".to_string(), belongs_fn);
-                members.insert("belongs_range".to_string(), belongs_range_fn);
-                let sv = Value::StructValue(Rc::new(StructValue {
-                    def: iface,
-                    members,
-                }));
-                eval.implement_trait(&tr, &nat, sv, span)?;
-            }
-            eval.registry.set_trait = Some(tr);
-            Ok(Completion::NoValue)
-        }
-        "traits.callable" => {
-            let Value::Trait(tr) = value else {
-                return Err(eval.trap_error(
-                    format!("`traits.callable` must be a trait, got {}", value.nature()),
-                    span,
-                ));
-            };
-            eval.registry.callable_trait = Some(tr);
-            Ok(Completion::NoValue)
-        }
         "traits.orderable" => {
             let Value::Trait(tr) = value else {
                 return Err(eval.trap_error(

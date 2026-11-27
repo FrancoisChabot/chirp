@@ -81,7 +81,7 @@ Let's have a look at the classic Russell's paradox in chirp form, and see what h
 
 ```chirp
 let r = {x : _Set | !(x ∈ x)};
-let probe = () => r ∈ r;
+let probe() => r ∈ r;
 ```
 
 Evaluating the *value-range* of `r ∈ r` is simple. It's only obligated to be a *conservative approximation* of which subset of `{true, false}` it can yield. `{true, false}` itself is a perfectly legitimate answer to that. One that the interpreter will reach via some resource exhaustion threshold. 

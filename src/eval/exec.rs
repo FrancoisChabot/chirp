@@ -7,9 +7,9 @@ use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, CallableSet, ChirpInt, ChirpString, CodePoint, ComposedSet, EnumDef,
-    EnumValue, EnumeratedSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape,
-    StructDef, Value,
+    same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, EnumDef, EnumValue,
+    EnumeratedSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape, Signature, StructDef,
+    Value,
 };
 use crate::syntax::ast::{
     self, BinaryOp, CallArgs, Expr, ExprKind, MatchSelector, PredicateClause, Stmt, StmtKind,
@@ -446,11 +446,11 @@ impl Evaluator {
                 free_vars,
                 expr.span,
             ),
-            ExprKind::CallableSet {
+            ExprKind::Signature {
                 params,
                 param_predicate,
                 result,
-            } => self.eval_callable_set_expr(params, param_predicate.as_ref(), result.as_deref()),
+            } => self.eval_signature_expr(params, param_predicate.as_ref(), result.as_deref()),
             ExprKind::DoBlock { entries, tail } => {
                 self.env.push_block();
                 let res = (|| -> EvalResult {
@@ -1067,9 +1067,9 @@ impl Evaluator {
     }
 
     #[inline(never)]
-    fn eval_callable_set_expr(
+    fn eval_signature_expr(
         &mut self,
-        params: &[ast::CallableParam],
+        params: &[ast::SignatureParam],
         param_predicate: Option<&PredicateClause>,
         result: Option<&Expr>,
     ) -> EvalResult {
@@ -1077,7 +1077,7 @@ impl Evaluator {
         for p in params {
             if field_map.contains_key(&p.name) {
                 return Err(self.trap_error(
-                    format!("duplicate parameter `{}` in callable set", p.name),
+                    format!("duplicate parameter `{}` in signature", p.name),
                     Some(p.span),
                 ));
             }
@@ -1103,14 +1103,12 @@ impl Evaluator {
             }
             None => None,
         };
-        Ok(Completion::Value(Value::CallableSet(Rc::new(
-            CallableSet {
-                input: Rc::new(Shape {
-                    fields: field_map,
-                    predicate: pred_comp,
-                }),
-                result: res_val,
-            },
-        ))))
+        Ok(Completion::Value(Value::Signature(Rc::new(Signature {
+            input: Rc::new(Shape {
+                fields: field_map,
+                predicate: pred_comp,
+            }),
+            result: res_val,
+        }))))
     }
 }

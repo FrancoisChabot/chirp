@@ -48,7 +48,7 @@ pub enum Nature {
     // Built-in set natures
     EnumeratedSet,
     Shape,
-    CallableSet,
+    Signature,
     PredicateSet,
     ComposedSet,
     RangeSet,
@@ -72,7 +72,7 @@ impl Nature {
             self,
             Nature::EnumeratedSet
                 | Nature::Shape
-                | Nature::CallableSet
+                | Nature::Signature
                 | Nature::PredicateSet
                 | Nature::ComposedSet
                 | Nature::RangeSet
@@ -87,7 +87,7 @@ impl Nature {
         [
             Nature::EnumeratedSet,
             Nature::Shape,
-            Nature::CallableSet,
+            Nature::Signature,
             Nature::PredicateSet,
             Nature::ComposedSet,
             Nature::RangeSet,
@@ -112,7 +112,7 @@ impl fmt::Display for Nature {
             Nature::List => write!(f, "_list"),
             Nature::EnumeratedSet => write!(f, "_enumerated_set"),
             Nature::Shape => write!(f, "_shape"),
-            Nature::CallableSet => write!(f, "_callable_set"),
+            Nature::Signature => write!(f, "_signature"),
             Nature::PredicateSet => write!(f, "_predicate_set"),
             Nature::ComposedSet => write!(f, "_composed_set"),
             Nature::RangeSet => write!(f, "_range_set"),

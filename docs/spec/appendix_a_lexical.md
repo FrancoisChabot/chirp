@@ -23,7 +23,7 @@ Scan the entire word before classifying it. The following spellings have grammat
 | Role | Spellings |
 | --- | --- |
 | Declaration and binding modifiers | `let`, `pub`, `mut`, `final` |
-| Nature and shape definitions | `struct`, `enum`, `shape` |
+| Nature, shape, lambda, and signature forms | `struct`, `enum`, `shape`, `fn`, `sig` |
 | Block and selection | `do`, `if`, `else`, `match` |
 | Iteration and loop control | `for`, `while`, `break`, `continue` |
 | ASCII spellings of belonging operators | `_in` (equivalent to `∈`), `_notin` (equivalent to `∉`) |
@@ -47,7 +47,8 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Grouping, calls, indexing, and braced forms | `(` `)` `[` `]` `{` `}` |
 | Member access, list separators, and statement termination | `.` `,` `;` |
 | Constraint, assignment, and predicate clause | `:` `=` &#124; |
-| Lambda and match arm, callable set | `=>` `->` |
+| Function body and match arm | `=>` |
+| Signature result | `->` |
 | Arithmetic | `+` `-` `*` `/` `%` |
 | Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |
 | Ordering comparisons and one-sided ranges | `<` `<=` `≤` `>` `>=` `≥` |

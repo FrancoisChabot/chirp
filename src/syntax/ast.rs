@@ -6,7 +6,7 @@ use crate::diag::Span;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModuleId(pub u32);
 
-/// Definition-site identity for Origin/Signature sameness.
+/// Definition-site identity for sameness by origin and components.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OriginId {
     /// Syntactic AST site `(module, node_index)`.
@@ -18,6 +18,11 @@ pub enum OriginId {
 impl OriginId {
     pub const MAKE_TRAIT: OriginId = OriginId::Builtin(1);
     pub const MINT_FINITE_RESULT: OriginId = OriginId::Builtin(2);
+    pub const INTRINSIC_SET_FACTORY: OriginId = OriginId::Builtin(3);
+    pub const INTRINSIC_SET_INTERFACE: OriginId = OriginId::Builtin(4);
+    pub const INTRINSIC_CALLABLE_FACTORY: OriginId = OriginId::Builtin(5);
+    pub const INTRINSIC_CALLABLE_INTERFACE: OriginId = OriginId::Builtin(6);
+    pub const INTRINSIC_CALLABLE_INVOKE_PRED: OriginId = OriginId::Builtin(7);
 }
 
 #[derive(Debug, Clone)]
@@ -189,7 +194,7 @@ pub struct LambdaParam {
 }
 
 #[derive(Debug, Clone)]
-pub struct CallableParam {
+pub struct SignatureParam {
     pub span: Span,
     pub name: String,
     pub constraint: Option<Expr>,
@@ -249,8 +254,8 @@ pub enum ExprKind {
         body: Box<Stmt>,
         free_vars: Vec<String>,
     },
-    CallableSet {
-        params: Vec<CallableParam>,
+    Signature {
+        params: Vec<SignatureParam>,
         param_predicate: Option<PredicateClause>,
         result: Option<Box<Expr>>,
     },
@@ -534,12 +539,12 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
-        ExprKind::CallableSet {
+        ExprKind::Signature {
             params,
             param_predicate,
             result,
         } => {
-            out.push_str("CallableSet\n");
+            out.push_str("Signature\n");
             for p in params {
                 indent(depth + 1, out);
                 out.push_str(&format!("param {}\n", p.name));

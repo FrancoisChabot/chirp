@@ -29,13 +29,13 @@ A *value* is the unit of data in Chirp.
 > [!Note]
 > - *Natures* need a special case; otherwise comparing the *nature-of-natures* against itself would recurse infinitely.
 
-#### Origin/signature sameness
+#### Sameness by origin and components
 
-*Values* whose *sameness* is driven by the Origin/Signature mechanism share the same logic:
+*Values* whose *sameness* is governed by origin and components share the same logic:
 
 - *Origin* identifies the definition from which the *value* arises.
-- *Signature* is the fixed data specified by the *nature*; two *signatures* are the *same* if and only if their corresponding components are the *same*.
-- Two such *values* are the *same* if and only if their *origins* are the *same* and their *signatures* are the *same*.
+- Each *nature* specifies which components participate in the comparison.
+- Two such *values* are the *same* if and only if their *origins* are the *same* and their corresponding components are the *same*.
 
 > [!Note]
 > What constitutes an *origin* and when two *origins* are the *same* is determined by the language layers above the data model (e.g. syntactic definition sites).
@@ -49,7 +49,7 @@ A *computation* is a *value* that encapsulates executable behavior and can be [*
   - A *parameter space*, which is a *shape* (with one field per parameter).
   - *Parameter defaults*, which is a *record* mapping a subset of the *parameter space*'s declared field identifiers to default *values*. Each default *value* MUST *belong* to its field's *constraint*.
 - Within a *computation*, each outer *binding* it refers to resolves to the *value* that *binding* held when the *computation* was created (its *captured value*), not the *binding* itself.
-- *Computations* use Origin/Signature sameness. The *signature* consists of:
+- *Computations* use [sameness by origin and components](#sameness-by-origin-and-components). The compared components are:
   - The *parameter space*.
   - The *parameter defaults*.
   - The sequence of *captured values* in a fixed order for that origin, one per outer *binding* it refers to.
@@ -65,7 +65,7 @@ A *value-range* describes the *values* a *callable* can yield for a given *set* 
 - The *argument* *set* is a *subset* of the *callable*'s *parameter space*.
 - A program-supplied range operation has the following **obligation** whenever it returns a *set*. For every *argument* *belonging* to the supplied *subset*, if the *invocation* completes normally and yields a *value*, that *value* *belongs* to the returned *set*.
 - A *value-range* MAY include *values* that no such *invocation* yields.
-- A program that explicitly requests a *value-range* can observe the returned *set*. Whether the *callable* is a *predicate* or satisfies the result condition of a *callable set* depends on how it behaves when *invoked*.
+- A program that explicitly requests a *value-range* can observe the returned *set*. Whether the *callable* is a *predicate* or satisfies the result condition of a *signature* depends on how it behaves when *invoked*.
 
 > [!Note]
 > A *universal set* is always a valid *value-range*. If no *invocation* on the supplied *arguments* yields a *value*, any *set* is a valid *value-range*, including the *empty set* `{}`.
@@ -90,7 +90,7 @@ A *nature* identifies what a *value* is, and is itself a *value* that can be pas
 - Every *value* has exactly one intrinsic *nature*.
 - All *natures* share the same *nature*: the built-in *nature-of-natures*.
 - The *nature-of-natures* implements the *set trait*: a *value* *belongs* to a *nature* `N` if and only if its intrinsic *nature* is the *same* as `N`.
-- *Natures* use Origin/Signature sameness. Distinct kinds of *natures* (such as built-in *natures*, *struct-definitions*, and nature kinds introduced by higher layers) have disjoint *origins* and are therefore never the *same*.
+- *Natures* use [sameness by origin and components](#sameness-by-origin-and-components). Distinct kinds of *natures* (such as built-in *natures*, *struct-definitions*, and nature kinds introduced by higher layers) have disjoint *origins* and are therefore never the *same*.
 
 ## Traits
 
@@ -101,12 +101,12 @@ A *trait* is a *value* describing an *interface* that *natures* can *implement*.
 - Every *trait* has an *interface factory*, which is a *pure* *value producer*:
   - Its *parameter space* is a one-field *shape* accepting every *nature*, with no *whole-record predicate*.
   - On normal completion, it MUST yield a *struct-definition*.
-- *Traits* use Origin/Signature sameness. The *signature* is the *interface factory*.
+- *Traits* use [sameness by origin and components](#sameness-by-origin-and-components). The compared component is the *interface factory*.
 
 ```chirp
-let addition = _make_trait((Self: _nature) => struct {
+let addition = _make_trait(fn(Self: _nature) => struct {
     zero: Self,
-    add: (left: Self, right: Self) -> Self,
+    add: sig(left: Self, right: Self -> Self),
 });
 ```
 
@@ -130,6 +130,8 @@ The *sameness trait*:
 - MUST NOT be manually *implemented* or overridden for any *nature*.
 
 #### Set
+
+The *set trait* is a fixed, non-overridable intrinsic *value* available before bootstrap, with built-in *implementations* for all built-in set *natures*, `_nature`, `_trait`, and *the any set*. Those built-in *implementations* MUST NOT be overridden. User-defined *natures* MAY *implement* the *set trait* through `_implement`.
 
 The *set trait* requires two operations:
 
@@ -155,7 +157,7 @@ If `belongs_range` yields `{b}`, every such test that completes normally yields 
 
 #### Callable
 
-A *callable* is a *value* whose *nature* *implements* the *callable trait*. The *callable trait* generalizes *invocation* beyond *computations* (for example, to *natures* acting as constructors or user-defined callable *struct-values*).
+A *callable* is a *value* whose *nature* *implements* the *callable trait*. The *callable trait* is a fixed, non-overridable intrinsic *value* available before bootstrap, with built-in *implementations* for `_lambda` and `_nature`. Those built-in *implementations* MUST NOT be overridden. User-defined *natures* MAY *implement* the *callable trait* through `_implement`. The *callable trait* generalizes *invocation* beyond *computations* (for example, to *natures* acting as constructors or user-defined callable *struct-values*).
 
 The *callable trait* requires four operations:
 
@@ -203,7 +205,11 @@ All set comparisons are defined under the belonging relation above:
 
 > [!Note]
 > - Equivalently, two *sets* are *coextensive* when exactly the same *values* *belong* to both.
-> - Every *empty set* is a *subset* of every *set*, and every *set* is a *subset* of every *universal set*.
+> - Every *empty set* is a *subset* of every *set*, and every *set* is a *subset* of *the any set*.
+
+### The any set
+
+Every *value* belongs to *the any set*. It is a particular intrinsic *value* implementing the *set trait*, available before bootstrap binds any name to it.
 
 ## Built-in natures
 
@@ -239,7 +245,7 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 
 ### Set natures
 
-Enumerated sets, shapes, and callable sets each have a distinct built-in *nature* implementing the *set trait*.
+Enumerated sets, shapes, and signatures each have a distinct built-in *nature* implementing the *set trait*.
 
 #### Enumerated sets
 
@@ -289,29 +295,31 @@ joe ∈ named;                        // true
 42 ∈ shape {};                      // false
 ```
 
-#### Callable sets
+#### Signatures
 
-A *callable set* is a *set* of *callables* specifying the *calls* a caller may make and an optional *constraint* on their results.
+A *signature* is a *set* of *callables* specifying the *calls* a caller may make and an optional *constraint* on their results. *Signatures* share a distinct built-in *nature* implementing the *set trait*.
 
-- Every *callable set* has:
+- Every *signature* has:
   - An *input shape*, which MUST be a *shape*.
   - An optional *result constraint*, which, when present, MUST be a *set*.
-- A *call* is admitted by a *callable set* if and only if its argument *record* has the exact fields of the *input shape* (no missing fields and no additional fields) and *belongs* to that *input shape*.
-- Mathematical belonging: a *value* `c` *belongs* to a *callable set* if and only if:
+- A *call* is admitted by a *signature* if and only if its argument *record* has the exact fields of the *input shape* (no missing fields and no additional fields) and *belongs* to that *input shape*.
+- Mathematical belonging: a *value* `c` *belongs* to a *signature* if and only if:
   - Its *nature* *implements* the *callable trait*; and
-  - For every argument *record* admitted by the *callable set*, looking up `c`'s *parameter space* and *parameter defaults* and completing that *record* against them (see [Record completion](02_exec_model.md#record-completion)) both succeed (using `c`'s own defaults for any additional fields); and
+  - For every argument *record* admitted by the *signature*, looking up `c`'s *parameter space* and *parameter defaults* and completing that *record* against them (see [Record completion](02_exec_model.md#record-completion)) both succeed (using `c`'s own defaults for any additional fields); and
+  - When the *input shape* declares exactly one field `k`, `c`'s *parameter space* and *parameter defaults* MUST resolve successfully in the entry registry state and either declare only `k` or declare `k` and additional fields with a default for every additional field and no default for `k`; and
   - If a *result constraint* `R` is present: for every such completed argument *record* `args`, every *invocation* of `c` with `args` that completes normally yields a *value* `v` and `v` *belongs* to `R`.
 - When no *result constraint* is present, a *callable* MAY yield any *value* or no *value* on normal completion.
-- Two *callable sets* are the *same* if and only if:
+- Two *signatures* are the *same* if and only if:
   - Their *input shapes* are the *same*; and
   - Both lack a *result constraint*, or both have one and their *result constraints* are the *same*.
 
-(For evaluating `belongs` on a *callable set*, see [Establishing facts](02_exec_model.md#establishing-facts).)
+(For evaluating `belongs` on a *signature*, see [Establishing facts](02_exec_model.md#establishing-facts).)
 
 > [!Note]
-> - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `(v: u8) -> string` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `(v: u8) -> string` (or even `(v: u8) -> _any`), though it *belongs* to the *callable set* with input shape `shape { v: u8 }` and no *result constraint*.
-> - For `(v: u8) -> string`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `(v: int) => "hello"` *belongs* to `(v: u8) -> string` because `shape { v: u8 } ⊆ shape { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
-> - A *callable set* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `(a: int, b: int = 0) => a + b` *belongs* to both `(a: int) -> int` and `(a: int, b: int) -> int`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `((a: int) -> int) ∩ ((a: int, b: int) -> int)`.
+> - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `sig(v: u8 -> string)` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `sig(v: u8 -> string)` (or even `sig(v: u8 -> _any)`), though it *belongs* to `sig(v: u8)`.
+> - For `sig(v: u8 -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `sig(v: u8 -> string)` because `shape { v: u8 } ⊆ shape { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
+> - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `sig(a: int -> int)` and `sig(a: int, b: int -> int)`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `sig(a: int -> int) ∩ sig(a: int, b: int -> int)`.
+> - For a single-field *signature* `sig(x: int -> int)`, `fn(x: int = 0) => x` and `fn(x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int = 0, y: int = 0) => x + y` does not, ensuring that `callee(arg)` unambiguously supplies `arg` to `x`.
 
 ## User-defined natures
 
@@ -325,17 +333,17 @@ A *struct-definition* is a minimal *nature* over a *shape*.
 - A *struct-definition*'s slots are the fields of its *shape*, each with its field *constraint* and optional default *value*.
 - Each default *value* MUST *belong* to its slot's *constraint*.
 - A *struct-definition*'s *invariant*, when present, is the *whole-record predicate* of its *shape*.
-- *Struct-definitions* use Origin/Signature sameness. The *signature* consists of:
+- *Struct-definitions* use [sameness by origin and components](#sameness-by-origin-and-components). The compared components are:
   - The underlying *shape*.
   - The record mapping the names of defaulted slots to their default *values*.
 
 ```chirp
-let vec3 = (of: _nature) => struct { x: of, y: of, z: of };
+let vec3(of: _nature) => struct { x: of, y: of, z: of };
 let vec3_alt = struct { x: int, y: int, z: int };
 
-vec3(int) == vec3(int);  // true: same origin and signature
-vec3(int) == vec3(char); // false: same origin, different signatures
-vec3(int) == vec3_alt;   // false: different origin, same signatures
+vec3(int) == vec3(int);  // true: same origin and components
+vec3(int) == vec3(char); // false: same origin, different components
+vec3(int) == vec3_alt;   // false: different origin, same components
 ```
 
 #### Struct values

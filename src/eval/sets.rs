@@ -66,22 +66,8 @@ pub fn is_universal_or_nature(eval: &Evaluator, v: &Value) -> bool {
         || is_universal_value(eval, v)
 }
 
-pub fn is_universal_value(eval: &Evaluator, v: &Value) -> bool {
-    if matches!(v, Value::UniversalSet) {
-        return true;
-    }
-    // Check if `v` is `_any` (a FiniteValue whose nature implements `_Set` and whose `belongs_range` returns `{true}`).
-    if let (Some(set_trait), Value::FiniteValue(_)) = (&eval.registry.set_trait, v) {
-        if eval.registry.implements(set_trait, &v.nature()) {
-            // In bootstrap, `_any` is the unique value of a 1-element finite nature implementing `_Set`.
-            if let Nature::Finite(f) = v.nature() {
-                if f.count == 1 {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+pub fn is_universal_value(_eval: &Evaluator, v: &Value) -> bool {
+    matches!(v, Value::UniversalSet)
 }
 
 /// Checks whether `v` is a valid set in the current environment (`v ∈ _Set`).
@@ -149,7 +135,7 @@ fn belongs_inner(
         Value::ComposedSet(cs) => belongs_composed(eval, candidate, cs, span),
         Value::RangeSet(rs) => belongs_range_set(eval, candidate, rs, span),
         Value::StructInputSet(def) => belongs_struct_input(eval, candidate, &def.0, span),
-        Value::CallableSet(cs) => analysis::check_callable_set_belongs(eval, candidate, cs, span),
+        Value::Signature(sig) => analysis::check_signature_belongs(eval, candidate, sig, span),
         Value::DerefSet(_) => Err(eval.trap_error(
             "`_Dereferenceable` deref sets are not yet supported in this version",
             span,
@@ -575,7 +561,7 @@ pub fn natures_in_set(
                 Ok(Value::Nature(Nature::Nature))
             }
         }
-        // Shapes, CallableSets, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
+        // Shapes, Signatures, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
         _ => Ok(Value::Nature(Nature::Nature)),
     }
 }
@@ -629,10 +615,10 @@ pub fn belongs_range(
         return Ok(BelongsRange::AlwaysFalse);
     }
 
-    // Dispatch to custom `_Set` implementation (including `_any`, `_nature`, `_trait` after registration)
+    // Dispatch to custom `_Set` implementation (skipping built-in set natures, `_nature`, and `_trait` to avoid recursion)
     if let Some(set_trait) = eval.registry.set_trait.clone() {
         let nat = set.nature();
-        if !nat.is_builtin_set_nature() {
+        if !nat.is_builtin_set_nature() && !matches!(nat, Nature::Nature | Nature::Trait) {
             if let Some(impl_sv) = eval.registry.get_implementation(&set_trait, &nat) {
                 if let Some(br_fn) = impl_sv.members.get("belongs_range") {
                     let mut args = BTreeMap::new();

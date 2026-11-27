@@ -13,7 +13,7 @@ _expect({ age = 34 } ∉ named);
 _expect(joe ∈ named);
 _expect(polly ∈ named);
 
-let extract_name = (who: named) => who.name;
+let extract_name(who: named) => who.name;
 _expect(extract_name(joe) == "Joe");
 _expect(extract_name(polly) == "Polly");
 _expect(extract_name({ name = "Rec", extra = true }) == "Rec");

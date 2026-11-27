@@ -6,9 +6,9 @@ use common::{expect_core_error, run_core_stdout};
 fn make_trait_interface_of_and_cyclic_resolution() {
     let out = run_core_stdout(
         r#"
-        let addition = _make_trait((Self: _nature) => struct {
+        let addition = _make_trait(fn(Self: _nature) => struct {
             zero: Self,
-            add: (left: Self, right: Self) -> Self,
+            add: sig(left: Self, right: Self -> Self),
         });
         let iface1 = _interface_of(addition)(int);
         let iface2 = _interface_of(addition)(int);
@@ -19,7 +19,7 @@ fn make_trait_interface_of_and_cyclic_resolution() {
             on = int,
             impl = iface1({
                 zero = 0,
-                add = (left: int, right: int) => left + right,
+                add = fn(left: int, right: int) => left + right,
             })
         );
         _print(_implements(trait=addition, nature=int));
@@ -33,7 +33,7 @@ fn make_trait_interface_of_and_cyclic_resolution() {
     // Calling `_make_trait` with an impure factory or wrong parameter space traps with error
     expect_core_error(
         r#"
-        let bad_trait = _make_trait((Self: _nature) => do {
+        let bad_trait = _make_trait(fn(Self: _nature) => do {
             _print("side effect");
             struct { x: Self }
         });
@@ -41,12 +41,12 @@ fn make_trait_interface_of_and_cyclic_resolution() {
     );
     expect_core_error(
         r#"
-        let bad_trait = _make_trait((Self: int) => struct { x: Self });
+        let bad_trait = _make_trait(fn(Self: int) => struct { x: Self });
         "#,
     );
     expect_core_error(
         r#"
-        let bad_trait = _make_trait((Self: _nature | true) => struct { x: Self });
+        let bad_trait = _make_trait(fn(Self: _nature | true) => struct { x: Self });
         "#,
     );
 
@@ -125,7 +125,7 @@ fn cyclic_interface_resolution_api_trap() {
 fn trait_registration_monotonicity_and_sealing() {
     let out = run_core_stdout(
         r#"
-        let T = _make_trait((Self: _nature) => struct { tag: int });
+        let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         let t_int = _interface_of(T)(int);
         let impl_int = t_int({ tag = 7 });
 
@@ -144,7 +144,7 @@ fn trait_registration_monotonicity_and_sealing() {
     // Adding a new nature after sealing is an error
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { tag: int });
+        let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         _seal_trait(T);
         _implement(trait=T, on=int, impl=_interface_of(T)(int)({ tag = 1 }));
         "#,
@@ -153,7 +153,7 @@ fn trait_registration_monotonicity_and_sealing() {
     // Registering a conflicting implementation for an already-registered pair is an error
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { tag: int });
+        let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         let t_int = _interface_of(T)(int);
         _implement(trait=T, on=int, impl=t_int({ tag = 1 }));
         _implement(trait=T, on=int, impl=t_int({ tag = 2 }));
@@ -166,7 +166,7 @@ fn registry_stability_for_open_and_sealed_traits() {
     // Open trait absence in branch/expression is allowed, and `int ∪ (~T)` is allowed on persistent binding.
     let out = run_core_stdout(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         _print(42 ∈ (~T));
         let ok: int ∪ (~T) = 42;
         _print(ok);
@@ -184,7 +184,7 @@ fn registry_stability_for_open_and_sealed_traits() {
     // Persistent binding to `~T` while `T` is open traps with error
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let bad: ~T = 42;
         "#,
     );
@@ -192,7 +192,7 @@ fn registry_stability_for_open_and_sealed_traits() {
     // Struct construction with `~T` slot while `T` is open traps with error
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let box_s = struct { x: ~T };
         box_s({ x = 42 });
         "#,
@@ -201,8 +201,8 @@ fn registry_stability_for_open_and_sealed_traits() {
     // Fresh interface resolution depending on open-trait absence traps until sealed
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
-        let U = _make_trait((Self: _nature) =>
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
+        let U = _make_trait(fn(Self: _nature) =>
             if (_implements(trait=T, nature=Self)) struct { a: int }
             else struct { b: int }
         );
@@ -212,8 +212,8 @@ fn registry_stability_for_open_and_sealed_traits() {
 
     let sealed_iface = run_core_stdout(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
-        let U = _make_trait((Self: _nature) =>
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
+        let U = _make_trait(fn(Self: _nature) =>
             if (_implements(trait=T, nature=Self)) struct { a: int }
             else struct { b: int }
         );
@@ -229,13 +229,13 @@ fn registry_stability_for_open_and_sealed_traits() {
 fn transient_predicate_evaluation_rules_from_spec() {
     let out = run_core_stdout(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
 
         let inline_shape = shape { x: D | x != 0 };
         _print({x = 42} ∈ inline_shape);
 
-        let non_zero = (x) => x != 0;
+        let non_zero(x) => x != 0;
         let ok_shape = shape { x: D | non_zero(x) };
         _print({x = 42} ∈ ok_shape);
 
@@ -249,9 +249,9 @@ fn transient_predicate_evaluation_rules_from_spec() {
     // Extracted helper repeating D on its parameter traps while T is open
     expect_core_error(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
-        let non_zero_d = (x: D) => x != 0;
+        let non_zero_d(x: D) => x != 0;
         let err_shape = shape { x: D | non_zero_d(x) };
         {x = 42} ∈ err_shape;
         "#,
@@ -260,9 +260,9 @@ fn transient_predicate_evaluation_rules_from_spec() {
     // Succeeds once T is sealed!
     let out2 = run_core_stdout(
         r#"
-        let T = _make_trait((Self: _nature) => struct { v: int });
+        let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
-        let non_zero_d = (x: D) => x != 0;
+        let non_zero_d(x: D) => x != 0;
         let err_shape = shape { x: D | non_zero_d(x) };
         _seal_trait(T);
         _print({x = 42} ∈ err_shape);
@@ -272,26 +272,26 @@ fn transient_predicate_evaluation_rules_from_spec() {
 }
 
 #[test]
-fn callable_set_belonging_and_effectful_trait_registration() {
+fn signature_belonging_and_effectful_trait_registration() {
     let out = run_core_stdout(
         r#"
-        let noop = () => do {};
-        _print(noop ∈ (() ->));
-        _print(noop ∈ (() -> int));
+        let noop() => do {};
+        _print(noop ∈ sig());
+        _print(noop ∈ sig(-> int));
 
-        let foo = (v: int) => "hello!";
-        _print(foo ∈ ((v: 0..=255) -> string));
-        _print(foo ∈ ((v: int) -> int));
+        let foo(v: int) => "hello!";
+        _print(foo ∈ sig(v: 0..=255 -> string));
+        _print(foo ∈ sig(v: int -> int));
 
         // Effectful callable registers its result's nature on open trait T before returning
-        let T = _make_trait((Self: _nature) => struct { id: int });
+        let T = _make_trait(fn(Self: _nature) => struct { id: int });
         let t_int = _interface_of(T)(int);
-        let eff = () => do {
+        let eff() => do {
             _implement(trait=T, on=int, impl=t_int({ id = 1 }));
             42
         };
         _print(_is_pure(eff));
-        _print(eff ∈ (() -> T));
+        _print(eff ∈ sig(-> T));
         "#,
     );
     assert_eq!(out, "true\nfalse\ntrue\nfalse\nfalse\ntrue\n");

@@ -70,11 +70,13 @@ pub struct Evaluator {
 
 impl Evaluator {
     pub fn new(config: EngineConfig, io: Rc<RefCell<dyn IoHandler>>) -> Self {
+        let mut registry = TraitRegistry::new();
+        crate::boot::intrinsics::init_intrinsic_traits(&mut registry);
         Self {
             config,
             sources: SourceMap::new(),
             io,
-            registry: TraitRegistry::new(),
+            registry,
             env: Env::new(),
             stability: StabilityTracker::new(),
             call_stack: Vec::new(),
@@ -122,8 +124,19 @@ impl Evaluator {
     }
 
     /// Seeds basic core names (`int`, `bool`, `char`, `string`, `true`, `false`, `_any`, `_nature`,
-    /// `_trait`, `_lambda`, `_record`, `_shape`) for running core-language tests without `boot/`.
+    /// `_trait`, `_lambda`, `_record`, `_shape`, `_signature`, `_Set`, `_Callable`, and core natives)
+    /// for running core-language tests without `boot/`.
     pub fn seed_core_prelude(&mut self) {
+        let set_trait = self
+            .registry
+            .set_trait
+            .clone()
+            .expect("intrinsic `_Set` trait must be initialized");
+        let callable_trait = self
+            .registry
+            .callable_trait
+            .clone()
+            .expect("intrinsic `_Callable` trait must be initialized");
         let defs = [
             ("int", Value::Nature(Nature::Int)),
             ("bool", Value::Nature(Nature::Bool)),
@@ -137,6 +150,9 @@ impl Evaluator {
             ("_lambda", Value::Nature(Nature::Computation)),
             ("_record", Value::Nature(Nature::Record)),
             ("_shape", Value::Nature(Nature::Shape)),
+            ("_signature", Value::Nature(Nature::Signature)),
+            ("_Set", Value::Trait(set_trait.clone())),
+            ("_Callable", Value::Trait(callable_trait)),
         ];
         for (name, val) in defs {
             self.env.globals.insert(
@@ -150,7 +166,7 @@ impl Evaluator {
                 },
             );
         }
-        // Seed `_print`, `_same`, `_nature_of`, `_coextensive` for `--no-boot` core language tests.
+        // Seed `_print`, `_same`, `_nature_of`, `_coextensive`, etc. for `--no-boot` core language tests.
         let one_any = |field: &str| {
             let mut m = std::collections::BTreeMap::new();
             m.insert(field.to_string(), Value::UniversalSet);
@@ -163,6 +179,23 @@ impl Evaluator {
             let mut m = std::collections::BTreeMap::new();
             m.insert(a.to_string(), Value::UniversalSet);
             m.insert(b.to_string(), Value::UniversalSet);
+            Rc::new(Shape {
+                fields: m,
+                predicate: None,
+            })
+        };
+        let make_sig_ps = {
+            let mut m = std::collections::BTreeMap::new();
+            m.insert("input".to_string(), Value::Nature(Nature::Shape));
+            m.insert("result".to_string(), Value::Trait(set_trait));
+            Rc::new(Shape {
+                fields: m,
+                predicate: None,
+            })
+        };
+        let make_proc_sig_ps = {
+            let mut m = std::collections::BTreeMap::new();
+            m.insert("input".to_string(), Value::Nature(Nature::Shape));
             Rc::new(Shape {
                 fields: m,
                 predicate: None,
@@ -182,6 +215,8 @@ impl Evaluator {
             ("_implementation", crate::model::NativeId::TraitsImplementation, two_any("trait", "nature")),
             ("_is_pure", crate::model::NativeId::ComputeIsPure, one_any("v")),
             ("_is_terminating", crate::model::NativeId::ComputeIsTerminating, one_any("v")),
+            ("_make_signature", crate::model::NativeId::ComputeMakeSignature, make_sig_ps),
+            ("_make_procedure_signature", crate::model::NativeId::ComputeMakeProcedureSignature, make_proc_sig_ps),
         ];
         // `_implement` takes 3 args: trait, on, impl
         let mut impl_fields = std::collections::BTreeMap::new();

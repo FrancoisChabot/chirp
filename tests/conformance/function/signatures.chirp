@@ -1,0 +1,37 @@
+// Signatures `sig(params -> result)` and procedure signatures `sig(params)`
+let callback = sig(v: u8 -> string);
+let foo(v: int) => "hello!";
+let cb: callback = foo;
+_expect(cb(v=3) == "hello!");
+
+// Extra defaulted parameters are admitted by a signature
+let with_extra(v: int, prefix: string = "ok") => prefix;
+_expect(with_extra ∈ callback);
+
+// Missing required parameter does not belong
+let binary_sig = sig(a: int, b: int -> int);
+let unary_fn(a: int) => a;
+_expect(unary_fn ∉ binary_sig);
+
+// Procedure signature omits the result constraint
+let log(v: int) => do { _print(v); };
+_expect(log ∈ sig(v: int));
+_expect(log ∉ sig(v: int -> int));
+_expect_stdout("7\n");
+log(7);
+
+// Single-field signatures and constructors
+let apply(f: sig(x: int -> int)) => f(4);
+let one: sig(x: int -> int) = fn(x: int = 0) => x;
+let offset: sig(x: int -> int) = fn(x: int, y: int = 0) => x + y;
+let sum(x: int = 0, y: int = 0) => x + y;
+_expect(sum ∉ sig(x: int -> int));
+_expect(sum ∉ sig(x: int));
+_expect(apply(one) == 4);
+_expect(apply(offset) == 4);
+
+let req = shape { x: int };
+_expect(_make_procedure_signature(req) == sig(x: int));
+_expect(_make_signature(input=req, result=int) == sig(x: int -> int));
+_expect(_make_procedure_signature(req) != _make_signature(input=req, result=_any));
+_expect(_nature_of(sig()) == _signature);

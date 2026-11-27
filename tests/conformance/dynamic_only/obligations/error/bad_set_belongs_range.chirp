@@ -5,8 +5,8 @@ _implement(
     trait=_Set,
     on=BadSet,
     impl=_interface_of(_Set)(BadSet)({
-        belongs = (self: BadSet, v) => true,
-        belongs_range = (self: BadSet, candidates) => {false},
+        belongs = fn(self: BadSet, v) => true,
+        belongs_range = fn(self: BadSet, candidates) => {false},
     })
 );
 

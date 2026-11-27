@@ -1,11 +1,11 @@
-STATUS: BLOCKED (on [callables_refactor.md](callables_refactor.md))
+STATUS: READY TO GO
 
 # Proposal: Inline Result Constraints on Lambdas
 
 > [!Note]
 > This proposal is informational as a standalone design document; its sections are written in normative specification style to show how they integrate into Chapters 1–3, Chapter 5, and Appendix B once adopted.
 
-An inline `: R` constrains the value a function yields on normal completion. Both forms introduced by the [callable refactor](callables_refactor.md#core-syntax) accept it, as in `fn(x: int): int => x * x` and `let square(x: int): int => x * x;`.
+An inline `: R` constrains the value a function yields on normal completion. Both forms in [Core language](../03_core_language.md#lambdas-calls-and-signatures) accept it, as in `fn(x: int): int => x * x` and `let square(x: int): int => x * x;`.
 
 ## 1. Data model impact ([01_data_model.md](../01_data_model.md))
 
@@ -24,10 +24,10 @@ When a lambda literal `fn(params): R => body` is evaluated:
    - Whenever the resulting *computation* is *invoked* and completes normally, it MUST yield a *value* `v` (completing normally without a *value* is an **error**), and `v` MUST *belong* to `R` (with [registry stability](../02_exec_model.md#registry-stability-of-constraints) if the *trait registry* is open and the result is committed to a persistent context; the checked result itself MUST hold in `R_return`).
    - If the *invocation* diverges or **panics**, that outcome propagates unchanged.
 5. In Static Chirp:
-   - The analyzer MUST establish at formation time that the *computation* *belongs* to the *callable set* constructed by `_make_signature(input=P, result=R)`, where `P` is the parameter space. That is, for every valid argument *belonging* to its *parameter space*, the body is a *value producer* and its yielded *value* *belongs* to `R`.
+   - The analyzer MUST establish at formation time that the *computation* *belongs* to the *signature* constructed by `_make_signature(input=P, result=R)`, where `P` is the parameter space. That is, for every valid argument *belonging* to its *parameter space*, the body is a *value producer* and its yielded *value* *belongs* to `R`.
 
 > [!Note]
-> - Requiring `R` to be evaluated in the surrounding scope matches callable-set expressions (`sig(params -> R)` in [03_core_language.md](../03_core_language.md#lambdas-calls-and-callable-sets)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
+> - Requiring `R` to be evaluated in the surrounding scope matches signature expressions (`sig(params -> R)` in [03_core_language.md](../03_core_language.md#lambdas-calls-and-signatures)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
 > - Because `result_space` of a validated result-constrained *computation* is always a *subset* of `R`, any caller immediately observes `R` as an upper bound on the call's *value-range* (and Static Chirp may still refine it further when the body yields a tighter *subset* of `R`).
 
 ---
@@ -47,7 +47,7 @@ The named declaration `let f(params): R => body;` expands to `let f = fn(params)
 
 - **Result-space bounding:** For any *computation* formed with inline result constraint `R`, once established to satisfy `R`, its *value-range* over any valid argument *subset* `P` is bounded by `body_range(P) ∩ R`.
 - **Interaction with `_self` recursion ([recursion.md](recursion.md)):** When a lambda literal `fn(params): R => body` references lexical `_self`, the inline result constraint supplies the *behavioral callable constraint* `C = _make_signature(input=P, result=R)` for its parameter space `P`. For the inductive proof, the analyzer checks `body ∈ R` under the assumption `_self ∈ C`.
-  - If `params` declares defaulted parameters and the body calls `_self` omitting some defaults, the inductive assumption covers every valid call signature admitted by `params` and its defaults (the intersection of callable sets for each subset of defaulted parameters).
+  - If `params` declares defaulted parameters and the body calls `_self` omitting some defaults, the inductive assumption covers every valid call signature admitted by `params` and its defaults (the intersection of signatures for each subset of defaulted parameters).
 
 ---
 

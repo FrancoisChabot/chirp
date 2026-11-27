@@ -1,5 +1,5 @@
 // Re-registering the exact same struct-value implementation is idempotent.
-let Marker = _make_trait((Self: _nature) => struct { code: int });
+let Marker = _make_trait(fn(Self: _nature) => struct { code: int });
 let iface = _interface_of(Marker)(int);
 
 _implement(trait=Marker, on=int, impl=iface({ code = 7 }));

@@ -1,2 +1,2 @@
-let clamp = (min: int, val: int, max: int | min <= max) => val;
+let clamp(min: int, val: int, max: int | min <= max) => val;
 clamp(min=10, val=5, max=2);

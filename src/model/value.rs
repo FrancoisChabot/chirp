@@ -6,7 +6,7 @@ use crate::model::bigint::ChirpInt;
 use crate::model::codepoint::{ChirpString, CodePoint};
 use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
 use crate::model::set::{
-    CallableSet, ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeSet, Record, Shape,
+    ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeSet, Record, Shape, Signature,
     StructInputSet,
 };
 use crate::syntax::{ast, OriginId};
@@ -23,6 +23,7 @@ pub enum NativeId {
     NaturesIsStructNature,
     NaturesConstructionArgs,
     NaturesConstructionDefaults,
+    NaturesResultSpace,
     NaturesConstruct,
 
     TraitsMake,
@@ -45,6 +46,12 @@ pub enum NativeId {
     ComputeLambdaParamSpace,
     ComputeLambdaParamDefaults,
     ComputeLambdaResultSpace,
+    ComputeMakeSignature,
+    ComputeMakeProcedureSignature,
+
+    IntrinsicSetInterfaceFactory,
+    IntrinsicCallableInterfaceFactory,
+    IntrinsicCallableInvokePred,
 
     SetsNaturesInSet,
     SetsEnumerable,
@@ -99,6 +106,7 @@ impl NativeId {
             | NativeId::NaturesIsStructNature
             | NativeId::NaturesConstructionArgs
             | NativeId::NaturesConstructionDefaults
+            | NativeId::NaturesResultSpace
             | NativeId::NaturesConstruct
             | NativeId::TraitsMake
             | NativeId::TraitsInterface
@@ -116,6 +124,11 @@ impl NativeId {
             | NativeId::ComputeLambdaParamSpace
             | NativeId::ComputeLambdaParamDefaults
             | NativeId::ComputeLambdaResultSpace
+            | NativeId::ComputeMakeSignature
+            | NativeId::ComputeMakeProcedureSignature
+            | NativeId::IntrinsicSetInterfaceFactory
+            | NativeId::IntrinsicCallableInterfaceFactory
+            | NativeId::IntrinsicCallableInvokePred
             | NativeId::SetsNaturesInSet
             | NativeId::SetsEnumerable
             | NativeId::SetsFinite
@@ -139,7 +152,8 @@ impl NativeId {
             | NativeId::SetsCoextensive
             | NativeId::SetsIsSet
             | NativeId::BuiltinSetBelongs
-            | NativeId::BuiltinSetBelongsRange => false,
+            | NativeId::BuiltinSetBelongsRange
+            | NativeId::IntrinsicCallableInvokePred => false,
             _ => true,
         }
     }
@@ -172,6 +186,7 @@ impl NativeId {
             NativeId::NaturesIsStructNature => "_is_struct_nature",
             NativeId::NaturesConstructionArgs => "natures.construction_args",
             NativeId::NaturesConstructionDefaults => "natures.construction_defaults",
+            NativeId::NaturesResultSpace => "natures.result_space",
             NativeId::NaturesConstruct => "natures.construct",
             NativeId::TraitsMake => "_make_trait",
             NativeId::TraitsInterface => "_interface_of",
@@ -192,6 +207,11 @@ impl NativeId {
             NativeId::ComputeLambdaParamSpace => "compute.lambda_param_space",
             NativeId::ComputeLambdaParamDefaults => "compute.lambda_param_defaults",
             NativeId::ComputeLambdaResultSpace => "compute.lambda_result_space",
+            NativeId::ComputeMakeSignature => "_make_signature",
+            NativeId::ComputeMakeProcedureSignature => "_make_procedure_signature",
+            NativeId::IntrinsicSetInterfaceFactory => "intrinsic.set_interface_factory",
+            NativeId::IntrinsicCallableInterfaceFactory => "intrinsic.callable_interface_factory",
+            NativeId::IntrinsicCallableInvokePred => "intrinsic.callable_invoke_pred",
             NativeId::SetsNaturesInSet => "_natures_in_set",
             NativeId::SetsEnumerable => "_is_enumerable",
             NativeId::SetsFinite => "_is_finite",
@@ -312,7 +332,7 @@ pub enum Value {
     Computation(Rc<Computation>),
     EnumeratedSet(Rc<EnumeratedSet>),
     Shape(Rc<Shape>),
-    CallableSet(Rc<CallableSet>),
+    Signature(Rc<Signature>),
     PredicateSet(Rc<PredicateSet>),
     ComposedSet(Rc<ComposedSet>),
     RangeSet(Rc<RangeSet>),
@@ -338,7 +358,7 @@ impl Value {
             Value::Computation(_) => Nature::Computation,
             Value::EnumeratedSet(_) => Nature::EnumeratedSet,
             Value::Shape(_) => Nature::Shape,
-            Value::CallableSet(_) => Nature::CallableSet,
+            Value::Signature(_) => Nature::Signature,
             Value::PredicateSet(_) => Nature::PredicateSet,
             Value::ComposedSet(_) => Nature::ComposedSet,
             Value::RangeSet(_) => Nature::RangeSet,
@@ -421,19 +441,25 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
-            Value::CallableSet(cs) => {
-                write!(f, "(")?;
-                for (idx, (k, v)) in cs.input.fields.iter().enumerate() {
+            Value::Signature(sig) => {
+                write!(f, "sig(")?;
+                for (idx, (k, v)) in sig.input.fields.iter().enumerate() {
                     if idx > 0 {
                         write!(f, ", ")?;
                     }
                     write!(f, "{k}: {v}")?;
                 }
-                write!(f, ") ->")?;
-                if let Some(r) = &cs.result {
-                    write!(f, " {r}")?;
+                if sig.input.predicate.is_some() {
+                    write!(f, " | <pred>")?;
                 }
-                Ok(())
+                if let Some(r) = &sig.result {
+                    if sig.input.fields.is_empty() && sig.input.predicate.is_none() {
+                        write!(f, "-> {r}")?;
+                    } else {
+                        write!(f, " -> {r}")?;
+                    }
+                }
+                write!(f, ")")
             }
             Value::PredicateSet(ps) => {
                 write!(f, "{{ {}: {} | <pred> }}", ps.field_name(), ps.domain())

@@ -6,7 +6,7 @@ _expect(false || true);
 _expect(!(false || false));
 
 // Short-circuiting skips side-effecting evaluation of the right-hand side
-let side = () => do {
+let side() => do {
     _print("rhs");
     true
 };

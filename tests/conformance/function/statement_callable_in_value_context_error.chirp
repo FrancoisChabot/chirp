@@ -1,2 +1,2 @@
-let noop = () => do {};
+let noop() => do {};
 let v = noop();

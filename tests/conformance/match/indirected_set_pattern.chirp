@@ -1,7 +1,7 @@
 let even = {x: int | x % 2 == 0};
 let odd = {x: int | x % 2 != 0};
 
-let parity = (n: int) => match (n) {
+let parity(n: int) => match (n) {
     : even => "even",
     : odd => "odd"
 };

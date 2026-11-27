@@ -4,8 +4,8 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, CallableSet, ChirpInt, ComposedSet, Computation, EnumeratedSet, NativeId,
-    Nature, RangeKind, RangeSet, Record, Shape, Value,
+    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, NativeId, Nature,
+    RangeKind, RangeSet, Record, Shape, Signature, Value,
 };
 use crate::syntax::ast::{BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
@@ -124,7 +124,7 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
             p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps))
                 && p.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
         }),
-        ExprKind::CallableSet { params, result, .. } => {
+        ExprKind::Signature { params, result, .. } => {
             params
                 .iter()
                 .all(|p| p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps)))
@@ -399,7 +399,7 @@ fn expr_is_terminating(
                     .as_ref()
                     .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
         }),
-        ExprKind::CallableSet {
+        ExprKind::Signature {
             params: cparams,
             result,
             ..
@@ -649,7 +649,8 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::MathCharLe
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
-        | NativeId::BuiltinSetBelongs => Value::Nature(Nature::Bool),
+        | NativeId::BuiltinSetBelongs
+        | NativeId::IntrinsicCallableInvokePred => Value::Nature(Nature::Bool),
         NativeId::MathIntAdd | NativeId::MathIntSub => Value::Nature(Nature::Int),
         NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
@@ -659,7 +660,14 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
                 Value::Bool(false),
             ]))),
         ]))),
-        NativeId::NaturesNatureOf | NativeId::TraitsMake => Value::Nature(Nature::Nature),
+        NativeId::NaturesNatureOf
+        | NativeId::TraitsMake
+        | NativeId::NaturesResultSpace
+        | NativeId::IntrinsicSetInterfaceFactory
+        | NativeId::IntrinsicCallableInterfaceFactory => Value::Nature(Nature::Nature),
+        NativeId::ComputeMakeSignature | NativeId::ComputeMakeProcedureSignature => {
+            Value::Nature(Nature::Signature)
+        }
         NativeId::NaturesConstructionArgs | NativeId::ComputeLambdaParamSpace => {
             Value::Nature(Nature::Shape)
         }
@@ -1063,7 +1071,7 @@ fn expr_range(
         ExprKind::ShapeExpr { .. } => Value::Nature(Nature::Shape),
         ExprKind::StructDef { .. } | ExprKind::EnumDef { .. } => Value::Nature(Nature::Nature),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
-        ExprKind::CallableSet { .. } => Value::Nature(Nature::CallableSet),
+        ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
         ExprKind::DoBlock { entries, tail } => {
             let mut inner_env = env.clone();
             for s in entries {
@@ -1888,11 +1896,11 @@ fn refine_conjunction_int_interval(
     }
 }
 
-/// Evaluates `candidate ∈ CallableSet` soundly (`02_exec_model.md#establishing-facts`).
-pub fn check_callable_set_belongs(
+/// Evaluates `candidate ∈ Signature` soundly (`02_exec_model.md#establishing-facts`).
+pub fn check_signature_belongs(
     eval: &mut Evaluator,
     candidate: &Value,
-    cs: &CallableSet,
+    cs: &Signature,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
     // 1. Candidate must implement `_Callable` (or be Computation/Nature pre-bootstrap).
@@ -1906,7 +1914,7 @@ pub fn check_callable_set_belongs(
     }
 
     // 2. Check parameter space and defaults compatibility.
-    let (cand_ps, cand_pd) = call::resolve_callable_signature(eval, candidate, span)?;
+    let (cand_ps, cand_pd) = call::resolve_callable_params(eval, candidate, span)?;
 
     // Every field in `cs.input` must exist in `cand_ps`.
     for k in cs.input.fields.keys() {
@@ -1921,6 +1929,16 @@ pub fn check_callable_set_belongs(
         }
     }
 
+    // Single-field signature rule: when `cs.input` declares exactly one field `k` and `cand_ps`
+    // declares additional defaulted fields, `cand_pd` MUST omit a default for `k` so single-arg
+    // calls target `k` unambiguously.
+    if cs.input.fields.len() == 1 && cand_ps.fields.len() > 1 {
+        let k = cs.input.fields.keys().next().unwrap();
+        if cand_pd.0.contains_key(k) {
+            return Ok(false);
+        }
+    }
+
     // Every completed record from `cs.input` + `cand_pd` must belong to `cand_ps`.
     for (k, cs_field_c) in &cs.input.fields {
         let cand_field_c = &cand_ps.fields[k];
@@ -1929,7 +1947,7 @@ pub fn check_callable_set_belongs(
             Some(false) => return Ok(false),
             None => {
                 return Err(eval.trap_error(
-                    format!("cannot establish parameter constraint inclusion for `{k}` in callable set check"),
+                    format!("cannot establish parameter constraint inclusion for `{k}` in signature check"),
                     span,
                 ));
             }
@@ -1943,7 +1961,7 @@ pub fn check_callable_set_belongs(
         };
         if !implied {
             return Err(eval.trap_error(
-                "cannot establish candidate callable's whole-record parameter predicate over callable set input",
+                "cannot establish candidate callable's whole-record parameter predicate over signature input",
                 span,
             ));
         }

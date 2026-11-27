@@ -8,7 +8,7 @@ fn closures_capture_by_value_and_isolate_mutations() {
     let out = run_core_stdout(
         r#"
         let mut delta: int = 5;
-        let make_adder = (d: int) => (x: int) => x + d;
+        let make_adder(d: int) => fn(x: int) => x + d;
         let add_five = make_adder(delta);
         delta = 100;
         _print(add_five(10));
@@ -22,7 +22,7 @@ fn closures_capture_by_value_and_isolate_mutations() {
     expect_core_error(
         r#"
         let mut x = 1;
-        let bad = () => do { x = 2; };
+        let bad() => do { x = 2; };
         bad();
         "#,
     );
@@ -48,7 +48,7 @@ fn structs_defaults_invariants_and_origins() {
         _print(v.z);
         _print(vec3 == other_vec3);
 
-        let vec3_of = (T: _nature) => struct { x: T, y: T, z: T };
+        let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
         _print(vec3_of(int) == vec3_of(int));
         _print(vec3_of(int) == vec3_of(char));
         let v1 = vec3_of(int)({x=0, y=1, z=2});
@@ -85,7 +85,7 @@ fn enums_and_match_exhaustive() {
         let signals = enum { red, green, blue };
         _print(colors.green ∈ colors);
         _print(signals.red == colors.red);
-        let describe = (c: colors) => match (c) {
+        let describe(c: colors) => match (c) {
             colors.red => "red",
             colors.green => "green",
             : colors => "blue",
@@ -227,9 +227,9 @@ fn composed_set_short_circuit_exact() {
 fn single_argument_calls_and_value_context_rules() {
     let out = run_core_stdout(
         r#"
-        let square = (x: int) => x * x;
-        let greet  = (name: string = "world") => name;
-        let inc    = (x: int, step: int = 1) => x + step;
+        let square(x: int) => x * x;
+        let greet(name: string = "world") => name;
+        let inc(x: int, step: int = 1) => x + step;
         let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
 
         _print(square(5));
@@ -240,7 +240,7 @@ fn single_argument_calls_and_value_context_rules() {
         _print(v.y);
 
         // Statement call discards NoValue cleanly
-        let report = (v: int) => do { _print(v); };
+        let report(v: int) => do { _print(v); };
         report(42);
         "#,
     );
@@ -249,7 +249,7 @@ fn single_argument_calls_and_value_context_rules() {
     // Two defaulted parameters -> ambiguous single-arg call is an error
     expect_core_error(
         r#"
-        let sum2 = (a: int = 0, b: int = 0) => a + b;
+        let sum2(a: int = 0, b: int = 0) => a + b;
         sum2(5);
         "#,
     );
@@ -257,7 +257,7 @@ fn single_argument_calls_and_value_context_rules() {
     // NoValue in a value context traps with error
     expect_core_error(
         r#"
-        let report = (v: int) => do { _print(v); };
+        let report(v: int) => do { _print(v); };
         let x = report(1);
         "#,
     );
@@ -392,14 +392,14 @@ fn comparison_sets_and_one_sided_ranges() {
         _print("hello" ∈ >=3);
 
         // Spec examples and match selectors
-        let safe_div = (num: int, den: int ∩ !=0) => num / den;
+        let safe_div(num: int, den: int ∩ !=0) => num / den;
         let adult_age = >=18;
-        let between = (lo: int, hi: int) => (>=lo) ∩ (<hi);
+        let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
         _print(safe_div(num=20, den=-4));
         _print(18 ∈ adult_age && !(17 ∈ adult_age));
         _print(5 ∉ between(lo=0, hi=5) && 4 ∈ between(lo=0, hi=5));
 
-        let classify_len = (n: int) => match (n) {
+        let classify_len(n: int) => match (n) {
             : ==0 => "empty",
             : >6  => "overlong",
             : _any => "ok",
@@ -427,6 +427,106 @@ fn comparison_sets_and_one_sided_ranges() {
     expect_core_error("<=true;");
 
     // Operand completing without a value is an error
-    expect_core_error("let noop = () => do {}; ==noop();");
-    expect_core_error("let safe_div = (num: int, den: int ∩ !=0) => num / den; safe_div(num=1, den=0);");
+    expect_core_error("let noop() => do {}; ==noop();");
+    expect_core_error("let safe_div(num: int, den: int ∩ !=0) => num / den; safe_div(num=1, den=0);");
+}
+
+#[test]
+fn signatures_constructors_omitted_any_and_single_field_rules() {
+    let out = run_core_stdout(
+        r#"
+        // Omitted constraints equal `_any`
+        _print(sig(x) == sig(x: _any));
+        _print((fn(x) => x) ∈ sig(x: _any -> _any));
+        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == shape { x: _any });
+        _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
+
+        // Signature constructors and `_signature` nature
+        let req = shape { x: int };
+        let proc_s = _make_procedure_signature(req);
+        let val_s = _make_signature(input=req, result=int);
+        let any_s = _make_signature(input=req, result=_any);
+        _print(proc_s == sig(x: int));
+        _print(val_s == sig(x: int -> int));
+        _print(proc_s != any_s);
+        _print(_nature_of(sig()) == _signature);
+
+        // Single-field signature rule & abstract single-field call
+        let apply(f: sig(x: int -> int)) => f(4);
+        let one: sig(x: int -> int) = fn(x: int = 0) => x;
+        let offset: sig(x: int -> int) = fn(x: int, y: int = 0) => x + y;
+        let sum(x: int = 0, y: int = 0) => x + y;
+        _print(one ∈ sig(x: int));
+        _print(offset ∈ sig(x: int));
+        _print(sum ∈ sig(x: int -> int));
+        _print(sum ∈ sig(x: int));
+        _print(sum ∈ _make_procedure_signature(shape { x: int }));
+        _print(apply(one));
+        _print(apply(offset));
+
+        // Statement-only callable belongs to `sig()` but not `sig(-> _any)`
+        let say_yo = fn() => _print("yo");
+        _print(say_yo ∈ sig());
+        _print(say_yo ∈ sig(-> _any));
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "true\ntrue\ntrue\ntrue\n",
+            "true\ntrue\ntrue\ntrue\n",
+            "true\ntrue\nfalse\nfalse\nfalse\n4\n4\n",
+            "true\nfalse\n",
+        )
+    );
+
+    // Reject assigning multi-defaulted callable to single-field signature
+    expect_core_error(
+        r#"
+        let sum(x: int = 0, y: int = 0) => x + y;
+        let bad: sig(x: int -> int) = sum;
+        "#,
+    );
+
+    // Reject assigning statement-only callable to `sig(-> _any)`
+    expect_core_error(
+        r#"
+        let bad: sig(-> _any) = fn() => _print("yo");
+        "#,
+    );
+
+    // `_make_signature` / `_make_procedure_signature` argument validation errors
+    expect_core_error("_make_signature(input=shape { x: int });");
+    expect_core_error("_make_signature(input=shape { x: int }, result=123);");
+    expect_core_error("_make_signature(input=int, result=int);");
+    expect_core_error("_make_signature(input=shape { x: int }, result=int, extra=1);");
+    expect_core_error("_make_procedure_signature(int);");
+
+    // Built-in `_Set` and `_Callable` implementations cannot be overridden
+    expect_core_error(
+        r#"
+        _implement(
+            trait=_Set,
+            on=_nature,
+            impl=_interface_of(_Set)(_nature)({
+                belongs = fn(self: _nature, v) => false,
+                belongs_range = fn(self: _nature, candidates: _Set) => {false},
+            })
+        );
+        "#,
+    );
+    expect_core_error(
+        r#"
+        _implement(
+            trait=_Callable,
+            on=_lambda,
+            impl=_interface_of(_Callable)(_lambda)({
+                param_space = fn(self: _lambda) => shape {},
+                param_defaults = fn(self: _lambda) => {},
+                result_space = fn(self: _lambda, params: _Set) => _any,
+                invoke = fn(self: _lambda, params) => 0,
+            })
+        );
+        "#,
+    );
 }

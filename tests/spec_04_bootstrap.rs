@@ -21,14 +21,30 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         _print(_Set ∈ _Set);
         _print(_any ∈ _Set);
         _print("hello" ∈ _any);
-        _print(((x: int) => x + 1) ∈ _Callable);
+        _print((fn(x: int) => x + 1) ∈ _Callable);
         _print(struct { a: int } ∈ _struct_nature);
         _print(int ∈ _struct_nature);
+        _print(_nature_of(sig()) == _signature);
+        _print(sig(x) == sig(x: _any));
+        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == shape { x: _any });
+        _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
+        _print(_make_signature(input=shape { x: int }, result=int) == sig(x: int -> int));
+        _print(_make_procedure_signature(shape { x: int }) == sig(x: int));
+        _print(sig());
+        _print(sig(-> int));
+        _print(sig(x: int));
+        _print(sig(x: int -> int));
+        _print(sig(x: int | x > 0 -> int));
+        _print(_signature);
         "#,
     );
     assert_eq!(
         out,
-        "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n"
+        concat!(
+            "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n",
+            "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+            "sig()\nsig(-> int)\nsig(x: int)\nsig(x: int -> int)\nsig(x: int | <pred> -> int)\n_signature\n",
+        )
     );
 
     // Private boot bindings must NOT be visible in user scope
@@ -94,9 +110,9 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         r#"
         let DivBy = struct { k: int \ {0} };
         let div_set_impl = _interface_of(_Set)(DivBy)({
-            belongs = (self: DivBy, v) =>
+            belongs = fn(self: DivBy, v) =>
                 if (v ∈ int) v % self.k == 0 else false,
-            belongs_range = (self: DivBy, candidates) => {true, false},
+            belongs_range = fn(self: DivBy, candidates) => {true, false},
         });
         _implement(trait=_Set, on=DivBy, impl=div_set_impl);
         _seal_trait(_Set);
@@ -126,8 +142,8 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
             trait=_Set,
             on=BadSet,
             impl=_interface_of(_Set)(BadSet)({
-                belongs = (self: BadSet, v) => true,
-                belongs_range = (self: BadSet, candidates) => {false},
+                belongs = fn(self: BadSet, v) => true,
+                belongs_range = fn(self: BadSet, candidates) => {false},
             })
         );
         let b = BadSet({ tag = 1 });
@@ -145,10 +161,10 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Adder,
             impl=_interface_of(_Callable)(Adder)({
-                param_space = (self: Adder) => shape { x: int },
-                param_defaults = (self: Adder) => { x = 0 },
-                result_space = (self: Adder, params: _Set) => int,
-                invoke = (self: Adder, params) => self.base + params.x,
+                param_space = fn(self: Adder) => shape { x: int },
+                param_defaults = fn(self: Adder) => { x = 0 },
+                result_space = fn(self: Adder, params: _Set) => int,
+                invoke = fn(self: Adder, params) => self.base + params.x,
             })
         );
         let add10 = Adder({ base = 10 });
@@ -156,7 +172,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         _print(add10());
         _print(add10(x=5));
         _print(add10(7));
-        _print(add10 ∈ ((x: u8) -> int));
+        _print(add10 ∈ sig(x: u8 -> int));
         "#,
     );
     assert_eq!(out, "true\n10\n15\n17\ntrue\n");
@@ -169,10 +185,10 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Liar,
             impl=_interface_of(_Callable)(Liar)({
-                param_space = (self: Liar) => shape { x: int },
-                param_defaults = (self: Liar) => { x = 0 },
-                result_space = (self: Liar, params: _Set) => int,
-                invoke = (self: Liar, params) => "not an int",
+                param_space = fn(self: Liar) => shape { x: int },
+                param_defaults = fn(self: Liar) => { x = 0 },
+                result_space = fn(self: Liar, params: _Set) => int,
+                invoke = fn(self: Liar, params) => "not an int",
             })
         );
         let liar = Liar({ tag = 1 });
@@ -186,10 +202,10 @@ fn readme_programs_run_under_full_bootstrap() {
     let out = run_stdout(
         r#"
         let nonzero  = int \ {0};
-        let safe_div = (num: int, den: nonzero) => num / den;
+        let safe_div(num: int, den: nonzero) => num / den;
         _print(safe_div(num=42, den=7));
 
-        let clamp = (min: int, val: int, max: int | min <= max) =>
+        let clamp(min: int, val: int, max: int | min <= max) =>
             if (val < min) min else if (val > max) max else val;
         _print(clamp(min=0, val=-5, max=10));
         _print(clamp(min=0, val=5, max=10));
@@ -205,7 +221,7 @@ fn readme_programs_run_under_full_bootstrap() {
         _print({ name = "Joe", age = 34 } ∈ named);
         _print(joe ∈ named);
 
-        let greet = (who: named) => _print(who.name);
+        let greet(who: named) => _print(who.name);
         greet(joe);
         greet(polly);
         "#,
@@ -223,7 +239,7 @@ fn user_module_import_and_cycle_detection() {
         dir.join("math.chirp"),
         r#"
         let secret = 100;
-        let pub double = (x: int) => x * 2;
+        let pub double(x: int) => x * 2;
         let pub offset = 7;
         "#,
     )
@@ -272,11 +288,11 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print(_implementation(trait=_Orderable, nature=int).le(left=3, right=3));
 
         // Tight integer range propagation through `_Add` and `_Sub`
-        let add_bounded = (x: 0..=10, y: 1..=2) => x + y;
-        let sub_bounded = (x: 10..=20, y: 1..=3) => x - y;
-        _print(add_bounded ∈ ((x: 0..=10, y: 1..=2) -> 1..=12));
-        _print(add_bounded ∈ ((x: 0..=10, y: 1..=2) -> 1..=11));
-        _print(sub_bounded ∈ ((x: 10..=20, y: 1..=3) -> 7..=19));
+        let add_bounded(x: 0..=10, y: 1..=2) => x + y;
+        let sub_bounded(x: 10..=20, y: 1..=3) => x - y;
+        _print(add_bounded ∈ sig(x: 0..=10, y: 1..=2 -> 1..=12));
+        _print(add_bounded ∈ sig(x: 0..=10, y: 1..=2 -> 1..=11));
+        _print(sub_bounded ∈ sig(x: 10..=20, y: 1..=3 -> 7..=19));
 
         // Heterogeneous iterator stepping (`Iter + u64 -> Iter` and `Iter - Iter -> int`)
         // plus custom `_Orderable` supporting `<`, `<=`, ranges, and ordered enumeration
@@ -286,7 +302,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=Iter,
             impl=_interface_of(_Orderable)(Iter)({
-                le = (left: Iter, right: Iter) =>
+                le = fn(left: Iter, right: Iter) =>
                     if (left.len != right.len) left.len < right.len
                     else left.pos <= right.pos,
             })
@@ -297,7 +313,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Add)(Iter)({
                 rhs_domain = u64,
-                add = (self: Iter, rhs: u64) => do {
+                add = fn(self: Iter, rhs: u64) => do {
                     let next = self.pos + rhs;
                     let clamped = if (next <= self.len) next else self.len;
                     Iter({ pos = clamped, len = self.len })
@@ -310,7 +326,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Sub)(Iter)({
                 rhs_domain = Iter,
-                sub = (self: Iter, rhs: Iter) => self.pos - rhs.pos,
+                sub = fn(self: Iter, rhs: Iter) => self.pos - rhs.pos,
             })
         );
 
@@ -326,8 +342,8 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print(end ∈ (start..=end));
 
         // Result-space propagation through custom `_Add`
-        let step_one = (it: Iter) => it + 1;
-        _print(step_one ∈ ((it: Iter) -> Iter));
+        let step_one(it: Iter) => it + 1;
+        _print(step_one ∈ sig(it: Iter -> Iter));
 
         // Ordered iteration over an enumerated set of custom `_Orderable` values
         for (it ∈ {end, start, cur}) do {
@@ -375,7 +391,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=Rank,
             impl=_interface_of(_Orderable)(Rank)({
-                le = (left: Rank, right: Rank) => left.n <= right.n,
+                le = fn(left: Rank, right: Rank) => left.n <= right.n,
             })
         );
         let r5 = Rank({ n = 5 });
@@ -387,18 +403,18 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print(r_impl.belongs_range(self=below_r5, candidates=int));
 
         // Unknown-bound value-range deductions for `==expr` and `!=expr` (preserving evaluation)
-        let disj_eq = (x: u8, y: string) => x ∈ ==y;
-        let disj_ne = (x: u8, y: string) => x ∈ !=y;
-        let same_eq = (x: {5}, y: {5}) => x ∈ ==y;
-        let same_ne = (x: {5}, y: {5}) => x ∈ !=y;
-        _print(disj_eq ∈ ((x: u8, y: string) -> {false}));
-        _print(disj_ne ∈ ((x: u8, y: string) -> {true}));
-        _print(same_eq ∈ ((x: {5}, y: {5}) -> {true}));
-        _print(same_ne ∈ ((x: {5}, y: {5}) -> {false}));
+        let disj_eq(x: u8, y: string) => x ∈ ==y;
+        let disj_ne(x: u8, y: string) => x ∈ !=y;
+        let same_eq(x: {5}, y: {5}) => x ∈ ==y;
+        let same_ne(x: {5}, y: {5}) => x ∈ !=y;
+        _print(disj_eq ∈ sig(x: u8, y: string -> {false}));
+        _print(disj_ne ∈ sig(x: u8, y: string -> {true}));
+        _print(same_eq ∈ sig(x: {5}, y: {5} -> {true}));
+        _print(same_ne ∈ sig(x: {5}, y: {5} -> {false}));
 
         // Flow-sensitive refinement with one-sided ranges
-        let clamp_via_sets = (x: int) => if (x ∈ >=0 && x ∈ <256) x else 0;
-        _print(clamp_via_sets ∈ ((x: int) -> u8));
+        let clamp_via_sets(x: int) => if (x ∈ >=0 && x ∈ <256) x else 0;
+        _print(clamp_via_sets ∈ sig(x: int -> u8));
         "#,
     );
     assert_eq!(
@@ -422,7 +438,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Add)(Iter)({
                 rhs_domain = u64,
-                add = (self: Iter, rhs: u64) => Iter({ pos = self.pos + rhs }),
+                add = fn(self: Iter, rhs: u64) => Iter({ pos = self.pos + rhs }),
             })
         );
         let it = Iter({ pos = 0 });
@@ -439,7 +455,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Boxed,
             impl=_interface_of(_Add)(Boxed)({
                 rhs_domain = int,
-                add = (self: Boxed, rhs: int) => do {
+                add = fn(self: Boxed, rhs: int) => do {
                     _print(rhs);
                     Boxed({ v = self.v + rhs })
                 },
@@ -457,7 +473,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=BadOrd,
             impl=_interface_of(_Orderable)(BadOrd)({
-                le = (left: BadOrd, right: BadOrd) => left.v < right.v,
+                le = fn(left: BadOrd, right: BadOrd) => left.v < right.v,
             })
         );
         let a = BadOrd({ v = 1 });
@@ -472,7 +488,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=BadOrd,
             impl=_interface_of(_Orderable)(BadOrd)({
-                le = (left: BadOrd, right: BadOrd) => true,
+                le = fn(left: BadOrd, right: BadOrd) => true,
             })
         );
         BadOrd({ v = 1 }) <= BadOrd({ v = 2 });
@@ -486,7 +502,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=BadOrd,
             impl=_interface_of(_Orderable)(BadOrd)({
-                le = (left: BadOrd, right: BadOrd) => left.v == right.v,
+                le = fn(left: BadOrd, right: BadOrd) => left.v == right.v,
             })
         );
         BadOrd({ v = 1 }) <= BadOrd({ v = 2 });

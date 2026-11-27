@@ -1,5 +1,5 @@
 // Short-circuit `||` discards open-trait absence from a false left branch when the right branch holds permanently.
-let OpenT = _make_trait((Self: _nature) => struct { k: int });
+let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
 
 let Stable = struct {
     x: int | (x ∈ OpenT) || (x ∈ u8)

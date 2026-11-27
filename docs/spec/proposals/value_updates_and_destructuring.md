@@ -152,7 +152,7 @@ Semantics of `let <destructure-modifiers> { item_1, ..., item_n } = expr;`:
 
 ```chirp
 // Functional struct update eliminates manual field copying:
-let advance = (cur: Cursor, count: u64 = 1) => do {
+let advance(cur: Cursor, count: u64 = 1) => do {
     let next = cur.pos + count;
     let clamped = if (next <= str.len(cur.src)) next else str.len(cur.src);
     Cursor({ ..cur, pos = clamped })
@@ -164,7 +164,7 @@ let ScannerState = struct {
     line: u64 = 1,
 };
 
-let skip_ws = (initial: ScannerState) => do {
+let skip_ws(initial: ScannerState) => do {
     let mut state: ScannerState = initial;
     while (state.cur ∈ @whitespace) do {
         if (*state.cur == '\n') do {
@@ -176,7 +176,7 @@ let skip_ws = (initial: ScannerState) => do {
 };
 
 // Destructuring multi-value immutable returns cleanly:
-let pub lex = (src: string) => do {
+let pub lex(src: string) => do {
     let mut cur: str.Iter = str.Iter({ src = src });
     let mut tokens: vec.Vec(Token) = vec.empty(Token);
     let mut errors: vec.Vec(LexError) = vec.empty(LexError);

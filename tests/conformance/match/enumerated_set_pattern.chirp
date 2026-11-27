@@ -1,4 +1,4 @@
-let classify = (n: int) => match (n) {
+let classify(n: int) => match (n) {
     : {1, 2, 3} => "small",
     : {4, 5, 6} => "big",
     : _any => "unknown"

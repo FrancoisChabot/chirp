@@ -1,9 +1,9 @@
 // Parameter defaults and whole-record `| predicate` parameter invariants
-let add = (a: int, b: int, c: int = 0) => a + b + c;
+let add(a: int, b: int, c: int = 0) => a + b + c;
 _expect(add(a=1, b=2, c=3) == 6);
 _expect(add(a=1, b=2) == 3);
 
-let clamp = (min: int = 0, val: int, max: int = 100 | min <= max) =>
+let clamp(min: int = 0, val: int, max: int = 100 | min <= max) =>
     if (val < min) min else if (val > max) max else val;
 
 _expect(clamp(50) == 50);

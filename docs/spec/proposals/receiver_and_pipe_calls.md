@@ -41,7 +41,7 @@ Evaluation proceeds as follows:
 > [!Note]
 > - When `n = 0` (`callee(arg0)`), this rule reduces identically to the existing single-argument call rule.
 > - Because at most one unnamed argument is ever permitted, parameter declaration order never influences resolution—*shapes* remain completely unordered.
-> - Just as with single-argument calls, calling through an abstract *callable set* constraint such as `(a: int, b: int) -> int` cannot rely on a leading unnamed argument in Static Chirp when matching *callables* may carry extra defaulted parameters; use named arguments in that case, or call known *callables* directly.
+> - Just as with single-argument calls, calling through a multi-field *signature* constraint such as `sig(a: int, b: int -> int)` cannot rely on a leading unnamed argument in Static Chirp when matching *callables* may carry extra defaulted parameters; use named arguments in that case, or call known *callables* directly.
 
 ### Pipe operator (`|>`)
 
@@ -99,8 +99,8 @@ The core language rule in [Pipe operator](#pipe-operator-) restricts the right-h
 > All examples below are informational.
 
 ```chirp
-let peek_at = (cur: Cursor, offset: u64) => ...;
-let advance = (cur: Cursor, count: u64 = 1) => ...;
+let peek_at(cur: Cursor, offset: u64) => ...;
+let advance(cur: Cursor, count: u64 = 1) => ...;
 
 // Leading unnamed argument eliminates `cur=cur`, `list=tokens`, `src=cur.src`:
 peek_at(cur, offset=1);
@@ -119,11 +119,11 @@ tokens = tokens |> vec.push(item=step.item);
 let step = raw_cur |> skip_trivia |> scan_next;
 
 // Piping into a returned callable uses explicit parentheses (no ambiguity):
-let make_adder = (delta: int) => (x: int) => x + delta;
+let make_adder(delta: int) => fn(x: int) => x + delta;
 let eight = 5 |> (make_adder(3)); // 8
 
 // Ambiguous cases remain errors (preserving unordered shapes):
-let sum3 = (a: int, b: int, c: int = 0) => a + b + c;
+let sum3(a: int, b: int, c: int = 0) => a + b + c;
 sum3(1, c=2);     // error: remaining required parameters are {a, b} (2 fields)
 sum3(1, b=2);     // OK: remaining required parameter is {a} (`c` defaults to 0)
 sum3(1, b=2, c=3);// OK: sole remaining parameter is {a}

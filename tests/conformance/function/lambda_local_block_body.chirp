@@ -1,4 +1,4 @@
-let add_one = (x: int) => do {
+let add_one(x: int) => do {
     let one: int = 1;
     x + one
 };

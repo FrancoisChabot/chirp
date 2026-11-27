@@ -26,7 +26,10 @@
 <loop-head> ::= "while" "(" <expression> ")" | "for" "(" IDENT "∈" <expression> ")"
 
 <declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
+                | <named-function>
+<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> "=>" <statement>
 <modifiers> ::= ε | "mut" | "pub" | "final" | "pub" "final"
+<fn-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <constraint> ::= ε | ":" <expression>
 <default> ::= ε | "=" <expression>
 
@@ -60,13 +63,15 @@
             | <braced-literal> | <struct-definition> | <enum-definition>
             | <shape-expression> | <value-block>
             | <if-head> <expression> "else" <expression> | <value-match>
-            | <signature> "=>" <statement> | <callable-params> "->" <expression>
-            | <callable-params> "->"
+            | <lambda-literal> | <signature-expression>
 
-<signature> ::= "(" ")" | "(" <parameters> <record-tail> ")"
+<lambda-literal> ::= "fn" <parameter-list> "=>" <statement>
+<signature-expression> ::= "sig" "(" <signature-input> <signature-result> ")"
+<signature-input> ::= ε | <required-parameters> <record-tail>
+<signature-result> ::= ε | "->" <expression>
+<parameter-list> ::= "(" ")" | "(" <parameters> <record-tail> ")"
 <parameters> ::= <parameter> | <parameter> "," <parameters>
 <parameter> ::= IDENT <constraint> <default>
-<callable-params> ::= "(" ")" | "(" <required-parameters> <record-tail> ")"
 <required-parameters> ::= <required-parameter> | <required-parameter> "," <required-parameters>
 <required-parameter> ::= IDENT <constraint>
 <arguments> ::= ε | <expression> <trailing-comma> | <fields> <trailing-comma>

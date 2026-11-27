@@ -19,10 +19,10 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
     let (res, stdout) = run_with_config(
         r#"
         let r = { x: _Set | !(x ∈ x) };
-        let probe = () => r ∈ r;
+        let probe() => r ∈ r;
         let ps_impl = _implementation(trait=_Set, nature=_nature_of(r));
         _print(ps_impl.belongs_range(self=r, candidates={r}));
-        _print(probe ∈ (() -> bool));
+        _print(probe ∈ sig(-> bool));
         "#,
         cfg.clone(),
     );
@@ -32,7 +32,7 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
     let (probe_res, _) = run_with_config(
         r#"
         let r = { x: _Set | !(x ∈ x) };
-        let probe = () => r ∈ r;
+        let probe() => r ∈ r;
         probe();
         "#,
         cfg,
@@ -76,7 +76,7 @@ fn error_vs_panic_matrix() {
     expect_error("let x = 1; x = 2;");
     expect_error("_promise(0);");
     expect_error("match (10) { 1 => 1, 2 => 2 };");
-    expect_error("let f = () => do {}; let v = f();");
+    expect_error("let f() => do {}; let v = f();");
     expect_error("break;");
     expect_error("continue;");
 }
@@ -90,7 +90,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
         .eval_source(
             "<stage>",
             r#"
-            let T = _make_trait((Self: _nature) => struct { tag: int });
+            let T = _make_trait(fn(Self: _nature) => struct { tag: int });
             let t_int = _interface_of(T)(int);
             _implement(trait=T, on=int, impl=t_int({ tag = 42 }));
             "#,
@@ -136,7 +136,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
         .eval_source(
             "<post-freeze-new-trait>",
             r#"
-            let U = _make_trait((Self: _nature) => struct { id: int });
+            let U = _make_trait(fn(Self: _nature) => struct { id: int });
             _implement(trait=U, on=int, impl=_interface_of(U)(int)({ id = 1 }));
             "#,
         )
@@ -216,20 +216,20 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
     let out = run_stdout(
         r#"
         // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
-        let clamp_u8 = (val: int) => if (val >= 0 && val <= 255) val else 0;
-        _print(clamp_u8 ∈ ((val: int) -> u8));
+        let clamp_u8(val: int) => if (val >= 0 && val <= 255) val else 0;
+        _print(clamp_u8 ∈ sig(val: int -> u8));
 
         // `∉` true-branch and false-branch refinements
-        let non_zero = (x: u8) => if (x ∉ {0}) x else 1;
-        _print(non_zero ∈ ((x: u8) -> (1..=255)));
+        let non_zero(x: u8) => if (x ∉ {0}) x else 1;
+        _print(non_zero ∈ sig(x: u8 -> (1..=255)));
 
         // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
-        let collapse_low = (x: 0..=2) => if (x == 0 || x == 1) 10 else x;
-        _print(collapse_low ∈ ((x: 0..=2) -> {2, 10}));
+        let collapse_low(x: 0..=2) => if (x == 0 || x == 1) 10 else x;
+        _print(collapse_low ∈ sig(x: 0..=2 -> {2, 10}));
 
         // Short-circuit `||` discards open-trait absence from a false left operand
         // when the right operand holds permanently!
-        let OpenT = _make_trait((Self: _nature) => struct { k: int });
+        let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
         let Stable = struct {
             x: int | (x ∈ OpenT) || (x ∈ u8)
         };
@@ -246,7 +246,7 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
     // Relying on `x ∉ OpenT` for a persistent struct construction still traps while `OpenT` is open!
     expect_error(
         r#"
-        let OpenT = _make_trait((Self: _nature) => struct { k: int });
+        let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
         let Unstable = struct {
             x: int | x ∉ OpenT
         };

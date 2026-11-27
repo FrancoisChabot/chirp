@@ -63,9 +63,9 @@ impl Shape {
     }
 }
 
-/// Set of callables `(params) -> [result]`.
+/// Signature set `sig(params [-> result])`.
 #[derive(Debug, Clone)]
-pub struct CallableSet {
+pub struct Signature {
     pub input: Rc<Shape>,
     pub result: Option<Value>,
 }

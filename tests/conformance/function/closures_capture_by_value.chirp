@@ -1,6 +1,6 @@
 // Lambdas and constructed sets capture outer bindings by value at evaluation time.
 let mut delta: int = 5;
-let add_five = (x: int) => x + delta;
+let add_five(x: int) => x + delta;
 let div_by_delta = { x: int | x % delta == 0 };
 
 delta = 99;
@@ -8,7 +8,7 @@ _expect(add_five(10) == 15);
 _expect(15 ∈ div_by_delta);
 _expect(99 ∉ div_by_delta);
 
-let make_adder = (d: int) => (x: int) => x + d;
+let make_adder(d: int) => fn(x: int) => x + d;
 _expect(make_adder(5) == make_adder(5));
 _expect(make_adder(5) != make_adder(6));
 _expect(make_adder(7)(3) == 10);

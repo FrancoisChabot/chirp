@@ -30,7 +30,7 @@ A *binding* holds a single *value* for the duration of its lifetime.
 
 On initialization, reassignment, struct slot binding, or lambda parameter binding, the supplied value MUST belong to the target constraint. The binding holds that value. This rule also applies when a slot or parameter takes its default value.
 
-For construction and parameter binding, Dynamic Chirp checks the [whole-record predicate](01_data_model.md#shapes) on the completed candidate after the slot or field checks. Static Chirp MUST establish that validation cannot encounter an **error** on any reachable construction or call. Each reached slot, field, or predicate test must yield true whenever it returns normally. A proof of mathematical belonging alone does not license skipping a test that could diverge or **panic**. Once a value is known to be an instance, its invariant holds for its member values. Likewise, once a value is known to belong to a [shape](01_data_model.md#shapes), its declared fields or members satisfy their field constraints and the shape's predicate, if present, holds for their values. Thus the body of `(T: _nature, x | x ∈ T) => x` may rely on `x ∈ T`. After reassignment, facts about the binding must hold for its new value.
+For construction and parameter binding, Dynamic Chirp checks the [whole-record predicate](01_data_model.md#shapes) on the completed candidate after the slot or field checks. Static Chirp MUST establish that validation cannot encounter an **error** on any reachable construction or call. Each reached slot, field, or predicate test must yield true whenever it returns normally. A proof of mathematical belonging alone does not license skipping a test that could diverge or **panic**. Once a value is known to be an instance, its invariant holds for its member values. Likewise, once a value is known to belong to a [shape](01_data_model.md#shapes), its declared fields or members satisfy their field constraints and the shape's predicate, if present, holds for their values. Thus the body of `fn(T: _nature, x | x ∈ T) => x` may rely on `x ∈ T`. After reassignment, facts about the binding must hold for its new value.
 
 During staging, initialization, reassignment, construction, and invocation admission MUST establish [registry stability](#registry-stability-of-constraints) for persistent bindings, slots, and invariants as applicable. Invoking a shape's whole-record predicate during a belonging test uses [transient bindings](#transient-evaluation-of-predicates). Branch tests can use the current registry. A refinement MUST still hold in the state where it is used. If an intervening call could invalidate it through registration, sealing, or freezing, it must be re-established.
 
@@ -39,7 +39,7 @@ Static analysis uses the frozen registry. For a given trait and nature, both the
 ```chirp
 let vec3 = struct { x: int = 0, y: int, z: int = 0 };
 let fields = {y=1};
-let depth = (p: vec3) => p.z;
+let depth(p: vec3) => p.z;
 
 fields ∈ vec3;                         // false
 depth(fields);                         // error
@@ -86,7 +86,7 @@ Given a *shape* `H`, a *record* of defaults `D` (mapping a subset of `H`'s decla
 > In Dynamic Chirp, encountering an **error** traps without returning control; Static Chirp rejects programs with reachable **errors**.
 
 ```chirp
-let keep = (T: _nature, x | x ∈ T) => x;
+let keep(T: _nature, x | x ∈ T) => x;
 keep(T=int, x=3);       // the argument belongs to the parameter space
 keep(T=int, x="abc");   // error: the invariant `x ∈ T` does not hold
 ```
@@ -136,7 +136,7 @@ _implement(
     on=int,
     impl=int_addition({
         zero = 0,
-        add = (left: int, right: int) => left + right
+        add = fn(left: int, right: int) => left + right
     })
 );
 ```
@@ -181,13 +181,13 @@ let inline_shape = shape { x: D | x != 0 };
 {x=42} ∈ inline_shape;                               // true
 
 // Extracted helper with a registry-stable parameter constraint: succeeds while T is open
-let non_zero = (x) => x != 0;
+let non_zero(x) => x != 0;
 let ok_shape = shape { x: D | non_zero(x) };
 {x=42} ∈ ok_shape;                                   // true
 
 // Extracted helper repeating D on its parameter: error while T is open, because
 // calling non_zero_d admits its argument and binds x: D under ordinary registry stability
-let non_zero_d = (x: D) => x != 0;
+let non_zero_d(x: D) => x != 0;
 let err_shape = shape { x: D | non_zero_d(x) };
 {x=42} ∈ err_shape;                                  // error until T is sealed
 ```
@@ -198,7 +198,7 @@ While the *trait registry* is open, effectful *invocations* can transition the e
 
 - Purity and side-effects: Registration, sealing, and freezing are *side-effects*. Reading the *trait registry*—including looking up or resolving a registry-stable *interface*—is not a *side-effect*. A *pure* *callable*'s outcome depends only on the *callable*, its *argument*, and the current state of the *trait registry* (and its `R_return` is always `R_entry`). A *predicate*'s guarantees hold in each registry state.
 - Value-ranges: For any entry state `R_entry` and any *subset* `P` of the *parameter space*, let `S` be any reported *value-range* over `P` in `R_entry`. For every *argument* *belonging* to `P` in `R_entry` whose *invocation* starting in `R_entry` completes normally in `R_return` yielding `v`, `v` *belongs* to `S` in `R_return`. Upon normal return, the caller may rely on `v ∈ S` holding in `R_return`; retaining that fact in a persistent *binding*, in a *struct-value*, or across subsequent effectful *invocations* is governed by [Registry stability of constraints](#registry-stability-of-constraints) in `R_return`.
-- Callable sets: In an entry state `R_entry`, mathematical belonging of `c` to a *callable set* evaluates *callable trait* implementation, admitted argument *records*, `param_space` and `param_defaults` lookup, and argument *record completion* in `R_entry`, and evaluates any *result constraint* `R` in each *invocation*'s return state `R_return`.
+- Signatures: In an entry state `R_entry`, mathematical belonging of `c` to a *signature* evaluates *callable trait* implementation, admitted argument *records*, `param_space` and `param_defaults` lookup, and argument *record completion* in `R_entry`, and evaluates any *result constraint* `R` in each *invocation*'s return state `R_return`.
 
 > [!Note]
 > - For a *pure* *computation*, `R_return` is always the same state as `R_entry`.
@@ -212,9 +212,9 @@ Evaluating a [set comparison](01_data_model.md#comparisons) (`⊆`, `⊂`, or co
 
 A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicates) establishes purity, value production over the applicable domain, and a sound *value-range* over that domain contained in `{true, false}`. A broader range leaves the Boolean result requirement open to other evidence.
 
-Evaluating `belongs` on a [callable set](01_data_model.md#callable-sets) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
+Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, violates the single-field default condition, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
 
 > [!Note]
-> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `() -> string` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `() -> string` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
+> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `sig(-> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `sig(-> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
 
-For a [callable set](01_data_model.md#callable-sets) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.
+For a [signature](01_data_model.md#signatures) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.

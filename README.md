@@ -2,14 +2,14 @@
 
 Chirp is a set-theoretic programming language built on two ideas:
 
-- What a value *is* (its nature) and what a binding *allows* (its constraint) are separate things.
-- Being a set is a trait.
+- What a value *is* (its nature, as in `1` is an integer, `true` is a boolean, etc...) and what a binding (a variable, function argument, etc...) *allows* (its constraint) are separate things.
+- Being a set is a trait (in the rust sense of the word).
 
-These two ideas is all chirp needs to be a "everything-is-a-value" language that can (in principle at least, we aren't there yet) compile down to C-equivalent code.
+These two ideas are all chirp needs to be an "everything-is-a-value" language that can (in principle at least, we aren't there yet) compile down to C-equivalent code.
 
-And Chirp takes everything-is-a-value *very* seriously. For example, binding constraints are expressions that must return a set. But since being a set is a *trait*, one that natures, traits, ranges, shapes, enumerations, set-combining operators, etc... all implement, you get to use all of them there naturaly. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
+And Chirp takes everything-is-a-value *very* seriously. For example, binding constraints are expressions that must return a set. But since being a set is a *trait*, one that natures, traits, ranges, shapes, enumerations, set-combining operators, etc... all implement, you get to use all of them there naturally. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
 
-How does that make sense in a language that wants to compile one day? The trick is that the compiler is first and foremost interpreter. You can stage the runtime data structure programatically and then freeze that environment and emit a subset of it to compiled code. All this is done in one fell swoop, using a single consistent language.  
+How does that make sense in a language that wants to compile one day? The trick is that the compiler is first and foremost an interpreter. You can stage the runtime data structures dynamically and then freeze that environment into a static program and emit a subset of it to compiled code. All this is done in one fell swoop, using a single consistent language.
 
 ## Current State
 
@@ -29,43 +29,43 @@ let buzz = { x: int | x % 5 == 0 };
 
 for (v ∈ 1..=100) do {
     let out = match (v) {
-        : fizz ∩ buzz => "fizzbuzz",
-        : fizz        => "fizz",
-        : buzz        => "buzz",
-        : _any        => v
+        fizz ∩ buzz => "fizzbuzz",
+        fizz        => "fizz",
+        buzz        => "buzz",
+        _any        => v
     };
     _print(out);
 }
 ```
 
-Set algebra works anywhere a constraint does (in the prelude, `u8` is literally `0..=255`):
+Set algebra works anywhere a constraint does (`u8` is literally `0..=255`):
 
 ```chirp
 let nonzero  = int \ {0};
-let safe_div = (num: int, den: nonzero) => num / den;
+let safe_div(num: int, den: nonzero) => num / den;
 ```
 
-Function signatures take whole-record invariants, just like predicate sets:
+Function signatures support preconditions, using the same syntax (mechanism, actually!) as predicate sets:
 
 ```chirp
-let clamp = (min: int, val: int, max: int | min <= max) =>
+let clamp(min: int, val: int, max: int | min <= max) =>
     if (val < min) min else if (val > max) max else val;
 ```
 
-Shapes are structural sets that work across plain records and unrelated structs:
+Shapes are sets of member requirements that work across plain records and unrelated structs:
 
 ```chirp
 let named  = shape { name: string };
 let person = struct { name: string, email: string };
 let pet    = struct { name: string, species: string };
 
-let joe   = person({ name = "Joe", email = "joe@example.com" });
-let polly = pet({ name = "Polly", species = "Derpatiel" });
+let joe   = person(name = "Joe", email = "joe@example.com");
+let polly = pet(name = "Polly", species = "Derpatiel");
 
 { name = "Joe", age = 34 } ∈ named;  // true
 joe ∈ named;                         // true
 
-let greet = (who: named) => _print(who.name);
+let greet(who: named) => _print(who.name);
 greet(joe);
 greet(polly);
 ```
@@ -83,5 +83,12 @@ You can also invoke the parallel conformance runner directly against a built bin
 ```bash
 python3 scripts/test_conformance.py -j auto target/debug/chirp
 ```
+
+## Why create Chirp?
+
+I *hate* defensive programming. If you know that a pointer can be null at a point in the program, checking it is flow control. If you know the pointer can't be null, why bother checking it? And if you can't tell what values a given variable can be holding, then what are we even doing?
+
+Chirp is my attempt at nipping this in the bud. If knowing what values a variable can be holding at a given point in the program is so important, what happens if we encode this knowledge in the program itself? I'm not going to pretend that's a new idea or anything. Chirp is me taking a crack at it.
+
 
 Curious? Start with the [quick intro](docs/guide/quick_intro.md) or browse the [specification](docs/spec/00_introduction.md).

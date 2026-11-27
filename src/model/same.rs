@@ -44,7 +44,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
                     .all(|ea| y.0.iter().any(|eb| same(ea, eb)))
         }
         (Value::Shape(x), Value::Shape(y)) => same_shape(x, y),
-        (Value::CallableSet(x), Value::CallableSet(y)) => {
+        (Value::Signature(x), Value::Signature(y)) => {
             same_shape(&x.input, &y.input)
                 && match (&x.result, &y.result) {
                     (None, None) => true,
@@ -84,7 +84,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::List, Nature::List)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
-        | (Nature::CallableSet, Nature::CallableSet)
+        | (Nature::Signature, Nature::Signature)
         | (Nature::PredicateSet, Nature::PredicateSet)
         | (Nature::ComposedSet, Nature::ComposedSet)
         | (Nature::RangeSet, Nature::RangeSet)
@@ -297,7 +297,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             14u8.hash(state);
             hash_shape(sh, state);
         }
-        Value::CallableSet(cs) => {
+        Value::Signature(cs) => {
             15u8.hash(state);
             hash_shape(&cs.input, state);
             match &cs.result {
@@ -375,7 +375,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::List => 8u8.hash(state),
         Nature::EnumeratedSet => 9u8.hash(state),
         Nature::Shape => 10u8.hash(state),
-        Nature::CallableSet => 11u8.hash(state),
+        Nature::Signature => 11u8.hash(state),
         Nature::PredicateSet => 12u8.hash(state),
         Nature::ComposedSet => 13u8.hash(state),
         Nature::RangeSet => 14u8.hash(state),

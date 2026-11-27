@@ -10,7 +10,7 @@ Cover sameness, nature queries, finite nature creation, and the primitives for c
 
 ## Membership and set queries
 
-Describe how registering `_Set` connects belonging tests to `belongs` and `belongs_range`. Cover `_any`, the empty set, and natures and traits as sets. The initial environment provides no implicit `_Set` implementation for integers, characters, strings, booleans, or enum values.
+Expose the intrinsic *the any set* (`_any`, `sets.any`) and *set trait* (`_Set`, `traits.set`), whose built-in implementations already cover all built-in set natures, `_nature`, `_trait`, and `_any`. Cover the empty set, natures and traits as sets, and user-defined `_Set` implementations. The initial environment provides no implicit `_Set` implementation for integers, characters, strings, booleans, or enum values.
 
 ## Enumeration, order, and comparison
 
@@ -20,9 +20,9 @@ Cover possible-nature queries, enumerability, finite enumeration, iteration orde
 
 Cover `_Add` (`traits.add`) and `_Sub` (`traits.sub`), their `rhs_domain` and pure callable invariants, and the standard exact-integer implementations registered for `int` (whose `result_space` preserves tight range bounds).
 
-## Callables and constructors
+## Callables, signatures, and constructors
 
-Describe `_Callable` through its parameter space, parameter defaults, result space, and invocation operation. Trace the implementations for lambdas and explicit calls to nature constructors.
+Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `shape { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `shape { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(sig())`).
 
 ## Predefined constraints and predicates
 

@@ -1,2 +1,2 @@
-let only_small = (x: {1, 2}) => x;
+let only_small(x: {1, 2}) => x;
 _print(only_small(3));

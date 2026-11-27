@@ -1,10 +1,10 @@
-let Tagged = _make_trait((Self: _nature) => struct {
+let Tagged = _make_trait(fn(Self: _nature) => struct {
     tag: string,
-    describe: (v: Self) -> string,
+    describe: sig(v: Self -> string),
 });
-let Other = _make_trait((Self: _nature) => struct {
+let Other = _make_trait(fn(Self: _nature) => struct {
     tag: string,
-    describe: (v: Self) -> string,
+    describe: sig(v: Self -> string),
 });
 
 _expect(Tagged != Other);
@@ -19,7 +19,7 @@ _implement(
     on=int,
     impl=int_tagged({
         tag = "integer",
-        describe = (v: int) => "num",
+        describe = fn(v: int) => "num",
     })
 );
 

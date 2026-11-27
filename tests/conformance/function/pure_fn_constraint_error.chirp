@@ -1,2 +1,2 @@
-let impure = (x: int) => _print(x);
+let impure(x: int) => _print(x);
 let f: _pure_fn = impure;

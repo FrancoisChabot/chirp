@@ -53,12 +53,12 @@ let pub Spanned = shape {
 };
 
 // Works across `Token`, `LexError`, or any plain record carrying a valid `span`.
-let pub span_len = (item: Spanned) => item.span.end - item.span.start;
+let pub span_len(item: Spanned) => item.span.end - item.span.start;
 
 let pub TokenKind = enum {
     // Keywords
     Let, Pub, Mut, Final,
-    Struct, Enum, Shape,
+    Struct, Enum, Shape, Fn, Sig,
     Do, If, Else, Match,
     For, While, Break, Continue,
 
@@ -126,7 +126,7 @@ _implement(
     trait = _Orderable,
     on    = Cursor,
     impl  = _interface_of(_Orderable)(Cursor)({
-        le = (left: Cursor, right: Cursor) =>
+        le = fn(left: Cursor, right: Cursor) =>
             if (left.src != right.src) str.le(left=left.src, right=right.src)
             else left.pos <= right.pos,
     }),
@@ -138,7 +138,7 @@ _implement(
     on    = Cursor,
     impl  = _interface_of(_Add)(Cursor)({
         rhs_domain = u64,
-        add = (self: Cursor, rhs: u64) => do {
+        add = fn(self: Cursor, rhs: u64) => do {
             let next = self.pos + rhs;
             let clamped = if (next <= str.len(self.src)) next else str.len(self.src);
             Cursor({ src = self.src, pos = clamped })
@@ -152,27 +152,27 @@ _implement(
     on    = Cursor,
     impl  = _interface_of(_Sub)(Cursor)({
         rhs_domain = Cursor,
-        sub = (self: Cursor, rhs: Cursor) => self.pos - rhs.pos,
+        sub = fn(self: Cursor, rhs: Cursor) => self.pos - rhs.pos,
     }),
 );
 
-let at_eof = (cur: Cursor) => cur.pos == str.len(cur.src);
+let at_eof(cur: Cursor) => cur.pos == str.len(cur.src);
 
-let peek = (cur: Cursor) =>
+let peek(cur: Cursor) =>
     if (cur.pos < str.len(cur.src)) str.char_at(src=cur.src, index=cur.pos)
     else none;
 
-let slice_between = (start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
+let slice_between(start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
     str.slice(src=start.src, start=start.pos, end=end.pos);
 
-let make_token = (kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
+let make_token(kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
     Token({
         kind   = kind,
         span   = Span({ start = start.pos, end = end.pos }),
         lexeme = slice_between(start=start, end=end),
     });
 
-let make_error = (
+let make_error(
     kind:    LexErrorKind,
     start:   Cursor,
     end:     Cursor,
@@ -190,13 +190,13 @@ let StepOutcome = struct {
     next: Cursor,
 };
 
-let emit = (kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
+let emit(kind: TokenKind, start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
     StepOutcome({
         item = make_token(kind=kind, start=start, end=end),
         next = end,
     });
 
-let emit_error = (
+let emit_error(
     kind:    LexErrorKind,
     start:   Cursor,
     end:     Cursor,
@@ -212,7 +212,7 @@ let emit_error = (
 // Whitespace and line comments
 // ============================================================================
 
-let skip_trivia = (initial: Cursor) => do {
+let skip_trivia(initial: Cursor) => do {
     let mut cur: Cursor = initial;
 
     while (!at_eof(cur)) do {
@@ -242,7 +242,7 @@ let skip_trivia = (initial: Cursor) => do {
 // Word classification, numbers, and quoted literals
 // ============================================================================
 
-let classify_word = (word: string) => match (word) {
+let classify_word(word: string) => match (word) {
     "let"      => TokenKind.Let,
     "pub"      => TokenKind.Pub,
     "mut"      => TokenKind.Mut,
@@ -250,6 +250,8 @@ let classify_word = (word: string) => match (word) {
     "struct"   => TokenKind.Struct,
     "enum"     => TokenKind.Enum,
     "shape"    => TokenKind.Shape,
+    "fn"       => TokenKind.Fn,
+    "sig"      => TokenKind.Sig,
     "do"       => TokenKind.Do,
     "if"       => TokenKind.If,
     "else"     => TokenKind.Else,
@@ -263,7 +265,7 @@ let classify_word = (word: string) => match (word) {
     : _any     => TokenKind.Ident,
 };
 
-let scan_integer = (start_cur: Cursor) => do {
+let scan_integer(start_cur: Cursor) => do {
     let mut cur: Cursor = start_cur;
 
     while (peek(cur) ∈ ascii_digit) do {
@@ -273,7 +275,7 @@ let scan_integer = (start_cur: Cursor) => do {
     emit(kind=TokenKind.Integer, start=start_cur, end=cur)
 };
 
-let scan_word = (start_cur: Cursor) => do {
+let scan_word(start_cur: Cursor) => do {
     let mut cur: Cursor = start_cur;
 
     // Optional leading underscore must be immediately followed by an XID_Start code point.
@@ -317,7 +319,7 @@ let EscapeOutcome = Cursor ∪ LexError;
 
 let simple_escape_ch = {'n', 'r', 't', '\\', '\'', '"', '0'};
 
-let scan_escape = (
+let scan_escape(
     esc_cur:   Cursor,
     lit_start: Cursor
     | lit_start.src == esc_cur.src && lit_start <= esc_cur
@@ -378,7 +380,7 @@ let scan_escape = (
     }
 };
 
-let scan_char_literal = (start_cur: Cursor) => do {
+let scan_char_literal(start_cur: Cursor) => do {
     let cur1 = start_cur + 1; // consume opening '\''
     let ch   = peek(cur1);
 
@@ -427,7 +429,7 @@ let scan_char_literal = (start_cur: Cursor) => do {
     }
 };
 
-let scan_string_literal = (start_cur: Cursor) => do {
+let scan_string_literal(start_cur: Cursor) => do {
     let mut cur: Cursor = start_cur + 1; // consume opening '"'
     let mut closed: bool = false;
     let mut failed: LexError ∪ None = none;
@@ -487,7 +489,7 @@ let scan_string_literal = (start_cur: Cursor) => do {
 // Operator and delimiter dispatch (longest match)
 // ============================================================================
 
-let simple_token_kind = (ch: delimiter_ch ∪ simple_op_ch) => match (ch) {
+let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch) => match (ch) {
     '('  => TokenKind.LParen,
     ')'  => TokenKind.RParen,
     '['  => TokenKind.LBracket,
@@ -514,7 +516,7 @@ let simple_token_kind = (ch: delimiter_ch ∪ simple_op_ch) => match (ch) {
 };
 
 // Helper for two-character lookahead operators (e.g. `!=` vs `!`, `||` vs `|`).
-let two_char_or_one = (
+let two_char_or_one(
     cur: Cursor,
     second: char,
     when_two: TokenKind,
@@ -525,7 +527,7 @@ let two_char_or_one = (
     else
         emit(kind=when_one, start=cur, end=cur + 1);
 
-let scan_next = (raw_cur: Cursor) => do {
+let scan_next(raw_cur: Cursor) => do {
     let cur = skip_trivia(raw_cur);
     let ch  = peek(cur);
 
@@ -581,7 +583,7 @@ let scan_next = (raw_cur: Cursor) => do {
 // Public entry point
 // ============================================================================
 
-let pub lex = (src: string) => do {
+let pub lex(src: string) => do {
     let mut cur: Cursor = Cursor({ src = src });
     let mut tokens: vec.Vec(Token) = vec.empty(Token);
     let mut errors: vec.Vec(LexError) = vec.empty(LexError);

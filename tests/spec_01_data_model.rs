@@ -138,7 +138,7 @@ fn enumerated_set_and_composed_set_sameness() {
 }
 
 #[test]
-fn origin_and_signature_sameness_for_structs_enums_and_lambdas() {
+fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
     let mut fields = BTreeMap::new();
     fields.insert("x".to_string(), Value::Nature(Nature::Int));
     let shape1 = Rc::new(Shape {
