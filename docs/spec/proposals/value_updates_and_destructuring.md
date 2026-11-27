@@ -166,7 +166,7 @@ let ScannerState = struct {
 
 let skip_ws = (initial: ScannerState) => do {
     let mut state: ScannerState = initial;
-    while (state.cur ∈ ->whitespace) do {
+    while (state.cur ∈ @whitespace) do {
         if (*state.cur == '\n') do {
             state.line += 1;
         }

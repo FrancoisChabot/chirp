@@ -7,8 +7,8 @@ STATUS: READY TO GO
 >
 > **Summary of approach:**
 > - **Pure dereference protocol (`_Dereferenceable`, Layer 1 & 4):** Introduces a built-in *dereferenceable trait* with a *predicate* `can_deref` (distinguishing valid positions from past-the-end/empty sentinels without null-termination assumptions) and a *pure* *callable* `deref`.
-> - **Dereference sets (`->S`, Layer 1 & 3):** Formalizes the provisional prefix `->` operator as a built-in *set* *nature* containing all *dereferenceable* *values* whose target *belongs* to `S`. Unifies `match`-based iterator dispatch, safe lookahead predicates, and control-flow refinement (`it ∈ ->S` proves `*it` is in-bounds and *belongs* to `S`).
-> - **Unary `*` and `_Indexable` (`base[idx]`, Layer 3 & 4):** Adds prefix `*` for dereferencing *values* proven to *belong* to `->_any`, and backs the existing `[...]` grammar production with a pure `_Indexable` trait.
+> - **Dereference sets (`@S`, Layer 1 & 3):** Uses prefix `@` to construct a built-in *set* containing all *dereferenceable* *values* whose target *belongs* to `S`. Unifies `match`-based iterator dispatch, safe lookahead predicates, and control-flow refinement (`it ∈ @S` proves `*it` is in-bounds and *belongs* to `S`).
+> - **Unary `*` and `_Indexable` (`base[idx]`, Layer 3 & 4):** Adds prefix `*` for dereferencing *values* proven to *belong* to `@_any`, and backs the existing `[...]` grammar production with a pure `_Indexable` trait.
 > - **Read-only iterators over immutable *values* (Layer 3 & 6):** Models iterators (such as `StringIter`) as immutable *struct-values* with total lexicographical `_Orderable` ordering for `start..cur` ranges, while Compiled Runtime represents sliced `string` *values* as zero-copy views with no separate `string_view` *nature*.
 
 ---
@@ -61,21 +61,21 @@ An *implementation* of the *indexable trait* has the **obligation** that both `c
 
 A *dereference set* has a distinct built-in *nature* implementing the *set trait*. It is formed from a single operand `S`, called its *target constraint*, which MUST be a *set*.
 
-- Mathematical belonging: a *value* `v` *belongs* to the *dereference set* `->S` if and only if:
+- Mathematical belonging: a *value* `v` *belongs* to the *dereference set* `@S` if and only if:
   - `v`'s intrinsic *nature* *implements* the *dereferenceable trait*; and
   - Evaluating `can_deref` on `{self = v}` completes normally with `true`; and
   - Evaluating `deref` on `{self = v}` completes normally with a *value* `t` that *belongs* to `S`.
-- Testing whether `v` *belongs* to `->S` proceeds in the following deterministic order:
+- Testing whether `v` *belongs* to `@S` proceeds in the following deterministic order:
   1. Check whether `v`'s *nature* *implements* the *dereferenceable trait*. If not, yield `false` immediately.
   2. *Invoke* that *nature*'s `can_deref` with `{self = v}`. If it yields `false`, yield `false` immediately. If it diverges, **panics**, or triggers an **error**, the belonging test fails in the same way.
   3. *Invoke* that *nature*'s `deref` with `{self = v}`. If it diverges, **panics**, or triggers an **error**, the belonging test fails in the same way.
   4. Test whether the yielded target *value* `t` *belongs* to `S`; its outcome is the outcome of the belonging test.
-- Two *dereference sets* `->A` and `->B` are the *same* if and only if `A` and `B` are the *same*.
+- Two *dereference sets* `@A` and `@B` are the *same* if and only if `A` and `B` are the *same*.
 
 > [!Note]
-> - `->_any` is the *set* of all *dereferenceable* *values* for which `can_deref` holds (in-bounds iterators and valid read-only handles).
-> - `_Dereferenceable \ ->_any` is the *set* of all exhausted or sentinel *dereferenceable* *values* (such as past-the-end iterators).
-> - *Sameness* of *dereference sets* is purely structural (`(->A) == (->B)` iff `A == B`) and never consults the *trait registry*.
+> - `@_any` is the *set* of all *dereferenceable* *values* for which `can_deref` holds (in-bounds iterators and valid read-only handles).
+> - `_Dereferenceable \ @_any` is the *set* of all exhausted or sentinel *dereferenceable* *values* (such as past-the-end iterators).
+> - *Sameness* of *dereference sets* is purely structural (`(@A) == (@B)` iff `A == B`) and never consults the *trait registry*.
 
 ---
 
@@ -83,20 +83,20 @@ A *dereference set* has a distinct built-in *nature* implementing the *set trait
 
 ### Registry stability of dereference sets
 
-Because `v ∈ ->S` checks for the *presence* (never the absence) of a `_Dereferenceable` *implementation* on `_nature_of(v)`:
+Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Dereferenceable` *implementation* on `_nature_of(v)`:
 
-- Once `v ∈ ->S` holds in a registry state `R`, the `_Dereferenceable` lookup remains satisfied in every *permitted extension* of `R`.
-- Consequently, committing `v ∈ ->S` to a persistent *binding*, *struct* slot, or *invocation* argument while `_Dereferenceable` is open requires only that `can_deref`, `deref`, and the target test `t ∈ S` are registry-stable in `R`. It does NOT require sealing `_Dereferenceable`.
-- Committing `v ∈ (~->_any)` (or any negative dependence on `v ∉ _Dereferenceable`) to a persistent commitment while `_Dereferenceable` is open requires sealing `_Dereferenceable`, unless `v`'s *nature* already *implements* `_Dereferenceable` (in which case `v ∈ ~->_any` depends only on `can_deref(self=v)` being `false` and registry-stable).
+- Once `v ∈ @S` holds in a registry state `R`, the `_Dereferenceable` lookup remains satisfied in every *permitted extension* of `R`.
+- Consequently, committing `v ∈ @S` to a persistent *binding*, *struct* slot, or *invocation* argument while `_Dereferenceable` is open requires only that `can_deref`, `deref`, and the target test `t ∈ S` are registry-stable in `R`. It does NOT require sealing `_Dereferenceable`.
+- Committing `v ∈ (~@_any)` (or any negative dependence on `v ∉ _Dereferenceable`) to a persistent commitment while `_Dereferenceable` is open requires sealing `_Dereferenceable`, unless `v`'s *nature* already *implements* `_Dereferenceable` (in which case `v ∈ ~@_any` depends only on `can_deref(self=v)` being `false` and registry-stable).
 
 > [!Note]
-> For a concrete iterator *nature* such as `StringIter` that already *implements* `_Dereferenceable`, `at_eof = StringIter \ ->_any` depends only on `can_deref` (which is `pos < str.len(src)`), so binding an EOF iterator to `at_eof` is registry-stable even while `_Dereferenceable` remains open.
+> For a concrete iterator *nature* such as `StringIter` that already *implements* `_Dereferenceable`, `at_eof = StringIter \ @_any` depends only on `can_deref` (which is `pos < str.len(src)`), so binding an EOF iterator to `at_eof` is registry-stable even while `_Dereferenceable` remains open.
 
 ### Evaluating dereference and indexing
 
 - Evaluating a dereference expression `*expr`:
   1. Evaluate `expr` in a value context, yielding `v`.
-  2. `v` MUST *belong* to `->_any` (its *nature* MUST *implement* `_Dereferenceable`, and `can_deref(self=v)` MUST yield `true`).
+  2. `v` MUST *belong* to `@_any` (its *nature* MUST *implement* `_Dereferenceable`, and `can_deref(self=v)` MUST yield `true`).
   3. *Invoke* that *nature*'s `deref` on `{self = v}` and yield the resulting *value*.
 - Evaluating an indexing expression `base[idx]`:
   1. Evaluate `base` in a value context, yielding `v`, then evaluate `idx` in a value context, yielding `k`.
@@ -107,32 +107,36 @@ Because `v ∈ ->S` checks for the *presence* (never the absence) of a `_Derefer
 
 ## 3. Core language additions ([03_core_language.md](../03_core_language.md))
 
-### Dereference sets (`->S`)
+### Dereference sets (`@S`)
 
-- The prefix operator `->` takes an operand expression, which MUST yield a *set* `S`, and yields the *dereference set* `->S`.
-- Passing a non-*set* *value* to `->` (such as `->'/'` instead of `->{'/'}`) is an **error**.
+- The prefix operator `@` takes an operand expression, which MUST yield a *set* `S`, and yields the *dereference set* `@S`.
+- Passing a non-*set* *value* to `@` (such as `@'/'` instead of `@{'/'}`) is an **error**.
 
 > [!Note]
-> Requiring a *set* operand preserves Chirp's rule that values are never implicitly coerced into singleton *sets* ([03_core_language.md](../03_core_language.md#set-expressions-and-operators)). Without this rule, `->small` (where `small = {1, 2}`) would be ambiguous between "points to `1` or `2`" and "points to the set `{1, 2}`". In a set-based match, `small => ...` selects either integer and `{small} => ...` selects the set itself.
+> Requiring a *set* operand preserves Chirp's rule that values are never implicitly coerced into singleton *sets* ([03_core_language.md](../03_core_language.md#set-expressions-and-operators)). Without this rule, `@small` (where `small = {1, 2}`) would be ambiguous between "points to `1` or `2`" and "points to the set `{1, 2}`". In a set-based match, `small => ...` selects either integer and `{small} => ...` selects the set itself.
 
 ### Unary dereference (`*expr`) and indexing (`base[idx]`)
 
 - Prefix `*` evaluates `*expr` according to [Evaluating dereference and indexing](#evaluating-dereference-and-indexing).
 - Postfix `base[idx]` evaluates indexing according to [Evaluating dereference and indexing](#evaluating-dereference-and-indexing).
 
+### Lexical additions ([appendix_a_lexical.md](../appendix_a_lexical.md))
+
+Add `@` as a single-character token for dereference-set construction. It is a separate token even when adjacent to an identifier, as in `@int`.
+
 ### Grammar additions ([appendix_b_grammar.bnf](../appendix_b_grammar.bnf))
 
-Finalize `"->" <prefix>` and add unary `"*" <prefix>` to `<prefix>`:
+Replace the provisional `"->" <prefix>` alternative with `"@" <prefix>` and add unary `"*" <prefix>`:
 
 ```bnf
 <prefix> ::= <postfix> | "~" <prefix> | "!" <prefix> | "-" <prefix>
-           | "->" <prefix> | "*" <prefix> | <comparison-prefix> <prefix>
+           | "@" <prefix> | "*" <prefix> | <comparison-prefix> <prefix>
 ```
 
 `<postfix> "[" <expression> "]"` is already present in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L53) and maps to `_Indexable`.
 
 > [!Note]
-> Prefix `->` binds tighter than `∪`, `∩`, `\`, and `..`, so `->(a ∪ b)` groups the union while `->a ∪ ->b` parses as `(->a) ∪ (->b)` (which is *coextensive* with `->(a ∪ b)`). Prefix `*` binds tighter than binary `*`, `/`, `%`, matching standard precedence and remaining unambiguous in prefix vs. infix position.
+> Prefix `@` binds tighter than `∪`, `∩`, `\`, and `..`, so `@(a ∪ b)` groups the union while `@a ∪ @b` parses as `(@a) ∪ (@b)` (which is *coextensive* with `@(a ∪ b)`). Prefix `*` binds tighter than binary `*`, `/`, `%`, matching standard precedence and remaining unambiguous in prefix vs. infix position.
 
 ---
 
@@ -161,7 +165,7 @@ register(key="traits.indexable", value=_Indexable);
 
 ### `belongs_range` on *dereference sets*
 
-For a *dereference set* `->S` and a candidate *set* `C`:
+For a *dereference set* `@S` and a candidate *set* `C`:
 
 1. Let `ns = _natures_in_set(C)`.
 2. If `_is_finite(ns)`:
@@ -195,7 +199,7 @@ let pub Iter = struct {
   - Lexicographical order on `(self.src, self.pos)` (using `string`'s total lexicographical order over Unicode code points, then `u64` numerical order).
   - For any two iterators into the same `src`, `a <= b` reduces directly to `a.pos <= b.pos`.
 - Pure stepping (`next(it)` / `advance(it, count=n)`):
-  - Clamps `pos + count` to `len(src)` (yielding the past-the-end `Iter` rather than trapping). Consequently, if `it ∈ ->_any`, `next(it)` is always a valid `Iter` (either in-bounds or past-the-end), so lookahead predicates never need null-termination.
+  - Clamps `pos + count` to `len(src)` (yielding the past-the-end `Iter` rather than trapping). Consequently, if `it ∈ @_any`, `next(it)` is always a valid `Iter` (either in-bounds or past-the-end), so lookahead predicates never need null-termination.
 - Slicing (`slice_range`):
   - Accepts a half-open range `start..end` of `Iter` whose endpoints satisfy `start.src == end.src` and `start.pos <= end.pos`, and yields a `string` *value*.
 
@@ -205,9 +209,9 @@ let pub Iter = struct {
 
 ### Control-flow refinement & proof floor
 
-- **Dereference narrowing:** Establishing `it ∈ ->S` establishes both `it ∈ ->_any` (making `*it` provably error-free) and `*it ∈ S`.
-- **Target disjointness:** If `A` and `B` are established disjoint (`A ∩ B` is *coextensive* with `{}`), then `(->A) ∩ (->B)` is established disjoint.
-- **Exhaustiveness over `match (cur)`:** For `cur: StringIter`, the arms covering `~->_any` (past-the-end) and `->char` (in-bounds) are exhaustive, because every `StringIter` either satisfies `can_deref` (yielding a `char`) or does not.
+- **Dereference narrowing:** Establishing `it ∈ @S` establishes both `it ∈ @_any` (making `*it` provably error-free) and `*it ∈ S`.
+- **Target disjointness:** If `A` and `B` are established disjoint (`A ∩ B` is *coextensive* with `{}`), then `(@A) ∩ (@B)` is established disjoint.
+- **Exhaustiveness over `match (cur)`:** For `cur: StringIter`, the arms covering `~@_any` (past-the-end) and `@char` (in-bounds) are exhaustive, because every `StringIter` either satisfies `can_deref` (yielding a `char`) or does not.
 - **Indexing safety:** Static Chirp MUST establish `can_index(self=v, index=k)` for every reachable `v[k]`.
 
 ### Compiled runtime representation
@@ -230,10 +234,10 @@ let ascii_digit  = '0'..='9';
 let delimiter_ch = {'(', ')', '{', '}', ',', ';', ':'};
 
 // Exhausted (past-the-end) iterator set — registry-stable for StringIter.
-let at_eof = str.Iter \ ->_any;
+let at_eof = str.Iter \ @_any;
 
 // Pure, bounds-safe lookahead set (no null-termination required).
-let comment_start = { it: str.Iter ∩ ->{'/'} | (it + 1) ∈ ->{'/'} };
+let comment_start = { it: str.Iter ∩ @{'/'} | (it + 1) ∈ @{'/'} };
 
 // Generic pure prefix-matching set constructor over read-only string iterators.
 let starts_with = (prefix: string) =>
@@ -241,24 +245,24 @@ let starts_with = (prefix: string) =>
 
 let classify_step = (cur: str.Iter) => match (cur) {
     at_eof          => "eof",
-    ->whitespace    => "ws",
+    @whitespace     => "ws",
     comment_start   => "comment",
     starts_with("..=") => "dot_dot_eq",
     starts_with("..")  => "dot_dot",
-    ->delimiter_ch  => do {
-        // Control-flow refinement proves `cur ∈ ->delimiter_ch ⊆ ->_any`,
+    @delimiter_ch   => do {
+        // Control-flow refinement proves `cur ∈ @delimiter_ch ⊆ @_any`,
         // so `*cur` is statically safe and constrained to `delimiter_ch`.
         let ch: delimiter_ch = *cur;
         "delim"
     },
-    ->ascii_digit   => "number",
+    @ascii_digit    => "number",
     _any            => "other",
 };
 
 // Slicing from an iterator range yields a `string` (zero-copy in Compiled Runtime):
 let read_digits = (start: str.Iter) => do {
     let mut cur: str.Iter = start;
-    while (cur ∈ ->ascii_digit) do {
+    while (cur ∈ @ascii_digit) do {
         cur = cur + 1;
     }
     // `start..cur` is a half-open range of `str.Iter` sharing `start.src`.

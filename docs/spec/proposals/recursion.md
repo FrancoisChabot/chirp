@@ -68,7 +68,7 @@ When a lambda literal or `struct { ... }` literal is evaluated:
   - The enclosing `_self` MAY appear as a *bound self-reference* inside:
     - *Enumerated sets* (`{...}`),
     - *Composed sets* (`∪`, `∩`, `~`, and `\`),
-    - Dereference sets (`->`),
+    - Dereference sets (`@`),
     - *Shapes* (`shape { ... }`, both in field *constraints* and captured by the *shape*'s `| predicate`),
     - *Callable sets* (`(...) -> ...` and `(...) ->`, in input *shapes* and *result constraints*),
     - *Predicate sets* (`{ x: D | P }`, in the domain `D` and captured by the predicate `P`),
