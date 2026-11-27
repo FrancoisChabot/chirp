@@ -11,7 +11,7 @@ The idea behind Chirp is to leverage as much set theory as practical, without lo
 let fizz = { x:int | x % 3 == 0 };
 let buzz = { x:int | x % 5 == 0 };
 
-for (v ∈ 1 ..= 100) do {
+for (v ∈ 1 ..= 100) {
     let out = match (v) {
         : fizz ∩ buzz => "fizzbuzz",
         : fizz => "fizz",
@@ -237,13 +237,18 @@ In a code block, omitting the `;` on a final expression causes the block itself 
 
 # Code blocks
 
-Because naked curly braces at the expression-level are reserved for set literals (with a single unambiguous exception for record literals), code blocks are defined by the prefix `do`. 
+Because naked curly braces in expression position are reserved for set and record literals, standalone code blocks are introduced with `do { ... }`. Direct `{ ... }` blocks are used as *control bodies* on `if`, `else`, `while`, `for`, lambdas, and named functions.
 
-Code blocks that finish with an expression without a semicolon are *expressions*; they are *statements* otherwise.
+Blocks that finish with an expression without a semicolon yield that value; they are statements otherwise.
 
 ```chirp
-let foo() => do {
+let foo() {
     //...
+}
+
+let bar = do {
+    let a = 1;
+    a + 2
 };
 ```
 
@@ -301,18 +306,19 @@ A binding's identifier is an *expression*, with the binding's constraint serving
 ```chirp
 let x : {true, false, 3} = foo();
 
-if(x) bar(); // can't do that. the constraint of x is not a subset of {true, false}
+if (x) { bar(); } // can't do that. the constraint of x is not a subset of {true, false}
 
-if( x != 3) do {
-    if(x) bar(); // no problem
+if (x != 3) {
+    if (x) { bar(); } // no problem
 }
 ```
 
 # Lambdas and named functions
 
-- `fn() => statement`
-- `fn(arg, ...) => statement`
-- `let name(arg, ...) => statement;` (shorthand for `let name = fn(arg, ...) => statement;`, supporting optional `pub` and `final`)
+- `fn(arg, ...) { ... }` or `fn(arg, ...) <control-flow>` (control body)
+- `fn(arg, ...) => statement` (arrow body)
+- `let [pub] [final] name(arg, ...) { ... }` (named function with control body; trailing `;` optional)
+- `let [pub] [final] name(arg, ...) => statement;` (named function with arrow body; trailing `;` required)
 
 Where `arg` is:
 - `id [: constraint] [= default]`
@@ -349,7 +355,7 @@ You can define the set of callables with a given input shape and optional result
 
 ```chirp
 let callback = sig(v: u8 -> string);
-let report(v: int) => do { _print(v); };
+let report(v: int) { _print(v); }
 
 let foo(v: int) => "hello!";
 let cb: callback = foo; // u8 ⊆ int and {"hello!"} ⊆ string
@@ -360,7 +366,7 @@ A signature carries no defaults of its own, though matching callables may have e
 
 For any set of valid arguments, the result space contains every value the body can yield for those arguments. It can overestimate. An empty result space `{}` means the call cannot yield a value. It may finish without one or diverge.
 
-Suppose `abort()` always diverges. Then `let s: string = if (ok) "hello" else abort();` can yield only `"hello"`. The diverging branch contributes `{}`, a subset of every set. Replacing `abort()` with `report(3)` allows normal completion without a value. If that path executes, Dynamic Chirp traps. Static Chirp rejects the assignment unless it can rule out that path.
+Suppose `abort()` always diverges. Then `let s: string = if (ok) { "hello" } else { abort() };` can yield only `"hello"`. The diverging branch contributes `{}`, a subset of every set. Replacing `abort()` with `report(3)` allows normal completion without a value. If that path executes, Dynamic Chirp traps. Static Chirp rejects the assignment unless it can rule out that path.
 
 ## Closures/capturing
 
@@ -384,9 +390,11 @@ A `bool_expr` is any expression whose *constraint* is a subset of `{true, false}
 
 ## if/else
 
-- `if (bool_expr) stmt else stmt` is a *statement*. 
-- `if (bool_expr) expr_a else expr_b` is an *expression*, whose constraint is the union of `expr_a`'s and `expr_b`'s constraints.
-- `if (bool_expr) stmt` without an `else` following it is always a *statement* regardless of whether `stmt` is an expression or not.
+Each `if` or `else` branch takes a *control body* (`{ ... }` or a nested control-flow construct such as `if`, `match`, `while`, `for`, or `do`):
+
+- `if (bool_expr) { ... } else { ... }` is a *statement* when either branch is a statement body.
+- `if (bool_expr) { expr_a } else { expr_b }` is an *expression*, whose constraint is the union of the branches' constraints.
+- `if (bool_expr) { ... }` without an `else` following it is always a *statement*.
 
 ## Loops
 
@@ -394,19 +402,19 @@ Loops are never expressions, always statements.
 
 ### For loops
 
-`for (var ∈ enumerable_set) stmt`
+`for (var ∈ enumerable_set) { ... }`
 
 For loops accept any source for which `_is_enumerable(source)` is true. Its nature supplies the `_Enumerable` implementation, which can inspect the source value. Integer ranges and enumerated sets can always be iterated.
 
 In the case of sets, if the values in the set are `_Orderable`, they will be iterated in that order **if possible**. For example `int` is both ordered and enumerable, but can't be iterated upon in order, since it has no minimum value. It still can be iterated upon though.
 
 ```chirp
-for (x ∈ 0..100) do {
+for (x ∈ 0..100) {
     _print(x);
 }
 
 // reminder, the order of entries in enumerated sets does not mean anything. It's int's _Orderable trait that takes over.
-for (x ∈ {3, 2, 1}) do {
+for (x ∈ {3, 2, 1}) {
     _print(x); // Will print 123
 }
 ```
@@ -415,7 +423,7 @@ for (x ∈ {3, 2, 1}) do {
 
 ### While loops
 
-`while (bool_expr) stmt`
+`while (bool_expr) { ... }`
 
 `continue;` and `break;` also work here.
 

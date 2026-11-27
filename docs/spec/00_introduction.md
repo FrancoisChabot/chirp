@@ -52,7 +52,7 @@ In Static Chirp, the analyzer must establish that the program cannot lead to any
 Appendix B starts at `<module>`. Quoted terminals match their literal spelling, uppercase terminals name token classes from Appendix A, and `ε` denotes the empty sequence. The lexer maps `_in` to `∈`, `_notin` to `∉`, `_union` to `∪`, `_inter` to `∩`, `_subseteq` to `⊆`, `_subset` to `⊂`, `<=` to `≤`, and `>=` to `≥` before parsing.
 
 > [!Note]
-> The grammar is a working draft. Where the examples leave grouping open, it proposes operator precedence, associates an `else` with the nearest eligible `if`, and extends an arrow body or final conditional branch as far right as its delimiter allows. Modifier combinations, trailing commas, and the prefix dereference-set form are provisional. The core language chapter governs which contexts require a value.
+> The grammar is a working draft. Where the examples leave grouping open, it proposes operator precedence, associates an `else` with the nearest eligible `if`, and extends an arrow body as far right as its delimiter allows (every conditional branch ends in `}`). Modifier combinations, trailing commas, and the prefix dereference-set form are provisional. The core language chapter governs which contexts require a value.
 
 ## Normativity
 
@@ -86,7 +86,7 @@ let probe() => r ∈ r;
 
 Evaluating the *value-range* of `r ∈ r` is simple. It's only obligated to be a *conservative approximation* of which subset of `{true, false}` it can yield. `{true, false}` itself is a perfectly legitimate answer to that. One that the interpreter will reach via some resource exhaustion threshold. 
 
-Because the *value-range* is neither `{true}` or `{false}`, resolving `probe()` becomes mandatorily a runtime computation, one that just happens not to terminate in the same sense as `while (true) do {}`.
+Because the *value-range* is neither `{true}` or `{false}`, resolving `probe()` becomes mandatorily a runtime computation, one that just happens not to terminate in the same sense as `while (true) {}`.
 
 ## Author annotations
 

@@ -126,9 +126,9 @@ _implement(
     trait = _Orderable,
     on    = Cursor,
     impl  = _interface_of(_Orderable)(Cursor)({
-        le = fn(left: Cursor, right: Cursor) =>
-            if (left.src != right.src) str.le(left=left.src, right=right.src)
-            else left.pos <= right.pos,
+        le = fn(left: Cursor, right: Cursor)
+            if (left.src != right.src) { str.le(left=left.src, right=right.src) }
+            else { left.pos <= right.pos },
     }),
 );
 
@@ -138,9 +138,9 @@ _implement(
     on    = Cursor,
     impl  = _interface_of(_Add)(Cursor)({
         rhs_domain = u64,
-        add = fn(self: Cursor, rhs: u64) => do {
+        add = fn(self: Cursor, rhs: u64) {
             let next = self.pos + rhs;
-            let clamped = if (next <= str.len(self.src)) next else str.len(self.src);
+            let clamped = if (next <= str.len(self.src)) { next } else { str.len(self.src) };
             Cursor({ src = self.src, pos = clamped })
         },
     }),
@@ -158,9 +158,9 @@ _implement(
 
 let at_eof(cur: Cursor) => cur.pos == str.len(cur.src);
 
-let peek(cur: Cursor) =>
-    if (cur.pos < str.len(cur.src)) str.char_at(src=cur.src, index=cur.pos)
-    else none;
+let peek(cur: Cursor)
+    if (cur.pos < str.len(cur.src)) { str.char_at(src=cur.src, index=cur.pos) }
+    else { none }
 
 let slice_between(start: Cursor, end: Cursor | start.src == end.src && start <= end) =>
     str.slice(src=start.src, start=start.pos, end=end.pos);
@@ -521,13 +521,14 @@ let two_char_or_one(
     second: char,
     when_two: TokenKind,
     when_one: TokenKind,
-) =>
-    if (peek(cur + 1) == second)
+)
+    if (peek(cur + 1) == second) {
         emit(kind=when_two, start=cur, end=cur + 2)
-    else
-        emit(kind=when_one, start=cur, end=cur + 1);
+    } else {
+        emit(kind=when_one, start=cur, end=cur + 1)
+    }
 
-let scan_next(raw_cur: Cursor) => do {
+let scan_next(raw_cur: Cursor) {
     let cur = skip_trivia(raw_cur);
     let ch  = peek(cur);
 
@@ -537,10 +538,10 @@ let scan_next(raw_cur: Cursor) => do {
         : delimiter_ch ∪ simple_op_ch =>
             emit(kind=simple_token_kind(ch), start=cur, end=cur + 1),
 
-        '.' => if (peek(cur + 1) == '.') do {
-            if (peek(cur + 2) == '=') emit(kind=TokenKind.DotDotEq, start=cur, end=cur + 3)
-            else emit(kind=TokenKind.DotDot, start=cur, end=cur + 2)
-        } else emit(kind=TokenKind.Dot, start=cur, end=cur + 1),
+        '.' => if (peek(cur + 1) == '.') {
+            if (peek(cur + 2) == '=') { emit(kind=TokenKind.DotDotEq, start=cur, end=cur + 3) }
+            else { emit(kind=TokenKind.DotDot, start=cur, end=cur + 2) }
+        } else { emit(kind=TokenKind.Dot, start=cur, end=cur + 1) },
 
         '=' => match (peek(cur + 1)) {
             '>'    => emit(kind=TokenKind.FatArrow, start=cur, end=cur + 2),
@@ -554,15 +555,16 @@ let scan_next(raw_cur: Cursor) => do {
         '>' => two_char_or_one(cur=cur, second='=', when_two=TokenKind.Ge,        when_one=TokenKind.Gt),
         '|' => two_char_or_one(cur=cur, second='|', when_two=TokenKind.OrOr,      when_one=TokenKind.Pipe),
 
-        '&' => if (peek(cur + 1) == '&')
+        '&' => if (peek(cur + 1) == '&') {
             emit(kind=TokenKind.AndAnd, start=cur, end=cur + 2)
-        else
+        } else {
             emit_error(
                 kind    = LexErrorKind.SingleAmpersand,
                 start   = cur,
                 end     = cur + 1,
                 message = "unexpected `&`; boolean conjunction is `&&`",
-            ),
+            )
+        },
 
         '\'' => scan_char_literal(cur),
         '"'  => scan_string_literal(cur),
@@ -577,25 +579,25 @@ let scan_next(raw_cur: Cursor) => do {
             message = "unexpected character in source text",
         ),
     }
-};
+}
 
 // ============================================================================
 // Public entry point
 // ============================================================================
 
-let pub lex(src: string) => do {
+let pub lex(src: string) {
     let mut cur: Cursor = Cursor({ src = src });
     let mut tokens: vec.Vec(Token) = vec.empty(Token);
     let mut errors: vec.Vec(LexError) = vec.empty(LexError);
 
-    while (true) do {
+    while (true) {
         let step = scan_next(cur);
         cur = step.next;
 
         match (step.item) {
             : Token => do {
                 tokens = vec.push(list=tokens, item=step.item);
-                if (step.item.kind == TokenKind.Eof) break;
+                if (step.item.kind == TokenKind.Eof) { break; }
             },
             : LexError => do {
                 errors = vec.push(list=errors, item=step.item);
@@ -604,4 +606,4 @@ let pub lex(src: string) => do {
     }
 
     LexResult({ tokens = tokens, errors = errors })
-};
+}

@@ -1,5 +1,15 @@
 # Chirp
 
+I *hate* defensive programming. If you know that a pointer can be null at a point in the program, checking it is flow control. If you know the pointer can't be null, why bother checking it? And if you can't tell what values a given variable can be holding, then what are we even doing?
+
+Chirp is my attempt at nipping this in the bud. If knowing what values a variable can be holding at a given point in the program is so important, what happens if we encode this knowledge in the program itself *as much as possible*? I'm not going to pretend that's a new idea or anything. Chirp is me taking a crack at it.
+
+There's an aesthetic angle here, too. I think that a programming language where formal rigor and readability are two sides of the same coin would be something to behold.
+
+So...
+
+## What is chirp?
+
 Chirp is a set-theoretic programming language based on two ideas:
 
 - What a value *is* (its nature, as in `1` is an integer, `true` is a boolean, etc...) and what a binding (a variable, function argument, etc...) *allows* (its constraint) are separate things.
@@ -28,7 +38,7 @@ How does that make sense in a language that wants to compile one day? The trick 
 let fizz = { x: int | x % 3 == 0 };
 let buzz = { x: int | x % 5 == 0 };
 
-for (v ∈ 1..=100) do {
+for (v ∈ 1..=100) {
     let out = match (v) {
         fizz ∩ buzz => "fizzbuzz",
         fizz        => "fizz",
@@ -39,7 +49,7 @@ for (v ∈ 1..=100) do {
 }
 ```
 
-Set algebra works anywhere a constraint does (`u8` is literally `0..=255`. and ranges are sets too):
+Set algebra works anywhere a constraint does:
 
 ```chirp
 let nonzero  = int \ {0};
@@ -49,8 +59,8 @@ let safe_div(num: int, den: nonzero) => num / den;
 Function signatures support preconditions, using the same syntax (mechanism, actually!) as predicate sets:
 
 ```chirp
-let clamp(min: int, val: int, max: int | min <= max) =>
-    if (val < min) min else if (val > max) max else val;
+let clamp(min: int, val: int, max: int | min <= max)
+    if (val < min) { min } else if (val > max) { max } else { val }
 ```
 
 Shapes are sets of member requirements that work across plain records and unrelated structs:
@@ -69,6 +79,8 @@ joe ∈ named;                         // true
 let greet(who: named) => _print(who.name);
 greet(joe);
 greet(polly);
+
+let that_thing_i_said_earlier = shape{ position: vec3 } \ shape{ private: _any };
 ```
 
 ## Building & Testing
@@ -84,12 +96,5 @@ You can also invoke the parallel conformance runner directly against a built bin
 ```bash
 python3 scripts/test_conformance.py -j auto target/debug/chirp
 ```
-
-## Why create Chirp?
-
-I *hate* defensive programming. If you know that a pointer can be null at a point in the program, checking it is flow control. If you know the pointer can't be null, why bother checking it? And if you can't tell what values a given variable can be holding, then what are we even doing?
-
-Chirp is my attempt at nipping this in the bud. If knowing what values a variable can be holding at a given point in the program is so important, what happens if we encode this knowledge in the program itself? I'm not going to pretend that's a new idea or anything. Chirp is me taking a crack at it.
-
 
 Curious? Start with the [quick intro](docs/guide/quick_intro.md) or browse the [specification](docs/spec/00_introduction.md).

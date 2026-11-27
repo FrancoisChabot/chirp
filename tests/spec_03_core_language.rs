@@ -162,10 +162,10 @@ fn fizzbuzz_and_for_ordered_iteration_and_loops() {
         // While with continue & break
         let mut i: int = 0;
         let mut sum: int = 0;
-        while (i < 6) do {
+        while (i < 6) {
             i = i + 1;
-            if (i % 2 == 0) continue;
-            if (i > 5) break;
+            if (i % 2 == 0) { continue; }
+            if (i > 5) { break; }
             sum = sum + i;
         }
         _print(sum);

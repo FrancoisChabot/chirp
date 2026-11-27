@@ -4,21 +4,35 @@
 
 <statement> ::= <expression> | <action>
 <action> ::= <declaration> | IDENT "=" <expression> | "break" | "continue"
-           | <statement-block> | <loop-head> <statement>
-           | <if-head> <statement>
-           | <if-head> <action> "else" <statement>
-           | <if-head> <expression> "else" <action>
-           | <statement-match>
+           | <statement-block> | <loop-statement> | <action-if> | <statement-match>
 
-<brace-ended-statement> ::= <statement-block> | <statement-match>
-                         | <loop-head> <brace-ended-body>
-                         | <if-head> <brace-ended-body>
-                         | <if-head> <action> "else" <brace-ended-body>
-                         | <if-head> <expression> "else" <brace-ended-statement>
-<brace-ended-body> ::= <brace-ended-statement> | <brace-ended-expression>
-<brace-ended-expression> ::= <value-block> | <braced-literal> | <struct-definition>
-                          | <enum-definition> | <shape-expression> | <value-match>
-                          | <if-head> <expression> "else" <brace-ended-expression>
+<arrow-value-body>     ::= "=>" <expression>
+<arrow-action-body>    ::= "=>" <action>
+<arrow-statement-body> ::= "=>" <statement>
+
+<value-braced-block>     ::= "{" <entries> <expression> "}"
+<statement-braced-block> ::= "{" <entries> "}"
+
+<value-body>     ::= <value-braced-block> | <value-if> | <value-match> | <value-block>
+<action-body>    ::= <statement-braced-block> | <action-if> | <loop-statement>
+                   | <statement-match> | <statement-block>
+<statement-body> ::= <value-body> | <action-body>
+<fn-body>        ::= <statement-body> | <arrow-statement-body>
+
+<value-if>                ::= <if-head> <value-body> "else" <value-body>
+<brace-ended-action-body> ::= <statement-braced-block> | <brace-ended-if> | <loop-statement>
+                            | <statement-match> | <statement-block>
+<brace-ended-if>          ::= <if-head> <statement-body>
+                            | <if-head> <brace-ended-action-body> "else" <brace-ended-action-body>
+<action-if>               ::= <if-head> <statement-body>
+                            | <if-head> <action-body> "else" <statement-body>
+                            | <if-head> <value-body> "else" <action-body>
+<loop-statement>          ::= <loop-head> <statement-body>
+
+<brace-ended-named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <statement-body>
+<brace-ended-statement>      ::= <statement-block> | <statement-match>
+                               | <loop-statement> | <brace-ended-if>
+                               | <brace-ended-named-function>
 
 <value-block> ::= "do" "{" <entries> <expression> "}"
 <statement-block> ::= "do" "{" <entries> "}"
@@ -27,7 +41,7 @@
 
 <declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
                 | <named-function>
-<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> "=>" <statement>
+<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <fn-body>
 <modifiers> ::= ε | "mut" | "pub" | "final" | "pub" "final"
 <fn-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <constraint> ::= ε | ":" <expression>
@@ -40,10 +54,10 @@
 <mixed-arms> ::= <action-arm> | <action-arm> "," <arms> | <value-arm> "," <mixed-arms>
 <arms> ::= <value-arms> | <mixed-arms>
 <match-selector> ::= <expression> | ":" <expression>
-<value-arm> ::= <match-selector> "=>" <expression>
-<action-arm> ::= <match-selector> "=>" <action>
+<value-arm> ::= <match-selector> <arrow-value-body>
+<action-arm> ::= <match-selector> <arrow-action-body>
 
-<expression> ::= <disjunction>
+<expression> ::= <disjunction> | <arrow-lambda-literal>
 <disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
 <comparison> ::= <union> | <union> <comparison-op> <union>
@@ -62,10 +76,12 @@
 <primary> ::= IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
             | <braced-literal> | <struct-definition> | <enum-definition>
             | <shape-expression> | <value-block>
-            | <if-head> <expression> "else" <expression> | <value-match>
-            | <lambda-literal> | <signature-expression>
+            | <value-if> | <value-match>
+            | <control-lambda-literal> | <signature-expression>
 
-<lambda-literal> ::= "fn" <parameter-list> "=>" <statement>
+<control-lambda-literal> ::= "fn" <parameter-list> <statement-body>
+<arrow-lambda-literal>   ::= "fn" <parameter-list> <arrow-statement-body>
+<lambda-literal>         ::= <control-lambda-literal> | <arrow-lambda-literal>
 <signature-expression> ::= "sig" "(" <signature-input> <signature-result> ")"
 <signature-input> ::= ε | <required-parameters> <record-tail>
 <signature-result> ::= ε | "->" <expression>

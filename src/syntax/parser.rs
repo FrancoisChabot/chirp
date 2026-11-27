@@ -19,20 +19,14 @@ pub fn parse(module_id: ModuleId, tokens: &[Token]) -> Result<Module, Trap> {
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 enum ParsedStmt {
-    Expr {
-        expr: Expr,
-        brace_ended: bool,
-    },
-    Action {
-        stmt: Stmt,
-        brace_ended: bool,
-    },
+    Expr(Expr),
+    Action { stmt: Stmt, brace_ended: bool },
 }
 
 impl ParsedStmt {
     fn into_stmt(self) -> Stmt {
         match self {
-            ParsedStmt::Expr { expr, .. } => Stmt {
+            ParsedStmt::Expr(expr) => Stmt {
                 span: expr.span,
                 kind: StmtKind::Expr(expr),
             },
@@ -40,16 +34,13 @@ impl ParsedStmt {
         }
     }
 
-    fn is_brace_ended(&self) -> bool {
-        match self {
-            ParsedStmt::Expr { brace_ended, .. } => *brace_ended,
-            ParsedStmt::Action { brace_ended, .. } => *brace_ended,
-        }
+    fn is_brace_ended_action(&self) -> bool {
+        matches!(self, ParsedStmt::Action { brace_ended: true, .. })
     }
 
     fn span(&self) -> Span {
         match self {
-            ParsedStmt::Expr { expr, .. } => expr.span,
+            ParsedStmt::Expr(expr) => expr.span,
             ParsedStmt::Action { stmt, .. } => stmt.span,
         }
     }
@@ -190,9 +181,24 @@ impl<'a> Parser<'a> {
             }
             TokenKind::While => self.parse_while(),
             TokenKind::For => self.parse_for(),
-            TokenKind::Do => self.parse_do(),
-            TokenKind::If => self.parse_if(),
-            TokenKind::Match => self.parse_match(),
+            TokenKind::Do => match self.parse_do()? {
+                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
+                    self.continue_expr_from_primary(expr)?,
+                )),
+                action @ ParsedStmt::Action { .. } => Ok(action),
+            },
+            TokenKind::If => match self.parse_if()? {
+                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
+                    self.continue_expr_from_primary(expr)?,
+                )),
+                action @ ParsedStmt::Action { .. } => Ok(action),
+            },
+            TokenKind::Match => match self.parse_match()? {
+                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
+                    self.continue_expr_from_primary(expr)?,
+                )),
+                action @ ParsedStmt::Action { .. } => Ok(action),
+            },
             TokenKind::Ident(_) if matches!(self.peek_n(1).kind, TokenKind::Eq) => {
                 let (target, start_sp) = self.expect_ident()?;
                 self.expect(&TokenKind::Eq)?;
@@ -208,9 +214,26 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let expr = self.parse_expression()?;
-                let brace_ended = is_expr_brace_ended(&expr);
-                Ok(ParsedStmt::Expr { expr, brace_ended })
+                Ok(ParsedStmt::Expr(expr))
             }
+        }
+    }
+
+    fn parse_control_body(&mut self) -> Result<ParsedStmt, Trap> {
+        match self.peek_kind() {
+            TokenKind::LBrace => self.parse_braced_block(None),
+            TokenKind::If => self.parse_if(),
+            TokenKind::While => self.parse_while(),
+            TokenKind::For => self.parse_for(),
+            TokenKind::Match => self.parse_match(),
+            TokenKind::Do => self.parse_do(),
+            other => Err(Trap::error(
+                format!(
+                    "expected control body (`{{ ... }}`, `if`, `while`, `for`, `match`, or `do`), found {}",
+                    other.description()
+                ),
+                Some(self.peek().span),
+            )),
         }
     }
 
@@ -226,9 +249,12 @@ impl<'a> Parser<'a> {
                 ));
             }
             let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
-            self.expect(&TokenKind::FatArrow)?;
             let origin = self.fresh_origin();
-            let body = self.parse_statement()?.into_stmt();
+            let (body, brace_ended) = if self.eat(&TokenKind::FatArrow) {
+                (self.parse_statement()?.into_stmt(), false)
+            } else {
+                (self.parse_control_body()?.into_stmt(), true)
+            };
             let init_span = params_sp.merge(body.span);
             let span = start.merge(body.span);
             let init = Expr {
@@ -251,7 +277,7 @@ impl<'a> Parser<'a> {
                         init,
                     },
                 },
-                brace_ended: false,
+                brace_ended,
             });
         }
         let constraint = if self.eat(&TokenKind::Colon) {
@@ -311,8 +337,7 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expression()?;
         self.expect(&TokenKind::RParen)?;
-        let body = self.parse_statement()?;
-        let brace_ended = body.is_brace_ended();
+        let body = self.parse_control_body()?;
         let span = start.merge(body.span());
         Ok(ParsedStmt::Action {
             stmt: Stmt {
@@ -322,7 +347,7 @@ impl<'a> Parser<'a> {
                     body: Box::new(body.into_stmt()),
                 },
             },
-            brace_ended,
+            brace_ended: true,
         })
     }
 
@@ -333,8 +358,7 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::In)?;
         let source = self.parse_expression()?;
         self.expect(&TokenKind::RParen)?;
-        let body = self.parse_statement()?;
-        let brace_ended = body.is_brace_ended();
+        let body = self.parse_control_body()?;
         let span = start.merge(body.span());
         Ok(ParsedStmt::Action {
             stmt: Stmt {
@@ -345,18 +369,23 @@ impl<'a> Parser<'a> {
                     body: Box::new(body.into_stmt()),
                 },
             },
-            brace_ended,
+            brace_ended: true,
         })
     }
 
     fn parse_do(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Do)?;
-        self.expect(&TokenKind::LBrace)?;
+        self.parse_braced_block(Some(start))
+    }
+
+    fn parse_braced_block(&mut self, prefix_start: Option<Span>) -> Result<ParsedStmt, Trap> {
+        let lbrace = self.expect(&TokenKind::LBrace)?;
+        let start = prefix_start.unwrap_or(lbrace);
         let mut entries = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at_eof() {
                 return Err(Trap::error(
-                    "unterminated `do` block; expected `}`",
+                    "unterminated block; expected `}`",
                     Some(self.peek().span),
                 ));
             }
@@ -369,16 +398,13 @@ impl<'a> Parser<'a> {
                 let end = self.expect(&TokenKind::RBrace)?;
                 let span = start.merge(end);
                 return match parsed {
-                    ParsedStmt::Expr { expr, .. } => Ok(ParsedStmt::Expr {
-                        expr: Expr {
-                            span,
-                            kind: ExprKind::DoBlock {
-                                entries,
-                                tail: Box::new(expr),
-                            },
+                    ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(Expr {
+                        span,
+                        kind: ExprKind::DoBlock {
+                            entries,
+                            tail: Box::new(expr),
                         },
-                        brace_ended: true,
-                    }),
+                    })),
                     ParsedStmt::Action {
                         stmt,
                         brace_ended: true,
@@ -392,17 +418,22 @@ impl<'a> Parser<'a> {
                             brace_ended: true,
                         })
                     }
-                    ParsedStmt::Action { stmt, brace_ended: false } => Err(Trap::error(
-                        "expected `;` after statement in `do` block",
+                    ParsedStmt::Action {
+                        stmt,
+                        brace_ended: false,
+                    } => Err(Trap::error(
+                        "expected `;` after statement in block",
                         Some(stmt.span),
                     )),
                 };
             }
-            if parsed.is_brace_ended() {
-                if let ParsedStmt::Action { stmt, .. } = parsed {
-                    entries.push(stmt);
-                    continue;
-                }
+            if let ParsedStmt::Action {
+                stmt,
+                brace_ended: true,
+            } = parsed
+            {
+                entries.push(stmt);
+                continue;
             }
             return Err(Trap::error(
                 format!(
@@ -428,10 +459,9 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expression()?;
         self.expect(&TokenKind::RParen)?;
-        let then_parsed = self.parse_statement()?;
+        let then_parsed = self.parse_control_body()?;
 
         if !self.eat(&TokenKind::Else) {
-            let brace_ended = then_parsed.is_brace_ended();
             let span = start.merge(then_parsed.span());
             return Ok(ParsedStmt::Action {
                 stmt: Stmt {
@@ -442,21 +472,15 @@ impl<'a> Parser<'a> {
                         else_branch: None,
                     },
                 },
-                brace_ended,
+                brace_ended: true,
             });
         }
 
-        let else_parsed = self.parse_statement()?;
+        let else_parsed = self.parse_control_body()?;
         let span = start.merge(else_parsed.span());
         match (then_parsed, else_parsed) {
-            (
-                ParsedStmt::Expr { expr: then_expr, .. },
-                ParsedStmt::Expr {
-                    expr: else_expr,
-                    brace_ended,
-                },
-            ) => Ok(ParsedStmt::Expr {
-                expr: Expr {
+            (ParsedStmt::Expr(then_expr), ParsedStmt::Expr(else_expr)) => Ok(ParsedStmt::Expr(
+                Expr {
                     span,
                     kind: ExprKind::IfExpr {
                         cond: Box::new(cond),
@@ -464,10 +488,10 @@ impl<'a> Parser<'a> {
                         else_expr: Box::new(else_expr),
                     },
                 },
-                brace_ended,
-            }),
+            )),
             (then_p, else_p) => {
-                let brace_ended = else_p.is_brace_ended();
+                let brace_ended =
+                    then_p.is_brace_ended_action() && else_p.is_brace_ended_action();
                 Ok(ParsedStmt::Action {
                     stmt: Stmt {
                         span,
@@ -523,14 +547,14 @@ impl<'a> Parser<'a> {
 
         let all_exprs = arms
             .iter()
-            .all(|(_, _, b)| matches!(b, ParsedStmt::Expr { .. }));
+            .all(|(_, _, b)| matches!(b, ParsedStmt::Expr(_)));
         let span = start.merge(end);
 
         if all_exprs {
             let expr_arms = arms
                 .into_iter()
                 .map(|(arm_sp, selector, b)| match b {
-                    ParsedStmt::Expr { expr, .. } => MatchExprArm {
+                    ParsedStmt::Expr(expr) => MatchExprArm {
                         span: arm_sp,
                         selector,
                         body: expr,
@@ -538,16 +562,13 @@ impl<'a> Parser<'a> {
                     _ => unreachable!(),
                 })
                 .collect();
-            Ok(ParsedStmt::Expr {
-                expr: Expr {
-                    span,
-                    kind: ExprKind::MatchExpr {
-                        subject: Box::new(subject),
-                        arms: expr_arms,
-                    },
+            Ok(ParsedStmt::Expr(Expr {
+                span,
+                kind: ExprKind::MatchExpr {
+                    subject: Box::new(subject),
+                    arms: expr_arms,
                 },
-                brace_ended: true,
-            })
+            }))
         } else {
             let stmt_arms = arms
                 .into_iter()
@@ -572,12 +593,58 @@ impl<'a> Parser<'a> {
 
     // ---- Expressions (Pratt / precedence climbing) ----
 
+    fn is_arrow_lambda_ahead(&self) -> bool {
+        if !matches!(self.peek_kind(), TokenKind::Fn) {
+            return false;
+        }
+        if !matches!(self.peek_n(1).kind, TokenKind::LParen) {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut i = self.pos + 1;
+        while i < self.tokens.len() {
+            match self.tokens[i].kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return i + 1 < self.tokens.len()
+                            && matches!(self.tokens[i + 1].kind, TokenKind::FatArrow);
+                    }
+                }
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+            i += 1;
+        }
+        false
+    }
+
+    fn continue_expr_from_primary(&mut self, primary: Expr) -> Result<Expr, Trap> {
+        let lhs = self.parse_postfix_from(primary)?;
+        let lhs = self.parse_product_from(lhs)?;
+        let lhs = self.parse_sum_from(lhs)?;
+        let lhs = self.parse_range_from(lhs)?;
+        let lhs = self.parse_intersection_from(lhs)?;
+        let lhs = self.parse_union_from(lhs)?;
+        let lhs = self.parse_comparison_from(lhs)?;
+        let lhs = self.parse_and_from(lhs)?;
+        self.parse_or_from(lhs)
+    }
+
     fn parse_expression(&mut self) -> Result<Expr, Trap> {
+        if self.is_arrow_lambda_ahead() {
+            return self.parse_arrow_lambda_literal();
+        }
         self.parse_or()
     }
 
     fn parse_or(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_and()?;
+        let lhs = self.parse_and()?;
+        self.parse_or_from(lhs)
+    }
+
+    fn parse_or_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         while self.eat(&TokenKind::OrOr) {
             let rhs = self.parse_and()?;
             let span = lhs.span.merge(rhs.span);
@@ -594,7 +661,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_and(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_comparison()?;
+        let lhs = self.parse_comparison()?;
+        self.parse_and_from(lhs)
+    }
+
+    fn parse_and_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         while self.eat(&TokenKind::AndAnd) {
             let rhs = self.parse_comparison()?;
             let span = lhs.span.merge(rhs.span);
@@ -612,6 +683,10 @@ impl<'a> Parser<'a> {
 
     fn parse_comparison(&mut self) -> Result<Expr, Trap> {
         let lhs = self.parse_union()?;
+        self.parse_comparison_from(lhs)
+    }
+
+    fn parse_comparison_from(&mut self, lhs: Expr) -> Result<Expr, Trap> {
         let op = match self.peek_kind() {
             TokenKind::EqEq => BinaryOp::Eq,
             TokenKind::BangEq => BinaryOp::Ne,
@@ -639,7 +714,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_union(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_intersection()?;
+        let lhs = self.parse_intersection()?;
+        self.parse_union_from(lhs)
+    }
+
+    fn parse_union_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         loop {
             let op = match self.peek_kind() {
                 TokenKind::Union => BinaryOp::Union,
@@ -662,7 +741,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_intersection(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_range()?;
+        let lhs = self.parse_range()?;
+        self.parse_intersection_from(lhs)
+    }
+
+    fn parse_intersection_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         while self.eat(&TokenKind::Intersect) {
             let rhs = self.parse_range()?;
             let span = lhs.span.merge(rhs.span);
@@ -680,6 +763,10 @@ impl<'a> Parser<'a> {
 
     fn parse_range(&mut self) -> Result<Expr, Trap> {
         let lhs = self.parse_sum()?;
+        self.parse_range_from(lhs)
+    }
+
+    fn parse_range_from(&mut self, lhs: Expr) -> Result<Expr, Trap> {
         let op = match self.peek_kind() {
             TokenKind::DotDot => BinaryOp::RangeHalf,
             TokenKind::DotDotEq => BinaryOp::RangeClosed,
@@ -699,7 +786,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_sum(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_product()?;
+        let lhs = self.parse_product()?;
+        self.parse_sum_from(lhs)
+    }
+
+    fn parse_sum_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         loop {
             let op = match self.peek_kind() {
                 TokenKind::Plus => BinaryOp::Add,
@@ -722,7 +813,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_product(&mut self) -> Result<Expr, Trap> {
-        let mut lhs = self.parse_prefix()?;
+        let lhs = self.parse_prefix()?;
+        self.parse_product_from(lhs)
+    }
+
+    fn parse_product_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         loop {
             let op = match self.peek_kind() {
                 TokenKind::Star => BinaryOp::Mul,
@@ -772,7 +867,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_postfix(&mut self) -> Result<Expr, Trap> {
-        let mut expr = self.parse_primary()?;
+        let expr = self.parse_primary()?;
+        self.parse_postfix_from(expr)
+    }
+
+    fn parse_postfix_from(&mut self, mut expr: Expr) -> Result<Expr, Trap> {
         loop {
             if self.eat(&TokenKind::Dot) {
                 let (field, field_sp) = self.expect_ident()?;
@@ -880,28 +979,28 @@ impl<'a> Parser<'a> {
                     kind: inner.kind,
                 })
             }
-            TokenKind::Fn => self.parse_lambda_literal(),
+            TokenKind::Fn => self.parse_control_lambda_literal(),
             TokenKind::Sig => self.parse_signature_expr(),
             TokenKind::LBrace => self.parse_braced_literal(),
             TokenKind::Struct => self.parse_struct_def(),
             TokenKind::Enum => self.parse_enum_def(),
             TokenKind::Shape => self.parse_shape_expr(),
             TokenKind::Do => match self.parse_do()? {
-                ParsedStmt::Expr { expr, .. } => Ok(expr),
+                ParsedStmt::Expr(expr) => Ok(expr),
                 ParsedStmt::Action { stmt, .. } => Err(Trap::error(
                     "expected an expression, found a statement `do` block (did you put `;` on the last expression?)",
                     Some(stmt.span),
                 )),
             },
             TokenKind::If => match self.parse_if()? {
-                ParsedStmt::Expr { expr, .. } => Ok(expr),
+                ParsedStmt::Expr(expr) => Ok(expr),
                 ParsedStmt::Action { stmt, .. } => Err(Trap::error(
                     "expected an expression, found an `if` statement without a value in both branches",
                     Some(stmt.span),
                 )),
             },
             TokenKind::Match => match self.parse_match()? {
-                ParsedStmt::Expr { expr, .. } => Ok(expr),
+                ParsedStmt::Expr(expr) => Ok(expr),
                 ParsedStmt::Action { stmt, .. } => Err(Trap::error(
                     "expected an expression, found a statement `match`",
                     Some(stmt.span),
@@ -970,7 +1069,31 @@ impl<'a> Parser<'a> {
         Ok((params, param_predicate, start.merge(end)))
     }
 
-    fn parse_lambda_literal(&mut self) -> Result<Expr, Trap> {
+    fn parse_control_lambda_literal(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Fn)?;
+        let (params, param_predicate, _) = self.parse_parameter_list()?;
+        if self.at(&TokenKind::FatArrow) {
+            return Err(Trap::error(
+                "arrow-bodied lambda must be parenthesized here (use `(fn(...) => ...)`)",
+                Some(self.peek().span),
+            ));
+        }
+        let origin = self.fresh_origin();
+        let body = self.parse_control_body()?.into_stmt();
+        let span = start.merge(body.span);
+        Ok(Expr {
+            span,
+            kind: ExprKind::Lambda {
+                origin,
+                params,
+                param_predicate,
+                body: Box::new(body),
+                free_vars: Vec::new(),
+            },
+        })
+    }
+
+    fn parse_arrow_lambda_literal(&mut self) -> Result<Expr, Trap> {
         let start = self.expect(&TokenKind::Fn)?;
         let (params, param_predicate, _) = self.parse_parameter_list()?;
         self.expect(&TokenKind::FatArrow)?;
@@ -1294,19 +1417,4 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::Gt
             | TokenKind::Ge
     )
-}
-
-fn is_expr_brace_ended(expr: &Expr) -> bool {
-    match &expr.kind {
-        ExprKind::EnumeratedSet(_)
-        | ExprKind::RecordLit(_)
-        | ExprKind::PredicateSet { .. }
-        | ExprKind::StructDef { .. }
-        | ExprKind::EnumDef { .. }
-        | ExprKind::ShapeExpr { .. }
-        | ExprKind::DoBlock { .. }
-        | ExprKind::MatchExpr { .. } => true,
-        ExprKind::IfExpr { else_expr, .. } => is_expr_brace_ended(else_expr),
-        _ => false,
-    }
 }

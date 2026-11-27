@@ -115,7 +115,7 @@ Update `<expression>`, `<do-block>`, `<loop-head>`, and `<action>` in [appendix_
               | "for" <opt-label> "(" IDENT "∈" <expression> ")"
 ```
 
-Where `<block-constraint-expr>` matches any `<expression>` whose outermost `<primary>` is not an unparenthesized lambda literal (matching `<result-constraint-expr>` in [inline_result_constraints.md](inline_result_constraints.md)).
+Where `<block-constraint-expr>` matches any `<expression>` containing no unparenthesized `<lambda-literal>` (matching `<result-constraint-expr>` in [inline_result_constraints.md](inline_result_constraints.md)).
 
 **Disambiguation and context rules:**
 

@@ -51,8 +51,8 @@ fn error_vs_panic_matrix() {
     // Errors
     expect_error("1 / 0;");
     expect_error("1 % 0;");
-    expect_error("if (1) 2 else 3;");
-    expect_error("while (1) break;");
+    expect_error("if (1) { 2 } else { 3 };");
+    expect_error("while (1) { break; }");
     expect_error("!1;");
     expect_error("1 && true;");
     expect_error("true && 1;");
@@ -295,15 +295,15 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
     let out = run_stdout(
         r#"
         // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
-        let clamp_u8(val: int) => if (val >= 0 && val <= 255) val else 0;
+        let clamp_u8(val: int) if (val >= 0 && val <= 255) { val } else { 0 }
         _print(clamp_u8 ∈ sig(val: int -> u8));
 
         // `∉` true-branch and false-branch refinements
-        let non_zero(x: u8) => if (x ∉ {0}) x else 1;
+        let non_zero(x: u8) if (x ∉ {0}) { x } else { 1 }
         _print(non_zero ∈ sig(x: u8 -> (1..=255)));
 
         // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
-        let collapse_low(x: 0..=2) => if (x == 0 || x == 1) 10 else x;
+        let collapse_low(x: 0..=2) if (x == 0 || x == 1) { 10 } else { x }
         _print(collapse_low ∈ sig(x: 0..=2 -> {2, 10}));
 
         // Short-circuit `||` discards open-trait absence from a false left operand

@@ -34,12 +34,15 @@ When a lambda literal `fn(params): R => body` is evaluated:
 
 ## 3. Core language & grammar additions ([03_core_language.md](../03_core_language.md), [appendix_b_grammar.bnf](../appendix_b_grammar.bnf))
 
-Insert the existing optional `<constraint>` production after the parameter list in both forms.
+Insert an optional result constraint after the parameter list in both forms:
 
 ```bnf
-<lambda-literal> ::= "fn" <parameter-list> <constraint> "=>" <statement>
-<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <constraint> "=>" <statement>
+<opt-result-constraint> ::= ε | ":" <result-constraint-expr>
+<lambda-literal> ::= "fn" <parameter-list> <opt-result-constraint> "=>" <statement>
+<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <opt-result-constraint> "=>" <statement>
 ```
+
+Where `<result-constraint-expr>` matches any `<expression>` containing no unparenthesized `<lambda-literal>`, so `: R` parses unambiguously before `=>` (and before control bodies when combined with [brace_control_flow_and_fn_bodies.md](brace_control_flow_and_fn_bodies.md)) without right-edge `=>` collisions (such as `: ==fn(y) => 1 => ...`).
 
 The named declaration `let f(params): R => body;` expands to `let f = fn(params): R => body;` with the same modifiers.
 

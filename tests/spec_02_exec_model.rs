@@ -202,9 +202,9 @@ fn registry_stability_for_open_and_sealed_traits() {
     expect_core_error(
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
-        let U = _make_trait(fn(Self: _nature) =>
-            if (_implements(trait=T, nature=Self)) struct { a: int }
-            else struct { b: int }
+        let U = _make_trait(fn(Self: _nature)
+            if (_implements(trait=T, nature=Self)) { struct { a: int } }
+            else { struct { b: int } }
         );
         _interface_of(U)(int);
         "#,
@@ -213,9 +213,9 @@ fn registry_stability_for_open_and_sealed_traits() {
     let sealed_iface = run_core_stdout(
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
-        let U = _make_trait(fn(Self: _nature) =>
-            if (_implements(trait=T, nature=Self)) struct { a: int }
-            else struct { b: int }
+        let U = _make_trait(fn(Self: _nature)
+            if (_implements(trait=T, nature=Self)) { struct { a: int } }
+            else { struct { b: int } }
         );
         _seal_trait(T);
         let s = _interface_of(U)(int)({ b = 9 });

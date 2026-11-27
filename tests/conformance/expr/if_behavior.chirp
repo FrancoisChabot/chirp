@@ -1,15 +1,15 @@
-let expr_value = if (false) 10 else 11;
+let expr_value = if (false) { 10 } else { 11 };
 _expect_stdout("11\n");
 _print(expr_value);
 
 let mut x: int = 0;
-if (true) x = 2 else x = 3;
+if (true) { x = 2; } else { x = 3; }
 _expect_stdout("2\n");
 _print(x);
 
-if (false) x = 4;
+if (false) { x = 4; }
 _expect_stdout("2\n");
 _print(x);
 
 _expect_stdout("yes\n");
-_print(if (true) "yes" else "no");
+_print(if (true) { "yes" } else { "no" });

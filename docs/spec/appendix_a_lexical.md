@@ -47,7 +47,7 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Grouping, calls, indexing, and braced forms | `(` `)` `[` `]` `{` `}` |
 | Member access, list separators, and statement termination | `.` `,` `;` |
 | Constraint, assignment, and predicate clause | `:` `=` &#124; |
-| Function body and match arm | `=>` |
+| Arrow body (functions, lambdas, and match arms) | `=>` |
 | Signature result | `->` |
 | Arithmetic | `+` `-` `*` `/` `%` |
 | Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |

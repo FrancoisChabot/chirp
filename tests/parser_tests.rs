@@ -204,16 +204,16 @@ fn parenthesized_forms_lambdas_and_signatures() {
 fn statement_vs_expression_blocks_and_dangling_else() {
     let m = parse_src(
         r#"
-        let v = if (a) if (b) 1 else 2 else 3;
+        let v = if (a) if (b) { 1 } else { 2 } else { 3 };
         let blk = do {
             let x = 1;
             x + 2
         };
-        for (v ∈ 1..=10) do {
-            if (v == 5) break;
+        for (v ∈ 1..=10) {
+            if (v == 5) { break; }
             _print(v);
         }
-        while (true) do {
+        while (true) {
             continue;
         }
         match (x) {
@@ -238,7 +238,7 @@ fn parses_all_readme_and_spec_examples() {
         let fizz = { x: int | x % 3 == 0 };
         let buzz = { x: int | x % 5 == 0 };
 
-        for (v ∈ 1..=100) do {
+        for (v ∈ 1..=100) {
             let out = match (v) {
                 : fizz ∩ buzz => "fizzbuzz",
                 : fizz        => "fizz",
@@ -250,8 +250,8 @@ fn parses_all_readme_and_spec_examples() {
 
         let nonzero  = int \ {0};
         let safe_div(num: int, den: nonzero) => num / den;
-        let clamp(min: int, val: int, max: int | min <= max) =>
-            if (val < min) min else if (val > max) max else val;
+        let clamp(min: int, val: int, max: int | min <= max)
+            if (val < min) { min } else if (val > max) { max } else { val }
 
         let named  = shape { name: string };
         let person = struct { name: string, email: string };
@@ -482,4 +482,137 @@ fn format_text_canonicalizes_transient_operators_losslessly() {
     let bad = "let s = \"unterminated;";
     let bad_fid = sm.add_file("<bad>", None, bad);
     assert!(format_text(bad_fid, bad).is_err());
+}
+
+#[test]
+fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
+    let m = parse_src(
+        r#"
+        // Control bodies on loops, conditionals, named functions, and lambdas
+        while (true) {}
+        for (x ∈ {1, 2}) for (y ∈ {3, 4}) { _print(x + y); }
+        if (c) { a(); }
+        if (c) { 1 }
+        if (c) { a(); } else { b(); }
+        do { a(); }
+        match (x) { 0 => a = 1, : _any => b = 2 }
+
+        let f(x: int) {
+            let y = x + 1;
+            y
+        }
+        let pub final describe(v: int) match (v) {
+            0 => "zero",
+            : _any => "nonzero",
+        }
+        let noop = fn(node: Node) {};
+        let unit_set(x: int) => { x };
+        let empty_set() => {};
+
+        // Postfix and binary operators bind outside `}` on value if/match/do and control lambdas
+        let e1 = if (c) { 1 } else { 2 } + 3;
+        let e2 = if (c) { f } else { g }(5);
+        let e3 = fn(x) { x }(5);
+        let e4 = fn(x) match (x) { 0 => 1, : _any => 2 } == f;
+        let e5 = fn(x) => x(5);
+        let e6 = fn(x) => match (x) { 0 => 1, : _any => 2 } == f;
+        let e7 = (fn(x) => x)(5);
+        let e8 = (fn(x) => x) == f;
+        let singleton = if (flag) { { 1 } } else { { 2 } };
+        if (c) { f } else { g }(5);
+        do { 1 } + 2;
+        "#,
+    );
+    assert_eq!(m.entries.len(), 23);
+
+    // Check `e1`: `(if (c) { 1 } else { 2 }) + 3`
+    match &m.entries[12].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Add,
+                left,
+                ..
+            } if matches!(left.kind, ExprKind::IfExpr { .. })
+        )),
+        other => panic!("expected let e1, got {other:?}"),
+    }
+
+    // Check `e3`: `(fn(x) { x })(5)`
+    match &m.entries[14].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Lambda { .. })
+        )),
+        other => panic!("expected let e3, got {other:?}"),
+    }
+
+    // Check `e4`: `(fn(x) match (x) { ... }) == f`
+    match &m.entries[15].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Eq,
+                left,
+                ..
+            } if matches!(left.kind, ExprKind::Lambda { .. })
+        )),
+        other => panic!("expected let e4, got {other:?}"),
+    }
+
+    // Check `e5`: `fn(x) => (x(5))`
+    match &m.entries[16].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Lambda { body, .. } => assert!(matches!(
+                &body.kind,
+                StmtKind::Expr(e) if matches!(e.kind, ExprKind::Call { .. })
+            )),
+            other => panic!("expected lambda for e5, got {other:?}"),
+        },
+        other => panic!("expected let e5, got {other:?}"),
+    }
+
+    // Check `e6`: `fn(x) => (match (x) { ... } == f)`
+    match &m.entries[17].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Lambda { body, .. } => assert!(matches!(
+                &body.kind,
+                StmtKind::Expr(e) if matches!(
+                    e.kind,
+                    ExprKind::Binary {
+                        op: chirp::syntax::ast::BinaryOp::Eq,
+                        ..
+                    }
+                )
+            )),
+            other => panic!("expected lambda for e6, got {other:?}"),
+        },
+        other => panic!("expected let e6, got {other:?}"),
+    }
+
+    // Reject unbraced control flow
+    assert_parse_fails("if (c) a();");
+    assert_parse_fails("let x = if (c) 1 else 2;");
+    assert_parse_fails("while (c) break;");
+    assert_parse_fails("for (x ∈ s) _print(x);");
+
+    // Reject missing `;` on non-brace-ended statements
+    assert_parse_fails("let f = fn(x) { x } let y = 1;");
+    assert_parse_fails("let f(x) => { x } let y = 1;");
+    assert_parse_fails("let f(x) => match (x) { 0 => 1, : _any => 2 } let y = 1;");
+    assert_parse_fails("if (c) { 1 } else { 2 } let y = 1;");
+    assert_parse_fails("if (c) { a(); } else { report(b) } let y = 1;");
+    assert_parse_fails("do { 1 } let y = 1;");
+    assert_parse_fails("match (x) { 0 => 1, : _any => 2 } let y = 1;");
+
+    // Reject bare `{ ... }` as a standalone statement block
+    assert_parse_fails("{ a(); }");
+
+    // Reject unparenthesized arrow-bodied lambda in sub-expression position
+    assert_parse_fails("let x = 1 + fn(y) => y;");
+    assert_parse_fails("let x = a == fn(y) => y;");
+
+    // Reject `match` arm without `=>` and `let mut` named control function
+    assert_parse_fails("let x = match (v) { 0 { 1 }, : _any => 2 };");
+    assert_parse_fails("let mut f(x) { x }");
 }

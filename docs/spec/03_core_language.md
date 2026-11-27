@@ -25,7 +25,12 @@ The core language provides three additional built-in *natures*:
 
 ## Statements, expressions, and blocks
 
-Cover operator precedence, statement terminators, and how the final expression of a `do` block supplies its value.
+Cover operator precedence, statement terminators, and how the final expression of a `do { ... }` block or direct `{ ... }` *control body* supplies its value.
+
+- A *control body* is either a direct block `{ ... }` (with the same block and tail-expression rules as `do { ... }`) or a nested control-flow construct (`if`, `while`, `for`, `match`, or `do`). Every *control body* ends at a closing `}`. Standalone blocks in statement or expression position still require `do { ... }`; bare `{ ... }` is a braced *set* or *record* literal in expression position and never a standalone statement block in a statement list.
+- An *arrow body* has the form `=> statement`, introducing a single statement (which may be an expression) and extending as far right as its enclosing delimiter allows.
+- The enclosing construct determines whether a body is evaluated in a value or statement context, propagating that context to its branches, arms, or trailing expression. In a statement context, a block's trailing expression is evaluated in a statement context (so a trailing call MAY complete without a *value*, and any yielded *value* is discarded).
+- In a statement list, a statement `do { ... }` block (with no trailing expression), a statement `match { ... }` (with at least one action arm), any `while` or `for` loop, an `if` without `else`, an `if ... else ...` whose branches are both unambiguous statement bodies, or a `let` named function with a *control body* is a brace-ended statement and MAY omit its trailing semicolon. A syntactically value-form `do { ... }`, `match { ... }`, or `if ... else ...`—as well as an `if ... else ...` with at least one non-statement branch, any `let` value binding, or any arrow-bodied named function—MUST be followed by `;` as a non-tail entry.
 
 ### Boolean and arithmetic operators
 
@@ -211,12 +216,15 @@ let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
 
 ## Lambdas, calls, and signatures
 
-Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) => body;`), lambda expressions (`fn(params) => body`), and signature expressions (`sig(...)`).
+Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) body`), lambda expressions (`fn(params) body`), and signature expressions (`sig(...)`).
 
 (N.B. Draft rules relocated from the data model's Computations section, to be cleaned up:)
 
-- A declaration `let name(params) => body;` expands to `let name = fn(params) => body;` at the declaration site, carrying through any `pub` and `final` modifiers. Like other `let` declarations, it requires a terminating semicolon even when the body ends in a block.
-- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda `fn() => body` has the empty *shape* `shape {}` and no defaults.
+- A lambda literal (`fn(...)`) or named function declaration (`let [pub] [final] name(...)`) accepts either a *control body* or an *arrow body*.
+- A declaration `let [pub] [final] name(params) body` expands to `let [pub] [final] name = fn(params) body` at the declaration site, except that a named function declaration with a *control body* MAY omit its trailing semicolon in a statement list, whereas an arrow-bodied named function (or ordinary `let` binding) MUST end with `;`.
+- Because a control-bodied lambda ends at its closing `}` while an arrow-bodied lambda extends as far right as its enclosing delimiter allows, following postfix and binary operators bind outside a control-bodied lambda (e.g. `fn(x) { x }(5)`) and inside an arrow-bodied lambda (e.g. `fn(x) => x(5)`). Parenthesize an arrow-bodied lambda to apply an outer operator (e.g. `(fn(x) => x)(5)`).
+- For a lambda or named function body, the invocation's call-site context determines whether a *value* is required: when invoked in a value context, the body is evaluated in a value context; when invoked in a statement context, the body is evaluated in a statement context.
+- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda `fn() => body` or `fn() {}` has the empty *shape* `shape {}` and no defaults.
 - An omitted parameter *constraint* in a lambda or *signature* expression, or an omitted domain in a *predicate set*, denotes *the any set* without name lookup. Each parameter constraint expression is evaluated once in the surrounding scope when the parameter space is created and MUST yield a set. Parameter declarations introduce no bindings in that scope.
 - A parameter list may end with `| predicate` under the same scope and capture rules as a shape invariant.
 - A named call supplies arguments by name. Each parameter MUST receive at most one supplied argument, and each omitted parameter MUST have a default. A supplied argument takes precedence over its default.
@@ -262,7 +270,9 @@ sum2(5);          // error: two parameters, zero non-default parameters
 
 ## Conditional evaluation and iteration
 
-Evaluate the `match` subject once. Visit arms in source order and evaluate each reached selector once.
+An `if` or `else` branch and a `while` or `for` body each require a *control body* (`{ ... }` or a nested `if`, `while`, `for`, `match`, or `do`), and `else` associates with the nearest eligible `if`. Because every *control body* ends in `}`, a value-producing `if` expression ends at its closing `}` and any following postfix or binary operator binds outside it.
+
+A `match` arm body MUST be an *arrow body* (`selector => statement`). Evaluate the `match` subject once. Visit arms in source order and evaluate each reached selector once.
 
 - A value arm (`v => body`) succeeds when the subject and `v` are the same under Chirp’s sameness rules. This applies even when `v` is itself a set.
 - A set arm (`: S => body`) requires `S` to yield a set and succeeds when the subject belongs to that set.

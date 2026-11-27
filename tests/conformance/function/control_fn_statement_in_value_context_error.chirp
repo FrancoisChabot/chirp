@@ -1,0 +1,9 @@
+// Calling a control-bodied function whose trailing expression completes without a value
+// in a value context triggers an error.
+let record(v: int) {
+    _print(v);
+}
+
+let forward(v: int) { record(v) }
+
+let bad = forward(1);

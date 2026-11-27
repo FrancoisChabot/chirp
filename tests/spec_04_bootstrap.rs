@@ -110,8 +110,8 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         r#"
         let DivBy = struct { k: int \ {0} };
         let div_set_impl = _interface_of(_Set)(DivBy)({
-            belongs = fn(self: DivBy, v) =>
-                if (v ∈ int) v % self.k == 0 else false,
+            belongs = fn(self: DivBy, v)
+                if (v ∈ int) { v % self.k == 0 } else { false },
             belongs_range = fn(self: DivBy, candidates) => {true, false},
         });
         _implement(trait=_Set, on=DivBy, impl=div_set_impl);
@@ -205,8 +205,8 @@ fn readme_programs_run_under_full_bootstrap() {
         let safe_div(num: int, den: nonzero) => num / den;
         _print(safe_div(num=42, den=7));
 
-        let clamp(min: int, val: int, max: int | min <= max) =>
-            if (val < min) min else if (val > max) max else val;
+        let clamp(min: int, val: int, max: int | min <= max)
+            if (val < min) { min } else if (val > max) { max } else { val }
         _print(clamp(min=0, val=-5, max=10));
         _print(clamp(min=0, val=5, max=10));
         _print(clamp(min=0, val=25, max=10));
@@ -302,9 +302,9 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=Iter,
             impl=_interface_of(_Orderable)(Iter)({
-                le = fn(left: Iter, right: Iter) =>
-                    if (left.len != right.len) left.len < right.len
-                    else left.pos <= right.pos,
+                le = fn(left: Iter, right: Iter)
+                    if (left.len != right.len) { left.len < right.len }
+                    else { left.pos <= right.pos },
             })
         );
 
@@ -313,9 +313,9 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Add)(Iter)({
                 rhs_domain = u64,
-                add = fn(self: Iter, rhs: u64) => do {
+                add = fn(self: Iter, rhs: u64) {
                     let next = self.pos + rhs;
-                    let clamped = if (next <= self.len) next else self.len;
+                    let clamped = if (next <= self.len) { next } else { self.len };
                     Iter({ pos = clamped, len = self.len })
                 },
             })
@@ -375,8 +375,8 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print(r_impl.belongs_range(self = >=10, candidates=5..=15));
 
         // Ascending iteration from `>=10` with `break`, and finite iteration over `<'\u{3}'`
-        for (x ∈ >=10) do {
-            if (x > 12) break;
+        for (x ∈ >=10) {
+            if (x > 12) { break; }
             _print(x);
         }
         let mut ch_count: int = 0;
@@ -413,7 +413,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print(same_ne ∈ sig(x: {5}, y: {5} -> {false}));
 
         // Flow-sensitive refinement with one-sided ranges
-        let clamp_via_sets(x: int) => if (x ∈ >=0 && x ∈ <256) x else 0;
+        let clamp_via_sets(x: int) if (x ∈ >=0 && x ∈ <256) { x } else { 0 }
         _print(clamp_via_sets ∈ sig(x: int -> u8));
         "#,
     );
