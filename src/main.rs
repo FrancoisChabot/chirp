@@ -1,13 +1,13 @@
 use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::rc::Rc;
 
 use chirp::diag::json_quote;
-use chirp::syntax::{ast, lex, parse, ModuleId};
+use chirp::syntax::{ast, format_text, lex, parse, ModuleId};
 use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, StdIo, TrapKind};
 
 struct CliArgs {
@@ -112,6 +112,7 @@ fn parse_args() -> Result<CliArgs, String> {
 fn print_usage() {
     eprintln!(
         "Usage: chirp [OPTIONS] <file> | -e <code>\n\
+         \x20      chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
          \n\
          Options:\n\
          \x20 -e, --eval <code>      Execute inline Chirp source\n\
@@ -125,6 +126,158 @@ fn print_usage() {
          \x20 --max-depth <n>        Set maximum call depth\n\
          \x20 -h, --help             Show this help message"
     );
+}
+
+fn print_fmt_usage() {
+    eprintln!(
+        "Usage: chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
+         \n\
+         Canonicalize transient `_`-prefixed ASCII operators to Unicode.\n\
+         \n\
+         Options:\n\
+         \x20 --check                Check if inputs are already canonical without modifying files\n\
+         \x20 -e, --eval <code>      Format inline Chirp source to stdout\n\
+         \x20 -                      Read Chirp source from stdin and write to stdout\n\
+         \x20 -h, --help             Show this help message"
+    );
+}
+
+struct FmtArgs {
+    check: bool,
+    eval_expr: Option<String>,
+    stdin: bool,
+    files: Vec<PathBuf>,
+}
+
+fn parse_fmt_args(args: impl Iterator<Item = String>) -> Result<FmtArgs, String> {
+    let mut args = args.peekable();
+    let mut out = FmtArgs {
+        check: false,
+        eval_expr: None,
+        stdin: false,
+        files: Vec::new(),
+    };
+
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                print_fmt_usage();
+                process::exit(0);
+            }
+            "--check" => out.check = true,
+            "-e" | "--eval" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| format!("missing argument for {arg}"))?;
+                out.eval_expr = Some(val);
+            }
+            "-" => out.stdin = true,
+            _ if arg.starts_with('-') => {
+                return Err(format!("unknown option for fmt: {arg}"));
+            }
+            _ => out.files.push(PathBuf::from(arg)),
+        }
+    }
+
+    let source_modes = usize::from(out.eval_expr.is_some())
+        + usize::from(out.stdin)
+        + usize::from(!out.files.is_empty());
+    if source_modes == 0 {
+        return Err("expected <file>..., `-`, or -e <code>".to_string());
+    }
+    if source_modes > 1 {
+        return Err("cannot combine <file>..., `-`, and -e <code>".to_string());
+    }
+
+    Ok(out)
+}
+
+fn run_fmt(args: impl Iterator<Item = String>) {
+    let cli = match parse_fmt_args(args) {
+        Ok(c) => c,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            print_fmt_usage();
+            process::exit(2);
+        }
+    };
+
+    if cli.eval_expr.is_some() || cli.stdin {
+        let (name, src) = if let Some(code) = cli.eval_expr {
+            ("<eval>".to_string(), code)
+        } else {
+            let mut buf = String::new();
+            if let Err(e) = io::stdin().read_to_string(&mut buf) {
+                eprintln!("error: could not read stdin: {e}");
+                process::exit(1);
+            }
+            ("<stdin>".to_string(), buf)
+        };
+
+        let mut sm = SourceMap::new();
+        let fid = sm.add_file(&name, None, &src);
+        let formatted = match format_text(fid, &src) {
+            Ok(s) => s,
+            Err(trap) => {
+                eprintln!("{}", trap.render(&sm));
+                process::exit(1);
+            }
+        };
+
+        if cli.check {
+            if formatted != src {
+                eprintln!("{name}");
+                process::exit(1);
+            }
+            return;
+        }
+
+        if let Err(e) = io::stdout().write_all(formatted.as_bytes()) {
+            eprintln!("error: failed writing stdout: {e}");
+            process::exit(1);
+        }
+        return;
+    }
+
+    let mut has_error = false;
+    let mut needs_format = false;
+
+    for path in &cli.files {
+        let src = match fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("error: could not read {}: {e}", path.display());
+                has_error = true;
+                continue;
+            }
+        };
+
+        let mut sm = SourceMap::new();
+        let name = path.display().to_string();
+        let fid = sm.add_file(&name, None, &src);
+        let formatted = match format_text(fid, &src) {
+            Ok(s) => s,
+            Err(trap) => {
+                eprintln!("{}", trap.render(&sm));
+                has_error = true;
+                continue;
+            }
+        };
+
+        if formatted != src {
+            if cli.check {
+                eprintln!("{}", path.display());
+                needs_format = true;
+            } else if let Err(e) = fs::write(path, formatted.as_bytes()) {
+                eprintln!("error: could not write {}: {e}", path.display());
+                has_error = true;
+            }
+        }
+    }
+
+    if has_error || needs_format {
+        process::exit(1);
+    }
 }
 
 struct ReportDiagnostic {
@@ -191,6 +344,11 @@ fn write_run_report(
 }
 
 fn main() {
+    if env::args().nth(1).as_deref() == Some("fmt") {
+        run_fmt(env::args().skip(2));
+        return;
+    }
+
     let cli = match parse_args() {
         Ok(c) => c,
         Err(msg) => {

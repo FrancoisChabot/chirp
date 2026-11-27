@@ -26,7 +26,7 @@ Scan the entire word before classifying it. The following spellings have grammat
 | Nature, shape, lambda, and signature forms | `struct`, `enum`, `shape`, `fn`, `sig` |
 | Block and selection | `do`, `if`, `else`, `match` |
 | Iteration and loop control | `for`, `while`, `break`, `continue` |
-| ASCII spellings of belonging operators | `_in` (equivalent to `∈`), `_notin` (equivalent to `∉`) |
+| Transient ASCII spellings of set operators | `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`), `_subseteq` (`⊆`), `_subset` (`⊂`) |
 
 Other identifier spellings produce the token class `IDENT`. Thus `_in` represents one operator, while `_input` is one identifier. The bootstrap supplies ordinary bindings for `true`, `false`, `bool`, `int`, and `_any`. Their meaning follows from name lookup.
 
@@ -58,4 +58,4 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 
 ## Open lexical decisions
 
-The draft leaves the Unicode version, identifier normalization, additional whitespace and line endings, and other ASCII operator spellings open. Literal escapes, multiline strings, numeric bases, digit separators, and exponent notation also await specification.
+The draft leaves the Unicode version, identifier normalization, and additional whitespace and line endings open. Literal escapes, multiline strings, numeric bases, digit separators, and exponent notation also await specification.

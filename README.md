@@ -1,6 +1,6 @@
 # Chirp
 
-Chirp is a set-theoretic programming language built on two ideas:
+Chirp is a set-theoretic programming language based on two ideas:
 
 - What a value *is* (its nature, as in `1` is an integer, `true` is a boolean, etc...) and what a binding (a variable, function argument, etc...) *allows* (its constraint) are separate things.
 - Being a set is a trait (in the rust sense of the word).
@@ -16,9 +16,10 @@ How does that make sense in a language that wants to compile one day? The trick 
 - The fundamental data model is looking good for the functional and pseudo-functional parts of the language.
   - pseudo-functional as in local mutable variables are in, messing with memory/FFI is not.
 - The baseline syntax is pretty much solid as far as directly mapping the underlying model.
+- Once all the current set of proposals are integrated, we should be very close to a v0.1 syntax.
 - The Rust interpreter *works* for the current spec of Dynamic Chirp. We'll try to keep them 1-to-1 aligned from now on.
+- Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
 - The stdlib is currently non-existent.
-- Currently working on recursion and ergonomics (see proposals) 
 - Work on Static Chirp is intentionally delayed until we are happy with Dynamic Chirp.
 
 ## Examples
@@ -38,7 +39,7 @@ for (v ∈ 1..=100) do {
 }
 ```
 
-Set algebra works anywhere a constraint does (`u8` is literally `0..=255`):
+Set algebra works anywhere a constraint does (`u8` is literally `0..=255`. and ranges are sets too):
 
 ```chirp
 let nonzero  = int \ {0};

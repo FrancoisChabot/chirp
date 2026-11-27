@@ -330,6 +330,10 @@ impl<'a> Lexer<'a> {
             "continue" => TokenKind::Continue,
             "_in" => TokenKind::In,
             "_notin" => TokenKind::NotIn,
+            "_union" => TokenKind::Union,
+            "_inter" => TokenKind::Intersect,
+            "_subseteq" => TokenKind::SubsetEq,
+            "_subset" => TokenKind::Subset,
             _ => TokenKind::Ident(word.to_string()),
         };
         Ok(kind)

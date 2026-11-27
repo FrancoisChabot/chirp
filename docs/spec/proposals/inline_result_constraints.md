@@ -46,8 +46,8 @@ The named declaration `let f(params): R => body;` expands to `let f = fn(params)
 ## 4. Static analysis additions ([05_static_analysis.md](../05_static_analysis.md))
 
 - **Result-space bounding:** For any *computation* formed with inline result constraint `R`, once established to satisfy `R`, its *value-range* over any valid argument *subset* `P` is bounded by `body_range(P) ∩ R`.
-- **Interaction with `_self` recursion ([recursion.md](recursion.md)):** When a lambda literal `fn(params): R => body` references lexical `_self`, the inline result constraint supplies the *behavioral callable constraint* `C = _make_signature(input=P, result=R)` for its parameter space `P`. For the inductive proof, the analyzer checks `body ∈ R` under the assumption `_self ∈ C`.
-  - If `params` declares defaulted parameters and the body calls `_self` omitting some defaults, the inductive assumption covers every valid call signature admitted by `params` and its defaults (the intersection of signatures for each subset of defaulted parameters).
+- **Interaction with `rec { ... }` recursion ([recursion.md](recursion.md)):** When a `_lambda` entry in a `rec { ... }` group omits an explicit `: C` *constraint* and uses a lambda literal `fn(params): R => body`, the inline result constraint supplies the entry's *behavioral callable constraint* `C = _make_signature(input=P, result=R)` for its parameter space `P`. For the inductive proof, the analyzer checks `body ∈ R` under the group's inductive assumption that the entry's knot *belongs* to `C`.
+  - If `params` declares defaulted parameters and calls within the group omit some defaults, the inductive assumption covers every valid call signature admitted by `params` and its defaults (the intersection of signatures for each subset of defaulted parameters).
 
 ---
 
@@ -77,6 +77,8 @@ let make_adder(delta: int): sig(x: int -> int) => fn(x: int): int => x + delta;
 let is_alpha(c: char): bool => c ∈ ascii_alpha;
 let pub span_len(item: Spanned): u64 => item.span.end - item.span.start;
 
-// Works seamlessly with `_self` recursion without repeating the parameter signature:
-let sum(n: u32): int => if (n == 0) 0 else n + _self(n - 1);
+// Works seamlessly with `rec { ... }` recursion without repeating the parameter signature:
+let sum = rec {
+    sum = fn(n: u32): int => if (n == 0) 0 else n + sum(n - 1),
+}.sum;
 ```

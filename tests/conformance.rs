@@ -212,6 +212,85 @@ fn cli_end_to_end_exit_codes_and_io() {
 }
 
 #[test]
+fn cli_fmt_subcommand() {
+    let bin = env!("CARGO_BIN_EXE_chirp");
+
+    // -e formatting
+    let eval_fmt = Command::new(bin)
+        .args(["fmt", "-e", "let x = a _union b _inter c;"])
+        .output()
+        .unwrap();
+    assert!(eval_fmt.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&eval_fmt.stdout),
+        "let x = a ∪ b ∩ c;"
+    );
+
+    // stdin (`-`) formatting
+    let mut child = Command::new(bin)
+        .args(["fmt", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"x _in s && y _notin t && a _subseteq b && a _subset b\n")
+        .unwrap();
+    let stdin_fmt = child.wait_with_output().unwrap();
+    assert!(stdin_fmt.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&stdin_fmt.stdout),
+        "x ∈ s && y ∉ t && a ⊆ b && a ⊂ b\n"
+    );
+
+    // File --check, in-place format, and lexical error preservation
+    let tmp = std::env::temp_dir().join(format!("chirp_fmt_test_{}.chirp", std::process::id()));
+    let bad_tmp =
+        std::env::temp_dir().join(format!("chirp_fmt_bad_{}.chirp", std::process::id()));
+    fs::write(&tmp, "for (v _in 1..=3) do { _print(v); }\n").unwrap();
+    fs::write(&bad_tmp, "let s = \"unterminated").unwrap();
+
+    let check_dirty = Command::new(bin)
+        .args(["fmt", "--check"])
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert_eq!(check_dirty.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&check_dirty.stderr).contains(&tmp.display().to_string()));
+    assert_eq!(
+        fs::read_to_string(&tmp).unwrap(),
+        "for (v _in 1..=3) do { _print(v); }\n"
+    );
+
+    let fmt_in_place = Command::new(bin).args(["fmt"]).arg(&tmp).output().unwrap();
+    assert!(fmt_in_place.status.success());
+    assert_eq!(
+        fs::read_to_string(&tmp).unwrap(),
+        "for (v ∈ 1..=3) do { _print(v); }\n"
+    );
+
+    let check_clean = Command::new(bin)
+        .args(["fmt", "--check"])
+        .arg(&tmp)
+        .output()
+        .unwrap();
+    assert!(check_clean.status.success());
+
+    let fmt_bad = Command::new(bin).args(["fmt"]).arg(&bad_tmp).output().unwrap();
+    assert_eq!(fmt_bad.status.code(), Some(1));
+    assert_eq!(
+        fs::read_to_string(&bad_tmp).unwrap(),
+        "let s = \"unterminated"
+    );
+
+    let _ = fs::remove_file(&tmp);
+    let _ = fs::remove_file(&bad_tmp);
+}
+
+#[test]
 fn branch_refinement_and_open_trait_short_circuit_stability() {
     let out = run_stdout(
         r#"

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use chirp::syntax::ast::{dump_ast, ExprKind, StmtKind};
-use chirp::syntax::{lex, parse, ModuleId, TokenKind};
+use chirp::syntax::{format_text, lex, parse, ModuleId, TokenKind};
 use chirp::SourceMap;
 
 fn parse_src(src: &str) -> chirp::syntax::Module {
@@ -401,4 +401,85 @@ fn comparison_sets_prefix_precedence_and_grouping() {
     // Longest-match lexing turns `===0` into `==` then `=`, and `=>=1` into `=>` then `=`
     assert_parse_fails("let zero ===0;");
     assert_parse_fails("f(a=>=1);");
+}
+
+#[test]
+fn lexer_supports_all_transient_ascii_set_operators_and_preserves_longer_idents() {
+    let src = "_in _notin _union _inter _subseteq _subset _input _interface_of _union_of _intersection _subseteq_x _subset_x";
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<lex>", None, src);
+    let kinds: Vec<_> = lex(fid, src).unwrap().into_iter().map(|t| t.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::In,
+            TokenKind::NotIn,
+            TokenKind::Union,
+            TokenKind::Intersect,
+            TokenKind::SubsetEq,
+            TokenKind::Subset,
+            TokenKind::Ident("_input".into()),
+            TokenKind::Ident("_interface_of".into()),
+            TokenKind::Ident("_union_of".into()),
+            TokenKind::Ident("_intersection".into()),
+            TokenKind::Ident("_subseteq_x".into()),
+            TokenKind::Ident("_subset_x".into()),
+            TokenKind::Eof,
+        ]
+    );
+}
+
+#[test]
+fn format_text_canonicalizes_transient_operators_losslessly() {
+    let input = concat!(
+        "// `_in` inside comments and \"_union\" inside strings stay untouched\n",
+        "let label = \"_union\";\n",
+        "let fizz = { x: int | x % 3 == 0 };\n",
+        "let buzz = { x: int | x % 5 == 0 };\n",
+        "\n",
+        "_promise(u8 _subseteq int && u8 _subset int && 0 <= 1 && 2 >= 1);\n",
+        "\n",
+        "for (v _in 1..=15) do {\n",
+        "    if (v _notin (fizz _union buzz)) continue;\n",
+        "    if (v _in (fizz _inter buzz)) _print(label);\n",
+        "}\n",
+        "// trailing comment with _subset",
+    );
+    let expected = concat!(
+        "// `_in` inside comments and \"_union\" inside strings stay untouched\n",
+        "let label = \"_union\";\n",
+        "let fizz = { x: int | x % 3 == 0 };\n",
+        "let buzz = { x: int | x % 5 == 0 };\n",
+        "\n",
+        "_promise(u8 ⊆ int && u8 ⊂ int && 0 <= 1 && 2 >= 1);\n",
+        "\n",
+        "for (v ∈ 1..=15) do {\n",
+        "    if (v ∉ (fizz ∪ buzz)) continue;\n",
+        "    if (v ∈ (fizz ∩ buzz)) _print(label);\n",
+        "}\n",
+        "// trailing comment with _subset",
+    );
+
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<fmt>", None, input);
+    let formatted = format_text(fid, input).expect("format_text should succeed");
+    assert_eq!(formatted, expected);
+
+    // Idempotence
+    let fid2 = sm.add_file("<fmt2>", None, &formatted);
+    assert_eq!(format_text(fid2, &formatted).unwrap(), formatted);
+
+    // Token-stream equivalence
+    let orig_kinds: Vec<_> = lex(fid, input).unwrap().into_iter().map(|t| t.kind).collect();
+    let fmt_kinds: Vec<_> = lex(fid2, &formatted)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
+    assert_eq!(orig_kinds, fmt_kinds);
+
+    // Lexical error propagates without formatting
+    let bad = "let s = \"unterminated;";
+    let bad_fid = sm.add_file("<bad>", None, bad);
+    assert!(format_text(bad_fid, bad).is_err());
 }

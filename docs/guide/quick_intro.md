@@ -523,9 +523,14 @@ Comments begin with `//` and extend to the end of the line.
 
 - `_in` -> `∈`
 - `_notin` -> `∉`
+- `_union` -> `∪`
+- `_inter` -> `∩`
+- `_subseteq` -> `⊆`
+- `_subset` -> `⊂`
 - `<=` -> `≤`
 - `>=` -> `≥`
-- TODO: populate remaining set operator fallbacks.
+
+Run `chirp fmt` to canonicalize transient `_`-prefixed ASCII spellings into their Unicode operators.
 
 # Closing notes
 
