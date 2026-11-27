@@ -858,6 +858,76 @@ fn invoke_native(
             Ok(crate::boot::intrinsics::exec_is_range_producer(eval, rec)?)
         }
         NativeId::IoInput => crate::boot::intrinsics::exec_io_input(eval, span),
+        NativeId::TestingExpect => {
+            let Some(Value::Bool(cond)) = rec.0.get("cond") else {
+                return Err(eval.trap_error("`_expect` requires a bool", span));
+            };
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations.expectation_checks += 1;
+                if !*cond {
+                    return Err(
+                        eval.trap_expectation_failure("condition evaluated to false", span)
+                    );
+                }
+            }
+            Ok(Completion::NoValue)
+        }
+        NativeId::TestingExpectStdout => {
+            let Some(Value::String(s)) = rec.0.get("text") else {
+                return Err(eval.trap_error("`_expect_stdout` requires a string", span));
+            };
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations
+                    .expected_stdout
+                    .get_or_insert_with(String::new)
+                    .push_str(&s.to_string());
+            }
+            Ok(Completion::NoValue)
+        }
+        NativeId::TestingExpectStderr => {
+            let Some(Value::String(s)) = rec.0.get("text") else {
+                return Err(eval.trap_error("`_expect_stderr` requires a string", span));
+            };
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations
+                    .expected_stderr
+                    .get_or_insert_with(String::new)
+                    .push_str(&s.to_string());
+            }
+            Ok(Completion::NoValue)
+        }
+        NativeId::TestingExpectExit => {
+            let Some(Value::Int(ci)) = rec.0.get("code") else {
+                return Err(eval.trap_error("`_expect_exit` requires an integer in `u8`", span));
+            };
+            let Some(code) = ci.to_usize_checked().and_then(|n| u8::try_from(n).ok()) else {
+                return Err(eval.trap_error("`_expect_exit` code must belong to `u8`", span));
+            };
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations.expected_exit = Some(code);
+            }
+            Ok(Completion::NoValue)
+        }
+        NativeId::TestingExpectTestFailure => {
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations.expect_test_failure = true;
+            }
+            Ok(Completion::NoValue)
+        }
+        NativeId::TestingInjectStdin => {
+            let Some(Value::String(s)) = rec.0.get("text") else {
+                return Err(eval.trap_error("`_inject_stdin` requires a string", span));
+            };
+            if eval.config.testing_enabled {
+                eval.io.borrow_mut().inject_stdin(&s.to_string());
+            }
+            Ok(Completion::NoValue)
+        }
         NativeId::BuiltinSetBelongs => {
             crate::boot::intrinsics::exec_builtin_set_belongs(eval, rec, span)
         }

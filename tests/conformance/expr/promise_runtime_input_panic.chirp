@@ -1,0 +1,4 @@
+// Runtime input drives the promise condition so both Dynamic and Static Chirp reach a runtime panic.
+_inject_stdin("nope\n");
+let answer = _input();
+_promise(answer == "ok");

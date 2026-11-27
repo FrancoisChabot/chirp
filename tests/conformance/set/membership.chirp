@@ -1,0 +1,8 @@
+_expect(2 ∈ {1, 2});
+_expect(!(3 ∈ {1, 2}));
+_expect(!(2 ∉ {1, 2}));
+_expect(3 ∉ {1, 2});
+
+// ASCII fallbacks `_in` and `_notin`
+_expect(2 _in {1, 2});
+_expect(3 _notin {1, 2});

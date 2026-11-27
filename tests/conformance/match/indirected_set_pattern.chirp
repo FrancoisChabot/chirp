@@ -1,0 +1,11 @@
+let even = {x: int | x % 2 == 0};
+let odd = {x: int | x % 2 != 0};
+
+let parity = (n: int) => match (n) {
+    : even => "even",
+    : odd => "odd"
+};
+
+_expect(parity(4) == "even");
+_expect(parity(7) == "odd");
+_expect(parity(0) == "even");

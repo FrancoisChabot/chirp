@@ -1,0 +1,3 @@
+// `_import` has one non-default parameter (`key`), so single-argument shorthand works.
+let math = _import("./fixtures/math.chirp");
+_expect(math.scale(21) == 42);

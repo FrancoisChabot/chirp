@@ -1,0 +1,7 @@
+let add_one = (x: int) => do {
+    let one: int = 1;
+    x + one
+};
+
+_expect_stdout("8\n");
+_print(add_one(7));

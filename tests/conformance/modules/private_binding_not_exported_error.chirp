@@ -1,0 +1,2 @@
+let math = _import(key="./fixtures/math");
+math.internal_double;

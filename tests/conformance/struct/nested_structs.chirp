@@ -1,0 +1,12 @@
+let Point = struct { x: int, y: int };
+let Rect = struct { top_left: Point, bottom_right: Point };
+
+let r = Rect({
+    top_left = Point({ x = 0, y = 10 }),
+    bottom_right = Point({ x = 10, y = 0 })
+});
+
+_expect(r.top_left.x == 0);
+_expect(r.top_left.y == 10);
+_expect(r.bottom_right.x == 10);
+_expect(r.bottom_right.y == 0);

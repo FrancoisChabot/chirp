@@ -1,0 +1,2 @@
+let pub token = _mint_finite(1).values[0];
+let pub Box = struct { val: int };

@@ -1,0 +1,22 @@
+_expect(!false);
+_expect(!!true);
+_expect(true && true);
+_expect(!(true && false));
+_expect(false || true);
+_expect(!(false || false));
+
+// Short-circuiting skips side-effecting evaluation of the right-hand side
+let side = () => do {
+    _print("rhs");
+    true
+};
+
+_expect((false && side()) == false);
+_expect((true || side()) == true);
+
+_expect_stdout("rhs\n");
+_expect((true && side()) == true);
+
+// Short-circuiting avoids division by zero on unreachable right operand
+_expect((false && (1 / 0 == 0)) == false);
+_expect((true || (1 / 0 == 0)) == true);

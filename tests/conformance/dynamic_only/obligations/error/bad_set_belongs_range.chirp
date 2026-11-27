@@ -1,0 +1,14 @@
+// Dynamic Chirp traps with an error when `_Set.belongs_range` contradicts `_Set.belongs`.
+let BadSet = struct { tag: int };
+
+_implement(
+    trait=_Set,
+    on=BadSet,
+    impl=_interface_of(_Set)(BadSet)({
+        belongs = (self: BadSet, v) => true,
+        belongs_range = (self: BadSet, candidates) => {false},
+    })
+);
+
+let b = BadSet({ tag = 1 });
+_implementation(trait=_Set, nature=BadSet).belongs_range(self=b, candidates={1});

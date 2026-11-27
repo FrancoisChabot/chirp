@@ -1,0 +1,15 @@
+let not_small = ~{1, 2, 3};
+_expect(4 ∈ not_small);
+_expect(!(2 ∈ not_small));
+_expect(2 ∉ not_small);
+
+let selected = (~{2, 4}) ∩ {1, 2, 3, 4, 5};
+_expect(1 ∈ selected);
+_expect(3 ∈ selected);
+_expect(5 ∈ selected);
+_expect(2 ∉ selected);
+_expect(4 ∉ selected);
+
+let diff = {1, 2, 3, 4} \ {2, 4};
+_expect(diff == ({1, 2, 3, 4} ∩ (~{2, 4})));
+_expect(1 ∈ diff && 3 ∈ diff && 2 ∉ diff);

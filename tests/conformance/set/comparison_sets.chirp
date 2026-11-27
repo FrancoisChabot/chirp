@@ -1,0 +1,25 @@
+// Prefix comparison sets (`<b`, `<=b`, `>b`, `>=b`, `==b`, `!=b`)
+let under_ten = <10;
+let at_most_ten = <=10;
+let over_zero = >0;
+let non_negative = >=0;
+
+_expect(9 ∈ under_ten);
+_expect(10 ∉ under_ten);
+_expect(10 ∈ at_most_ten);
+_expect("9" ∉ under_ten);
+
+_expect(1 ∈ over_zero);
+_expect(0 ∉ over_zero);
+_expect(0 ∈ non_negative);
+_expect(-1 ∉ non_negative);
+
+let target = "chirp";
+let only_target = ==target;
+let not_target = !=target;
+
+_expect(only_target == {"chirp"});
+_expect(not_target == ~{"chirp"});
+_expect("chirp" ∈ only_target);
+_expect("other" ∈ not_target);
+_expect(42 ∈ not_target);

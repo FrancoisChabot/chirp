@@ -1,0 +1,10 @@
+// Single-argument call shorthand works when there is 1 total parameter OR 1 non-default parameter.
+let square = (x: int) => x * x;
+let greet = (name: string = "world") => name;
+let inc = (x: int, step: int = 1, scale: int = 1) => x + step * scale;
+
+_expect(square(5) == 25);
+_expect(greet() == "world");
+_expect(greet("chirp") == "chirp");
+_expect(inc(10) == 11);
+_expect(inc(x=10, step=3, scale=2) == 16);

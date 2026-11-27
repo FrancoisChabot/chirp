@@ -1,0 +1,13 @@
+_expect(1 ∈ {1});
+_expect(1 ∈ {1, 2});
+_expect(1 ∉ {{1}});
+_expect({1} ∈ {{1}});
+
+// Sameness on enumerated sets ignores order and repetition
+_expect({1, 2, 3} == {3, 2, 1});
+_expect({1, 1, 2} == {2, 1});
+_expect(1 != {1});
+_expect({1} != {{1}});
+
+let exact_one: {1} = 1;
+_expect(exact_one == 1);

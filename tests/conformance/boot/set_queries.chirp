@@ -1,0 +1,15 @@
+let ns = _natures_in_set({true, 1, "abc"});
+_expect(bool ∈ ns);
+_expect(int ∈ ns);
+_expect(string ∈ ns);
+_expect(char ∉ ns);
+_expect(_is_finite(ns));
+_expect(_is_enumerable(ns));
+_expect(_coextensive(left=ns, right={bool, int, string}));
+
+_expect(_is_finite(1..=10));
+_expect(_is_enumerable(1..=10));
+_expect(!_is_finite(int));
+_expect(_is_enumerable(int));
+_expect(!_is_finite(>=0));
+_expect(_is_enumerable(>=0));

@@ -1,0 +1,5 @@
+let final x = 1;
+
+do {
+    let x = 2;
+}

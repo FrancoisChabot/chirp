@@ -1,0 +1,7 @@
+let subtract = (x: int, y: int) => x - y;
+let choose = (flag: bool, yes: int, no: int) => if (flag) yes else no;
+
+_expect_stdout("6\n");
+_print(subtract(y=4, x=10));
+_expect_stdout("2\n");
+_print(choose(no=2, flag=false, yes=1));

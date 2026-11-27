@@ -1,0 +1,21 @@
+// Callable sets `(params) -> result` and statement callable sets `(params) ->`
+let callback = (v: u8) -> string;
+let foo = (v: int) => "hello!";
+let cb: callback = foo;
+_expect(cb(v=3) == "hello!");
+
+// Extra defaulted parameters are admitted by a callable set
+let with_extra = (v: int, prefix: string = "ok") => prefix;
+_expect(with_extra ∈ callback);
+
+// Missing required parameter does not belong
+let binary_sig = (a: int, b: int) -> int;
+let unary_fn = (a: int) => a;
+_expect(unary_fn ∉ binary_sig);
+
+// Statement callable set omits the result constraint
+let log = (v: int) => do { _print(v); };
+_expect(log ∈ ((v: int) ->));
+_expect(log ∉ ((v: int) -> int));
+_expect_stdout("7\n");
+log(7);

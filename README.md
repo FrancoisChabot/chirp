@@ -9,6 +9,8 @@ These two ideas is all chirp needs to be a "everything-is-a-value" language that
 
 And Chirp takes everything-is-a-value *very* seriously. For example, binding constraints are expressions that must return a set. But since being a set is a *trait*, one that natures, traits, ranges, shapes, enumerations, set-combining operators, etc... all implement, you get to use all of them there naturaly. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
 
+How does that make sense in a language that wants to compile one day? The trick is that the compiler is first and foremost interpreter. You can stage the runtime data structure programatically and then freeze that environment and emit a subset of it to compiled code. All this is done in one fell swoop, using a single consistent language.  
+
 ## Current State
 
 - The fundamental data model is looking good for the functional and pseudo-functional parts of the language.
@@ -66,6 +68,20 @@ joe ∈ named;                         // true
 let greet = (who: named) => _print(who.name);
 greet(joe);
 greet(polly);
+```
+
+## Building & Testing
+
+Build the Dynamic Chirp interpreter and run all Rust unit tests plus the end-to-end `.chirp` [conformance suite](tests/conformance/README.md):
+
+```bash
+cargo test
+```
+
+You can also invoke the parallel conformance runner directly against a built binary:
+
+```bash
+python3 scripts/test_conformance.py -j auto target/debug/chirp
 ```
 
 Curious? Start with the [quick intro](docs/guide/quick_intro.md) or browse the [specification](docs/spec/00_introduction.md).

@@ -1,0 +1,8 @@
+let mut n: int = 5;
+while (n < 5) do {
+    _print(n);
+    n = n + 1;
+}
+
+_expect_stdout("done\n");
+_print("done");

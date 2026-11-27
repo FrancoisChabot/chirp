@@ -1,0 +1,23 @@
+_expect(_same(left=true, right=true));
+_expect(!_same(left=true, right=false));
+_expect(_same(left=_nature_of(1), right=int));
+_expect(_same(left=_nature_of(""), right=string));
+_expect(_same(left=_nature_of('x'), right=char));
+_expect(_same(left=_nature_of(bool), right=_nature));
+
+_expect(_is_struct_nature(struct { a: int }));
+_expect(!_is_struct_nature(int));
+
+_expect(bool ∈ _Set);
+_expect(int ∈ _Set);
+_expect(string ∈ _Set);
+_expect(_nature ∈ _Set);
+_expect(_any ∈ _Set);
+_expect({} ∈ _Set);
+_expect(_Set ∈ _Set);
+_expect(1 ∉ _Set);
+_expect(true ∉ _Set);
+_expect("" ∉ _Set);
+
+_expect(true ∈ _any && 1 ∈ _any && "" ∈ _any && _any ∈ _any);
+_expect(true ∉ {} && 1 ∉ {} && "" ∉ {} && {} ∉ {});

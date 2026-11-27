@@ -1,0 +1,3 @@
+let x: {n: int | n % 2 == 0} = 4;
+_expect_stdout("4\n");
+_print(x);

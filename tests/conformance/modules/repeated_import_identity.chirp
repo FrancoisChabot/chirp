@@ -1,0 +1,10 @@
+// Repeated imports with or without `.chirp` return the cached module record and preserve nature identity.
+let first = _import(key="./fixtures/nominal");
+let second = _import(key="./fixtures/nominal.chirp");
+
+_expect(first.token == second.token);
+_expect(first.Box == second.Box);
+
+let b1 = first.Box({ val = 9 });
+let b2: second.Box = b1;
+_expect(b2.val == 9);

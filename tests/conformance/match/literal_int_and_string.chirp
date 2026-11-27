@@ -1,0 +1,16 @@
+let num_word = (x: 1..=3) => match (x) {
+    1 => "one",
+    2 => "two",
+    3 => "three"
+};
+_expect(num_word(2) == "two");
+
+let Tok = enum { Let, If, In, Ident };
+let check_keyword = (lexeme: string) => match (lexeme) {
+    "let" => Tok.Let,
+    "if" => Tok.If,
+    "in" => Tok.In,
+    : _any => Tok.Ident
+};
+_expect(check_keyword("in") == Tok.In);
+_expect(check_keyword("foo") == Tok.Ident);

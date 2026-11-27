@@ -119,13 +119,15 @@ impl SourceMap {
     }
 }
 
-/// Classification of Dynamic Chirp traps per `docs/spec/00_introduction.md`.
+/// Classification of Dynamic Chirp traps per `docs/spec/00_introduction.md` and the test harness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrapKind {
     /// Language rule violation or failed obligation check.
     Error,
     /// Explicit program panic (e.g. `_promise(false)`).
     Panic,
+    /// Failed test harness expectation (`_expect(false)` in `--test` mode).
+    ExpectationFailure,
 }
 
 impl fmt::Display for TrapKind {
@@ -133,8 +135,32 @@ impl fmt::Display for TrapKind {
         match self {
             TrapKind::Error => write!(f, "error"),
             TrapKind::Panic => write!(f, "panic"),
+            TrapKind::ExpectationFailure => write!(f, "expectation failed"),
         }
     }
+}
+
+/// Escapes a UTF-8 string as an RFC 8259 JSON string literal (including surrounding quotes).
+pub fn json_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// A call-stack entry captured when a trap is raised.
@@ -166,6 +192,15 @@ impl Trap {
     pub fn panic(message: impl Into<String>, span: Option<Span>) -> Self {
         Self {
             kind: TrapKind::Panic,
+            message: message.into(),
+            span,
+            backtrace: Vec::new(),
+        }
+    }
+
+    pub fn expectation_failure(message: impl Into<String>, span: Option<Span>) -> Self {
+        Self {
+            kind: TrapKind::ExpectationFailure,
             message: message.into(),
             span,
             backtrace: Vec::new(),

@@ -1,0 +1,7 @@
+let classify = (n) => match (n) {
+    : ~{1, 2, 3} => "other",
+    : _any => "small"
+};
+
+_expect(classify(4) == "other");
+_expect(classify(2) == "small");

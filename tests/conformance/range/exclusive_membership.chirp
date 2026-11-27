@@ -1,0 +1,5 @@
+_expect(1 ∈ 1..5);
+_expect(4 ∈ 1..5);
+_expect(5 ∉ 1..5);
+_expect(0 ∉ 1..5);
+_expect(3 ∉ 3..3);

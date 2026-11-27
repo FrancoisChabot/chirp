@@ -1,0 +1,2 @@
+_expect_stdout("Hello World\n");
+_print("Hello World");

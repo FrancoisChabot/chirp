@@ -1,0 +1,6 @@
+let mut total: int = 0;
+for (n ∈ 1..=4) do {
+    total = total + n;
+}
+_expect_stdout("10\n");
+_print(total);

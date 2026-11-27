@@ -14,16 +14,61 @@ pub use diag::{SourceMap, Trap, TrapKind};
 use eval::{Completion, Evaluator};
 use syntax::{lex, parse};
 
-/// Abstraction over host standard I/O used by `_print`, `_write`, and `_input`.
+/// Abstraction over host standard I/O used by `_print`, `_write`, `_input`, and `_inject_stdin`.
 pub trait IoHandler {
     fn print(&mut self, text: &str);
     fn write(&mut self, text: &str);
     fn input(&mut self) -> Result<String, String>;
+    fn inject_stdin(&mut self, _text: &str) {}
 }
 
-/// Default host I/O handler backed by process stdout/stdin.
+#[derive(Debug, Default, Clone)]
+struct InjectedStdin {
+    has_injected: bool,
+    buf: String,
+    cursor: usize,
+}
+
+impl InjectedStdin {
+    fn push(&mut self, text: &str) {
+        self.has_injected = true;
+        self.buf.push_str(text);
+    }
+
+    fn next_line(&mut self) -> Option<String> {
+        if !self.has_injected {
+            return None;
+        }
+        if self.cursor >= self.buf.len() {
+            return Some(String::new());
+        }
+        let rest = &self.buf[self.cursor..];
+        let line = match rest.find('\n') {
+            Some(idx) => {
+                self.cursor += idx + 1;
+                let s = &rest[..idx];
+                s.strip_suffix('\r').unwrap_or(s)
+            }
+            None => {
+                self.cursor = self.buf.len();
+                rest.strip_suffix('\r').unwrap_or(rest)
+            }
+        };
+        Some(line.to_string())
+    }
+}
+
+/// Default host I/O handler backed by process stdout/stdin (with optional `_inject_stdin` buffer).
 #[derive(Debug, Default)]
-pub struct StdIo;
+pub struct StdIo {
+    injected: InjectedStdin,
+}
+
+impl StdIo {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
 
 impl IoHandler for StdIo {
     fn print(&mut self, text: &str) {
@@ -36,6 +81,9 @@ impl IoHandler for StdIo {
     }
 
     fn input(&mut self) -> Result<String, String> {
+        if let Some(line) = self.injected.next_line() {
+            return Ok(line);
+        }
         let stdin = io::stdin();
         let mut line = String::new();
         stdin
@@ -50,6 +98,10 @@ impl IoHandler for StdIo {
         }
         Ok(line)
     }
+
+    fn inject_stdin(&mut self, text: &str) {
+        self.injected.push(text);
+    }
 }
 
 /// Deterministic in-memory I/O handler for tests and embedding.
@@ -58,6 +110,7 @@ pub struct CapturedIo {
     pub stdout: String,
     pub stdin_lines: Vec<String>,
     stdin_cursor: usize,
+    injected: InjectedStdin,
 }
 
 impl CapturedIo {
@@ -70,6 +123,7 @@ impl CapturedIo {
             stdout: String::new(),
             stdin_lines: lines,
             stdin_cursor: 0,
+            injected: InjectedStdin::default(),
         }
     }
 }
@@ -89,9 +143,15 @@ impl IoHandler for CapturedIo {
             let line = self.stdin_lines[self.stdin_cursor].clone();
             self.stdin_cursor += 1;
             Ok(line)
+        } else if let Some(line) = self.injected.next_line() {
+            Ok(line)
         } else {
             Ok(String::new())
         }
+    }
+
+    fn inject_stdin(&mut self, text: &str) {
+        self.injected.push(text);
     }
 }
 
@@ -103,6 +163,7 @@ pub struct EngineConfig {
     pub proof_budget: usize,
     pub max_call_depth: usize,
     pub search_paths: Vec<PathBuf>,
+    pub testing_enabled: bool,
 }
 
 impl Default for EngineConfig {
@@ -117,8 +178,36 @@ impl Default for EngineConfig {
             proof_budget: 256,
             max_call_depth: 64,
             search_paths: Vec::new(),
+            testing_enabled: false,
         }
     }
+}
+
+/// Recorded dynamic test expectations populated by `05_testing.chirp` directives in `--test` mode.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Expectations {
+    pub expected_stdout: Option<String>,
+    pub expected_stderr: Option<String>,
+    pub expected_exit: Option<u8>,
+    pub expect_test_failure: bool,
+    pub expectation_checks: usize,
+    pub has_expectations: bool,
+}
+
+/// Execution phase in which a failure occurred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunPhase {
+    Boot,
+    Load,
+    Syntax,
+    Eval,
+}
+
+/// A [`Trap`] annotated with the [`RunPhase`] in which it occurred.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseError {
+    pub phase: RunPhase,
+    pub trap: Trap,
 }
 
 /// Result of executing a Chirp module or snippet.
@@ -147,52 +236,86 @@ impl Engine {
         &self.evaluator.sources
     }
 
+    pub fn expectations(&self) -> &Expectations {
+        &self.evaluator.expectations
+    }
+
     pub fn seed_core_prelude(&mut self) {
         self.evaluator.seed_core_prelude();
     }
 
-    pub fn eval_source(&mut self, name: &str, src: &str) -> Result<RunOutcome, Trap> {
+    pub fn eval_source_phased(&mut self, name: &str, src: &str) -> Result<RunOutcome, PhaseError> {
         let file = self.evaluator.sources.add_file(name, None, src);
-        let tokens = lex(file, src)?;
+        let tokens = lex(file, src).map_err(|trap| PhaseError {
+            phase: RunPhase::Syntax,
+            trap,
+        })?;
         let mod_id = self.evaluator.alloc_module_id();
-        let module = parse(mod_id, &tokens)?;
+        let module = parse(mod_id, &tokens).map_err(|trap| PhaseError {
+            phase: RunPhase::Syntax,
+            trap,
+        })?;
         match self.evaluator.eval_module(&module) {
             Ok(Completion::Value(v)) => Ok(RunOutcome {
                 last_value: Some(v.to_string()),
             }),
             Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
-            Err(sig) => Err(self.evaluator.finish_trap(sig)),
+            Err(sig) => Err(PhaseError {
+                phase: RunPhase::Eval,
+                trap: self.evaluator.finish_trap(sig),
+            }),
         }
     }
 
-    pub fn run_file(&mut self, path: &Path) -> Result<RunOutcome, Trap> {
-        let src = fs::read_to_string(path).map_err(|e| {
-            Trap::error(format!("could not read {}: {e}", path.display()), None)
+    pub fn eval_source(&mut self, name: &str, src: &str) -> Result<RunOutcome, Trap> {
+        self.eval_source_phased(name, src).map_err(|e| e.trap)
+    }
+
+    pub fn run_file_phased(&mut self, path: &Path) -> Result<RunOutcome, PhaseError> {
+        let src = fs::read_to_string(path).map_err(|e| PhaseError {
+            phase: RunPhase::Load,
+            trap: Trap::error(format!("could not read {}: {e}", path.display()), None),
         })?;
         let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        if let Some(parent) = canon.parent() {
+        let pushed_dir = if let Some(parent) = canon.parent() {
             self.evaluator.current_dir.push(parent.to_path_buf());
-        }
+            true
+        } else {
+            false
+        };
         let file = self
             .evaluator
             .sources
             .add_file(path.display().to_string(), Some(canon), &src);
         let res = (|| {
-            let tokens = lex(file, &src)?;
+            let tokens = lex(file, &src).map_err(|trap| PhaseError {
+                phase: RunPhase::Syntax,
+                trap,
+            })?;
             let mod_id = self.evaluator.alloc_module_id();
-            let module = parse(mod_id, &tokens)?;
+            let module = parse(mod_id, &tokens).map_err(|trap| PhaseError {
+                phase: RunPhase::Syntax,
+                trap,
+            })?;
             match self.evaluator.eval_module(&module) {
                 Ok(Completion::Value(v)) => Ok(RunOutcome {
                     last_value: Some(v.to_string()),
                 }),
                 Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
-                Err(sig) => Err(self.evaluator.finish_trap(sig)),
+                Err(sig) => Err(PhaseError {
+                    phase: RunPhase::Eval,
+                    trap: self.evaluator.finish_trap(sig),
+                }),
             }
         })();
-        if path.parent().is_some() || res.is_ok() || res.is_err() {
+        if pushed_dir {
             self.evaluator.current_dir.pop();
         }
         res
+    }
+
+    pub fn run_file(&mut self, path: &Path) -> Result<RunOutcome, Trap> {
+        self.run_file_phased(path).map_err(|e| e.trap)
     }
 
     pub fn freeze(&mut self) -> model::FrozenWorld {

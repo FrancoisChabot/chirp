@@ -1,0 +1,2 @@
+// `_promise` requires a `bool` argument; passing `0` is a parameter-admission error, not a panic.
+_promise(0);

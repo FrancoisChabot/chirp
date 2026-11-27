@@ -1,0 +1,7 @@
+_promise(true);
+_promise(2 + 2 == 4);
+
+let x: int ∪ string = 42;
+_promise(x ∈ int);
+let y: int = x;
+_expect(y == 42);

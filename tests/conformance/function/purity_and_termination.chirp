@@ -1,0 +1,12 @@
+_expect(_is_pure((x: int) => x + 1));
+_expect(_is_terminating((x: int) => x + 1));
+
+let pure_double: _pure_fn = (x: int) => do {
+    let mut local: int = x;
+    local = local * 2;
+    local
+};
+_expect(pure_double(6) == 12);
+
+_expect(!_is_pure((x: int) => _print(x)));
+_expect(!_is_terminating(() => do { while (false) do {} }));

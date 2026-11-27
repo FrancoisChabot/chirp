@@ -1,0 +1,11 @@
+_expect_stdout("3\n");
+_print(do {
+    let y = 1;
+    y + 2
+});
+
+let mut acc: int = 10;
+do {
+    acc = acc + 5;
+}
+_expect(acc == 15);

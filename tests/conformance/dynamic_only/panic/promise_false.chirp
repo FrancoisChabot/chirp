@@ -1,0 +1,3 @@
+// In Dynamic Chirp, `_promise(false)` traps at runtime as a panic (exit 101).
+// In Static Chirp, a provably false promise at a reachable point is a compile-time error.
+_promise(false);

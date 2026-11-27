@@ -6,8 +6,8 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{analysis, call, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, ChirpString, Computation, NativeId, Nature, PredicateSet, Record, Shape, StructValue,
-    Value,
+    same, ChirpInt, ChirpString, Computation, NativeId, Nature, PredicateSet, RangeKind, RangeSet,
+    Record, Shape, StructValue, Value,
 };
 use crate::syntax::{lex, parse, OriginId};
 
@@ -238,6 +238,42 @@ pub fn resolve_boot_intrinsic(
         "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
         "io.write" => native_fn(NativeId::IoWrite, 40, &[("v", u.clone())], &[]),
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),
+        "testing.expect" => native_fn(NativeId::TestingExpect, 60, &[("cond", b)], &[]),
+        "testing.expect_stdout" => native_fn(
+            NativeId::TestingExpectStdout,
+            61,
+            &[("text", Value::Nature(Nature::String))],
+            &[],
+        ),
+        "testing.expect_stderr" => native_fn(
+            NativeId::TestingExpectStderr,
+            62,
+            &[("text", Value::Nature(Nature::String))],
+            &[],
+        ),
+        "testing.expect_exit" => {
+            let u8_set = eval
+                .env
+                .get("u8")
+                .map(|binding| binding.value.clone())
+                .unwrap_or_else(|| {
+                    Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                        Value::Int(ChirpInt::from_i64(0)),
+                        Value::Int(ChirpInt::from_i64(255)),
+                        RangeKind::Closed,
+                    )))
+                });
+            native_fn(NativeId::TestingExpectExit, 63, &[("code", u8_set)], &[])
+        }
+        "testing.expect_test_failure" => {
+            native_fn(NativeId::TestingExpectTestFailure, 64, &[], &[])
+        }
+        "testing.inject_stdin" => native_fn(
+            NativeId::TestingInjectStdin,
+            65,
+            &[("text", Value::Nature(Nature::String))],
+            &[],
+        ),
         other => {
             return Err(eval.trap_error(
                 format!("unknown `__chirp_boot` intrinsic `{other}`"),

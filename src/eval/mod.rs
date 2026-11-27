@@ -16,7 +16,7 @@ use crate::model::{
     TraitRegistry, Value,
 };
 use crate::syntax::{ast, OriginId};
-use crate::{EngineConfig, IoHandler, SourceMap};
+use crate::{EngineConfig, Expectations, IoHandler, SourceMap};
 
 use env::{Binding, Env};
 use stability::StabilityTracker;
@@ -64,6 +64,8 @@ pub struct Evaluator {
     pub mint_finite_result_def: Option<Rc<StructDef>>,
     /// Active recursion guard for set belonging / belongs_range (paradox protection).
     pub belongs_depth: usize,
+    /// Dynamic test expectations recorded by `05_testing.chirp` directives when `testing_enabled` is set.
+    pub expectations: Expectations,
 }
 
 impl Evaluator {
@@ -84,6 +86,7 @@ impl Evaluator {
             current_dir: Vec::new(),
             mint_finite_result_def: None,
             belongs_depth: 0,
+            expectations: Expectations::default(),
         }
     }
 
@@ -99,6 +102,10 @@ impl Evaluator {
 
     pub fn trap_panic(&self, msg: impl Into<String>, span: Option<Span>) -> Signal {
         Signal::Trap(Trap::panic(msg, span).with_backtrace(self.call_stack.clone()))
+    }
+
+    pub fn trap_expectation_failure(&self, msg: impl Into<String>, span: Option<Span>) -> Signal {
+        Signal::Trap(Trap::expectation_failure(msg, span).with_backtrace(self.call_stack.clone()))
     }
 
     pub fn finish_trap(&self, sig: Signal) -> Trap {

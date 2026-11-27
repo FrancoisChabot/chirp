@@ -1,0 +1,2 @@
+// The interpreter should no-op on an empty module.
+_expect_stdout("");

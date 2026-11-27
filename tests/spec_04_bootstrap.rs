@@ -493,3 +493,97 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         "#,
     );
 }
+
+#[test]
+fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
+    use common::run_with_config;
+
+    // 1. Default mode (`testing_enabled == false`):
+    // Directives validate parameters and then complete normally without a value.
+    let out_disabled = run_stdout(
+        r#"
+        _expect(false);
+        _expect(true);
+        _expect_stdout("ignored");
+        _expect_stderr("ignored");
+        _expect_exit(0);
+        _expect_exit(255);
+        _expect_test_failure();
+        _inject_stdin("ignored\n");
+        _print(_input());
+
+        // Inspect `_expect_exit` parameter space for `shape { code: u8 }` and impurity classification
+        let c_impl = _implementation(trait=_Callable, nature=_lambda);
+        _print(c_impl.param_space(self=_expect_exit) == shape { code: u8 });
+        _print(c_impl.param_space(self=_expect) == shape { cond: bool });
+        _print(_is_pure(_expect));
+        _print(_is_terminating(_expect));
+        "#,
+    );
+    assert_eq!(out_disabled, "\ntrue\ntrue\nfalse\ntrue\n");
+
+    // Parameter admission errors happen even when `testing_enabled == false`!
+    expect_error("_expect(1);");
+    expect_error("_expect_exit(-1);");
+    expect_error("_expect_exit(256);");
+    expect_error("_expect_stdout(123);");
+    expect_error("_expect_stderr(false);");
+    expect_error("_inject_stdin(42);");
+    expect_error("let v = _expect(true);");
+
+    // `final` / underscore-reserved testing bindings cannot be shadowed
+    expect_error("let _expect = 1;");
+    expect_error("let _inject_stdin = 1;");
+
+    // 2. Test mode (`testing_enabled == true`):
+    let test_cfg = EngineConfig {
+        testing_enabled: true,
+        ..Default::default()
+    };
+
+    let io = Rc::new(RefCell::new(CapturedIo::new()));
+    let mut engine = Engine::new(test_cfg.clone(), io.clone()).unwrap();
+    engine
+        .eval_source(
+            "<test-ok>",
+            r#"
+            _expect(true);
+            _expect(1 + 1 == 2);
+            _expect_stdout("alpha\nbeta\n");
+            _expect_stderr("warn\n");
+            _expect_exit(0);
+            _expect_test_failure();
+            _inject_stdin("alpha\nbeta\n");
+            _print(_input());
+            _print(_input());
+            "#,
+        )
+        .unwrap();
+    assert_eq!(io.borrow().stdout, "alpha\nbeta\n");
+    let exp = engine.expectations();
+    assert!(exp.has_expectations);
+    assert_eq!(exp.expectation_checks, 2);
+    assert_eq!(exp.expected_stdout.as_deref(), Some("alpha\nbeta\n"));
+    assert_eq!(exp.expected_stderr.as_deref(), Some("warn\n"));
+    assert_eq!(exp.expected_exit, Some(0));
+    assert!(exp.expect_test_failure);
+
+    // `_expect_exit(255)` admitted, `-1` and `256` rejected, `_expect(1)` rejected in test mode too
+    let (res_255, _) = run_with_config("_expect_exit(255);", test_cfg.clone());
+    res_255.unwrap();
+
+    for bad in ["_expect(1);", "_expect_exit(-1);", "_expect_exit(256);"] {
+        let (res_bad, _) = run_with_config(bad, test_cfg.clone());
+        assert_eq!(res_bad.unwrap_err().kind, TrapKind::Error);
+    }
+
+    // `_expect(false)` raises `TrapKind::ExpectationFailure` (distinct from `Error` and `Panic`)
+    let mut engine_fail =
+        Engine::new(test_cfg, Rc::new(RefCell::new(CapturedIo::new()))).unwrap();
+    let trap = engine_fail
+        .eval_source("<test-fail>", "_expect(true); _expect(false);")
+        .unwrap_err();
+    assert_eq!(trap.kind, TrapKind::ExpectationFailure);
+    assert!(trap.render(engine_fail.sources()).starts_with("expectation failed:"));
+    assert_eq!(engine_fail.expectations().expectation_checks, 2);
+}

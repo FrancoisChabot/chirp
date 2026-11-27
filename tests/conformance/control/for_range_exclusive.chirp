@@ -1,0 +1,4 @@
+_expect_stdout("1\n2\n3\n4\n");
+for (n ∈ 1..5) do {
+    _print(n);
+}

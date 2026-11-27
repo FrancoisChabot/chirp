@@ -677,6 +677,18 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::TraitsInterface => Value::Nature(Nature::Computation),
         NativeId::TraitsInterfaceCurried => Value::Nature(Nature::Nature),
         NativeId::IoInput => Value::Nature(Nature::String),
+        NativeId::SystemRegister
+        | NativeId::TraitsImplement
+        | NativeId::TraitsSeal
+        | NativeId::ComputePromise
+        | NativeId::IoPrint
+        | NativeId::IoWrite
+        | NativeId::TestingExpect
+        | NativeId::TestingExpectStdout
+        | NativeId::TestingExpectStderr
+        | NativeId::TestingExpectExit
+        | NativeId::TestingExpectTestFailure
+        | NativeId::TestingInjectStdin => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
         _ => Value::UniversalSet,
     }
 }

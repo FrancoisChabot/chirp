@@ -1,0 +1,11 @@
+// Whole-record struct invariants
+let Span = struct {
+    lo: int,
+    hi: int,
+    | lo <= hi
+};
+
+let s = Span({ lo = 2, hi = 10 });
+_expect(s.lo == 2);
+_expect(s.hi == 10);
+_expect(s ∈ Span);

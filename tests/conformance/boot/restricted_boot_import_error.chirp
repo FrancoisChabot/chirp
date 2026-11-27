@@ -1,0 +1,2 @@
+// Format `"__chirp_boot"` is restricted to bootstrap files.
+_import(key="values.same", format="__chirp_boot");

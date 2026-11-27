@@ -1,0 +1,5 @@
+let small_even = {x: 1..=10 | x % 2 == 0};
+
+_expect(8 ∈ small_even);
+_expect(9 ∉ small_even);
+_expect(12 ∉ small_even);

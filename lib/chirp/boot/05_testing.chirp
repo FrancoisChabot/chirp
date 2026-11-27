@@ -1,0 +1,10 @@
+// Test harness directives (`--test`).
+// Outside `--test` mode, each directive still validates its argument against its
+// parameter space and then completes normally without a value.
+
+let pub final _expect = _import(key="testing.expect", format="__chirp_boot");
+let pub final _expect_stdout = _import(key="testing.expect_stdout", format="__chirp_boot");
+let pub final _expect_stderr = _import(key="testing.expect_stderr", format="__chirp_boot");
+let pub final _expect_exit = _import(key="testing.expect_exit", format="__chirp_boot");
+let pub final _expect_test_failure = _import(key="testing.expect_test_failure", format="__chirp_boot");
+let pub final _inject_stdin = _import(key="testing.inject_stdin", format="__chirp_boot");

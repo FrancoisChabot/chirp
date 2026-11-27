@@ -1,0 +1,8 @@
+let positive = {x: int | x > 0};
+let even = {x: int | x % 2 == 0};
+
+_expect(3 ∈ positive);
+_expect(0 ∉ positive);
+_expect(4 ∈ even);
+_expect(5 ∉ even);
+_expect("nope" ∉ even);

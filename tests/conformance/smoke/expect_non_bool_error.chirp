@@ -1,0 +1,2 @@
+// Non-boolean argument fails `_expect`'s `(cond: bool)` parameter-space admission as a language error.
+_expect(1);

@@ -1,0 +1,5 @@
+let math = _import(key="./fixtures/math");
+
+_expect(math.pi == 3);
+_expect(math.tau == 6);
+_expect(math.scale(10) == 20);

@@ -1,0 +1,7 @@
+// Russell's paradox set terminates cleanly under `belongs_range`, returning `{true, false}`.
+let r = {x: _Set | !(x ∈ x)};
+let probe = () => r ∈ r;
+
+let ps_impl = _implementation(trait=_Set, nature=_nature_of(r));
+_expect(ps_impl.belongs_range(self=r, candidates={r}) == {true, false});
+_expect(probe ∈ (() -> bool));

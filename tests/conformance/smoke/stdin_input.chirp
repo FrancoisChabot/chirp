@@ -1,0 +1,12 @@
+_inject_stdin("hello\n");
+_inject_stdin("world\n");
+
+let line1 = _input();
+_expect(line1 == "hello");
+
+let line2 = _input();
+_expect(line2 == "world");
+
+// After consuming all injected input, `_input()` yields an empty string on EOF.
+let line3 = _input();
+_expect(line3 == "");

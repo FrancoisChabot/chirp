@@ -1,0 +1,2 @@
+// Private bootstrap bindings stay in boot scope and are invisible to user scripts.
+register;

@@ -1,12 +1,14 @@
 use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::rc::Rc;
 
+use chirp::diag::json_quote;
 use chirp::syntax::{ast, lex, parse, ModuleId};
-use chirp::{Engine, EngineConfig, SourceMap, StdIo, TrapKind};
+use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, StdIo, TrapKind};
 
 struct CliArgs {
     file: Option<PathBuf>,
@@ -17,6 +19,8 @@ struct CliArgs {
     boot_dir: Option<PathBuf>,
     proof_budget: Option<usize>,
     max_depth: Option<usize>,
+    test: bool,
+    run_report: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<CliArgs, String> {
@@ -30,6 +34,8 @@ fn parse_args() -> Result<CliArgs, String> {
         boot_dir: None,
         proof_budget: None,
         max_depth: None,
+        test: false,
+        run_report: None,
     };
 
     while let Some(arg) = args.next() {
@@ -41,6 +47,13 @@ fn parse_args() -> Result<CliArgs, String> {
             "--tokens" => out.dump_tokens = true,
             "--ast-dump" => out.dump_ast = true,
             "--no-boot" => out.no_boot = true,
+            "--test" => out.test = true,
+            "--run-report" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing argument for --run-report".to_string())?;
+                out.run_report = Some(PathBuf::from(val));
+            }
             "-e" | "--eval" => {
                 let val = args
                     .next()
@@ -89,6 +102,9 @@ fn parse_args() -> Result<CliArgs, String> {
     if out.file.is_some() && out.eval_expr.is_some() {
         return Err("cannot specify both a file and -e <code>".to_string());
     }
+    if out.run_report.is_some() && (out.dump_tokens || out.dump_ast) {
+        return Err("cannot combine --run-report with --tokens or --ast-dump".to_string());
+    }
 
     Ok(out)
 }
@@ -99,6 +115,8 @@ fn print_usage() {
          \n\
          Options:\n\
          \x20 -e, --eval <code>      Execute inline Chirp source\n\
+         \x20 --test                 Enable test harness directives (`_expect*`, `_inject_stdin`)\n\
+         \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v3`) to <path>\n\
          \x20 --tokens               Print lexed token stream and exit\n\
          \x20 --ast-dump             Print parsed AST and exit\n\
          \x20 --no-boot              Skip loading lib/chirp/boot/\n\
@@ -107,6 +125,69 @@ fn print_usage() {
          \x20 --max-depth <n>        Set maximum call depth\n\
          \x20 -h, --help             Show this help message"
     );
+}
+
+struct ReportDiagnostic {
+    phase: &'static str,
+    kind: String,
+    message: String,
+    file: String,
+}
+
+fn write_run_report(
+    report_path: &Path,
+    diagnostics: &[ReportDiagnostic],
+    expectations: &Expectations,
+    outcome: &str,
+) -> Result<(), String> {
+    let mut f = fs::File::create(report_path)
+        .map_err(|e| format!("could not write run report {}: {e}", report_path.display()))?;
+
+    let mut buf = String::new();
+    buf.push_str("{\"schema\": \"chirp-run-report/v3\"}\n");
+    for d in diagnostics {
+        buf.push_str(&format!(
+            "{{\"event\": \"diagnostic\", \"phase\": {}, \"kind\": {}, \"message\": {}, \"file\": {}}}\n",
+            json_quote(d.phase),
+            json_quote(&d.kind),
+            json_quote(&d.message),
+            json_quote(&d.file),
+        ));
+    }
+
+    let exp_stdout = expectations
+        .expected_stdout
+        .as_deref()
+        .map(json_quote)
+        .unwrap_or_else(|| "null".to_string());
+    let exp_stderr = expectations
+        .expected_stderr
+        .as_deref()
+        .map(json_quote)
+        .unwrap_or_else(|| "null".to_string());
+    let exp_exit = expectations
+        .expected_exit
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "null".to_string());
+    let exp_xfail = if expectations.expect_test_failure {
+        "true"
+    } else {
+        "false"
+    };
+    buf.push_str(&format!(
+        "{{\"event\": \"expectations\", \"expected_stdout\": {exp_stdout}, \"expected_stderr\": {exp_stderr}, \"expected_exit\": {exp_exit}, \"expect_test_failure\": {exp_xfail}}}\n"
+    ));
+    buf.push_str(&format!(
+        "{{\"event\": \"expectation_checks\", \"count\": {}}}\n",
+        expectations.expectation_checks
+    ));
+    buf.push_str(&format!(
+        "{{\"event\": \"outcome\", \"outcome\": {}}}\n",
+        json_quote(outcome)
+    ));
+
+    f.write_all(buf.as_bytes())
+        .map_err(|e| format!("failed while writing run report {}: {e}", report_path.display()))
 }
 
 fn main() {
@@ -119,35 +200,21 @@ fn main() {
         }
     };
 
-    let mut cfg = EngineConfig::default();
-    if cli.no_boot {
-        cfg.load_boot = false;
-    }
-    if let Some(dir) = cli.boot_dir {
-        cfg.boot_dir = dir;
-    }
-    if let Some(budget) = cli.proof_budget {
-        cfg.proof_budget = budget;
-    }
-    if let Some(depth) = cli.max_depth {
-        cfg.max_call_depth = depth;
-    }
-
-    let (name, src, file_path) = if let Some(code) = cli.eval_expr {
-        ("<eval>".to_string(), code, None)
-    } else if let Some(path) = cli.file {
-        match fs::read_to_string(&path) {
-            Ok(s) => (path.display().to_string(), s, Some(path)),
-            Err(e) => {
-                eprintln!("error: could not read {}: {e}", path.display());
-                process::exit(1);
-            }
-        }
-    } else {
-        unreachable!()
-    };
-
     if cli.dump_tokens || cli.dump_ast {
+        let (name, src) = if let Some(code) = cli.eval_expr {
+            ("<eval>".to_string(), code)
+        } else if let Some(path) = cli.file {
+            match fs::read_to_string(&path) {
+                Ok(s) => (path.display().to_string(), s),
+                Err(e) => {
+                    eprintln!("error: could not read {}: {e}", path.display());
+                    process::exit(1);
+                }
+            }
+        } else {
+            unreachable!()
+        };
+
         let mut sm = SourceMap::new();
         let fid = sm.add_file(&name, None, &src);
         let tokens = match lex(fid, &src) {
@@ -174,32 +241,102 @@ fn main() {
         return;
     }
 
-    let io = Rc::new(RefCell::new(StdIo));
+    let mut cfg = EngineConfig::default();
+    if cli.no_boot {
+        cfg.load_boot = false;
+    }
+    if let Some(dir) = cli.boot_dir {
+        cfg.boot_dir = dir;
+    }
+    if let Some(budget) = cli.proof_budget {
+        cfg.proof_budget = budget;
+    }
+    if let Some(depth) = cli.max_depth {
+        cfg.max_call_depth = depth;
+    }
+    cfg.testing_enabled = cli.test;
+
+    let io = Rc::new(RefCell::new(StdIo::new()));
     let mut engine = match Engine::new(cfg, io) {
         Ok(e) => e,
         Err(trap) => {
             eprintln!("{trap}");
+            if let Some(report_path) = &cli.run_report {
+                let diag = ReportDiagnostic {
+                    phase: "boot",
+                    kind: trap.kind.to_string(),
+                    message: trap.message.clone(),
+                    file: String::new(),
+                };
+                if let Err(err) =
+                    write_run_report(report_path, &[diag], &Expectations::default(), "boot_failure")
+                {
+                    eprintln!("error: {err}");
+                }
+            }
             process::exit(1);
         }
     };
 
-    let run_res = match file_path {
-        Some(path) => engine.run_file(&path),
-        None => engine.eval_source(&name, &src),
+    let target_name = cli
+        .file
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "<eval>".to_string());
+
+    let run_res = match &cli.file {
+        Some(path) => engine.run_file_phased(path),
+        None => engine.eval_source_phased("<eval>", cli.eval_expr.as_deref().unwrap()),
     };
-    match run_res {
+
+    let mut diagnostics = Vec::new();
+    let (outcome_str, exit_code) = match run_res {
         Ok(outcome) => {
             if let Some(val) = outcome.last_value {
                 println!("{val}");
             }
+            ("success", 0)
         }
-        Err(trap) => {
-            eprintln!("{}", trap.render(engine.sources()));
-            let code = match trap.kind {
-                TrapKind::Error => 1,
-                TrapKind::Panic => 101,
+        Err(pe) => {
+            eprintln!("{}", pe.trap.render(engine.sources()));
+            let diag_file = pe
+                .trap
+                .span
+                .and_then(|sp| engine.sources().get(sp.file))
+                .map(|f| f.name.clone())
+                .unwrap_or_else(|| target_name.clone());
+
+            let (phase_str, outcome_str, code) = match (pe.phase, pe.trap.kind) {
+                (RunPhase::Boot, _) => ("boot", "boot_failure", 1),
+                (RunPhase::Load, _) => ("load", "load_failure", 1),
+                (RunPhase::Syntax, _) => ("syntax", "syntax_failure", 1),
+                (RunPhase::Eval, TrapKind::Error) => ("eval", "error", 1),
+                (RunPhase::Eval, TrapKind::Panic) => ("eval", "panic", 101),
+                (RunPhase::Eval, TrapKind::ExpectationFailure) => {
+                    ("eval", "expectation_failure", 1)
+                }
             };
-            process::exit(code);
+
+            diagnostics.push(ReportDiagnostic {
+                phase: phase_str,
+                kind: pe.trap.kind.to_string(),
+                message: pe.trap.message,
+                file: diag_file,
+            });
+            (outcome_str, code)
         }
+    };
+
+    if let Some(report_path) = &cli.run_report {
+        if let Err(err) =
+            write_run_report(report_path, &diagnostics, engine.expectations(), outcome_str)
+        {
+            eprintln!("error: {err}");
+            process::exit(1);
+        }
+    }
+
+    if exit_code != 0 {
+        process::exit(exit_code);
     }
 }

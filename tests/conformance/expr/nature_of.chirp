@@ -1,0 +1,11 @@
+_expect(_nature_of(42) == int);
+_expect(_nature_of(true) == bool);
+_expect(_nature_of('z') == char);
+_expect(_nature_of("hi") == string);
+_expect(_nature_of(int) == _nature);
+_expect(_nature_of(_nature) == _nature);
+_expect(_nature_of(_Set) == _trait);
+_expect(_nature_of((x) => x) == _lambda);
+_expect(_nature_of({a = 1}) == _record);
+_expect(_nature_of(shape { a: int }) == _shape);
+_expect(42 ∈ _nature_of(42));

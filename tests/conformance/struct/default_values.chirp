@@ -1,0 +1,16 @@
+let Point3D = struct { x: int, y: int, z: int = 0 };
+
+let p1 = Point3D({ x = 10, y = 20 });
+_expect(p1.x == 10);
+_expect(p1.y == 20);
+_expect(p1.z == 0);
+
+let p2 = Point3D({ y = 20, z = 30, x = 10 });
+_expect(p2.x == 10);
+_expect(p2.y == 20);
+_expect(p2.z == 30);
+
+// All-defaulted struct with no whole-record invariant can be called with `()`
+let Vec3 = struct { x: int = 0, y: int = 0, z: int = 0 };
+let origin: Vec3 = Vec3();
+_expect(origin.x == 0 && origin.y == 0 && origin.z == 0);

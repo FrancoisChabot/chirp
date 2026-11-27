@@ -1,0 +1,4 @@
+// Storing a value in a binding constrained to `~OpenT` while `OpenT` is unsealed is an error,
+// because a later `_implement(trait=OpenT, on=int, ...)` would invalidate the constraint.
+let OpenT = _make_trait((Self: _nature) => struct { k: int });
+let x: ~OpenT = 42;

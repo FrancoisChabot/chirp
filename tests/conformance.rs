@@ -254,3 +254,158 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
         "#,
     );
 }
+
+fn find_python3() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|cand| {
+        Command::new(cand)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+#[test]
+fn conformance_runner_self_tests_verdicts_and_xfail() {
+    let Some(py) = find_python3() else {
+        eprintln!("skipping conformance runner self-test: python3 not found");
+        return;
+    };
+    let bin = env!("CARGO_BIN_EXE_chirp");
+    let runner = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("scripts")
+        .join("test_conformance.py");
+
+    let tmp = std::env::temp_dir().join(format!("chirp_runner_selftest_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+
+    // 1. Masked error self-test:
+    // An `error/` fixture calling `_expect_exit(1); _expect(false);` exits with code 1,
+    // matching `_expect_exit(1)`, MUST STILL FAIL because the reported outcome is
+    // `expectation_failure` rather than `error`!
+    let masked_suite = tmp.join("masked_suite");
+    fs::create_dir_all(masked_suite.join("error")).unwrap();
+    fs::write(
+        masked_suite.join("error").join("masked.chirp"),
+        "_expect_exit(1);\n_expect(false);\n",
+    )
+    .unwrap();
+
+    let masked_out = Command::new(py)
+        .arg(&runner)
+        .arg("--suite")
+        .arg(&masked_suite)
+        .arg(bin)
+        .output()
+        .unwrap();
+    assert!(
+        !masked_out.status.success(),
+        "runner must reject expectation_failure inside error/ even when exit code matches"
+    );
+    let masked_stdout = String::from_utf8_lossy(&masked_out.stdout);
+    assert!(
+        masked_stdout.contains("Run outcome mismatch: expected 'error', got 'expectation_failure'"),
+        "unexpected runner output: {masked_stdout}"
+    );
+
+    // 2. Passing suite with `expectation_failure/`, `XFAIL`, and `fixtures/` skip:
+    let ok_suite = tmp.join("ok_suite");
+    fs::create_dir_all(ok_suite.join("expectation_failure")).unwrap();
+    fs::create_dir_all(ok_suite.join("smoke").join("fixtures")).unwrap();
+    fs::create_dir_all(ok_suite.join("dynamic_only")).unwrap();
+
+    fs::write(
+        ok_suite.join("expectation_failure").join("expect_false.chirp"),
+        "_expect(false);\n",
+    )
+    .unwrap();
+    fs::write(
+        ok_suite.join("smoke").join("xfail_demo.chirp"),
+        "_expect_test_failure();\n_expect(1 == 2);\n",
+    )
+    .unwrap();
+    // Helper under `fixtures/` would fail if executed as a standalone test, verifying skip!
+    fs::write(
+        ok_suite.join("smoke").join("fixtures").join("not_a_test.chirp"),
+        "1 / 0;\n",
+    )
+    .unwrap();
+    fs::write(
+        ok_suite.join("dynamic_only").join("dyn_panic.chirp"),
+        "_promise(false);\n",
+    )
+    .unwrap();
+
+    let ok_out = Command::new(py)
+        .arg(&runner)
+        .arg("--suite")
+        .arg(&ok_suite)
+        .arg(bin)
+        .output()
+        .unwrap();
+    let ok_stdout = String::from_utf8_lossy(&ok_out.stdout);
+    assert!(
+        ok_out.status.success(),
+        "expected self-test suite to pass, got:\n{ok_stdout}"
+    );
+    assert!(ok_stdout.contains("2 passed, 1 expected failures (XFAIL)"));
+
+    // 3. `--exclude-dynamic-only` skips `dynamic_only/` during discovery:
+    let static_out = Command::new(py)
+        .arg(&runner)
+        .arg("--exclude-dynamic-only")
+        .arg("--suite")
+        .arg(&ok_suite)
+        .arg(bin)
+        .output()
+        .unwrap();
+    let static_stdout = String::from_utf8_lossy(&static_out.stdout);
+    assert!(static_out.status.success(), "{static_stdout}");
+    assert!(static_stdout.contains("1 passed, 1 expected failures (XFAIL)"));
+
+    // 4. `XPASS` (`_expect_test_failure()` on a passing test) fails the runner:
+    let xpass_suite = tmp.join("xpass_suite");
+    fs::create_dir_all(&xpass_suite).unwrap();
+    fs::write(
+        xpass_suite.join("unexpected_pass.chirp"),
+        "_expect_test_failure();\n_expect(true);\n",
+    )
+    .unwrap();
+    let xpass_out = Command::new(py)
+        .arg(&runner)
+        .arg("--suite")
+        .arg(&xpass_suite)
+        .arg(bin)
+        .output()
+        .unwrap();
+    assert!(!xpass_out.status.success());
+    assert!(String::from_utf8_lossy(&xpass_out.stdout).contains("[XPASS]"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn run_chirp_conformance_suite() {
+    let Some(py) = find_python3() else {
+        eprintln!("skipping .chirp conformance suite: python3 not found");
+        return;
+    };
+    let bin = env!("CARGO_BIN_EXE_chirp");
+    let runner = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("scripts")
+        .join("test_conformance.py");
+
+    let out = Command::new(py)
+        .arg(&runner)
+        .args(["-j", "auto"])
+        .arg(bin)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "conformance suite failed:\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
+    );
+}

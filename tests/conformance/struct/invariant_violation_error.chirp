@@ -1,0 +1,7 @@
+let Span = struct {
+    lo: int,
+    hi: int,
+    | lo <= hi
+};
+
+Span({ lo = 10, hi = 2 });

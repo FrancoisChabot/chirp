@@ -1,0 +1,5 @@
+let small_answer = {x | x == 42};
+
+_expect(42 ∈ small_answer);
+_expect(41 ∉ small_answer);
+_expect("42" ∉ small_answer);

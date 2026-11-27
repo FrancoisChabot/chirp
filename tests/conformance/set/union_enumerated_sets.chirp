@@ -1,0 +1,6 @@
+let s = {1, 2} ∪ {2, 3};
+
+_expect(1 ∈ s);
+_expect(2 ∈ s);
+_expect(3 ∈ s);
+_expect(4 ∉ s);

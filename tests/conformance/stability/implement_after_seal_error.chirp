@@ -1,0 +1,3 @@
+let T = _make_trait((Self: _nature) => struct { k: int });
+_seal_trait(T);
+_implement(trait=T, on=int, impl=_interface_of(T)(int)({ k = 1 }));

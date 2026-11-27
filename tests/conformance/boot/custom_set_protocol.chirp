@@ -1,0 +1,26 @@
+let DivBy = struct { k: int \ {0} };
+
+_implement(
+    trait=_Set,
+    on=DivBy,
+    impl=_interface_of(_Set)(DivBy)({
+        belongs = (self: DivBy, v) =>
+            if (v ∈ int) v % self.k == 0 else false,
+        belongs_range = (self: DivBy, candidates) => {true, false},
+    })
+);
+
+let mult3 = DivBy({ k = 3 });
+_expect(mult3 ∈ _Set);
+_expect(9 ∈ mult3);
+_expect(10 ∉ mult3);
+_expect("hi" ∉ mult3);
+
+let bounded: mult3 ∩ (0..=20) = 12;
+_expect(bounded == 12);
+
+let label = match (15) {
+    : mult3 => "div3",
+    : _any => "other"
+};
+_expect(label == "div3");

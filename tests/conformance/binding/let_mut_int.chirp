@@ -1,0 +1,6 @@
+let mut x: int = 1;
+_expect_stdout("1\n");
+_print(x);
+x = 2;
+_expect_stdout("2\n");
+_print(x);

@@ -1,0 +1,16 @@
+// Plain `selector =>` tests sameness (`==`); `: selector =>` tests set belonging (`∈`).
+let zero = 0;
+let small = {1, 2};
+
+let describe = (v) => match (v) {
+    zero => "zero",
+    : small => "one or two",
+    small => "the set {1, 2}",
+    : _any => "other"
+};
+
+_expect(describe(0) == "zero");
+_expect(describe(1) == "one or two");
+_expect(describe(2) == "one or two");
+_expect(describe({2, 1}) == "the set {1, 2}");
+_expect(describe(99) == "other");

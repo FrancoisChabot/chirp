@@ -1,0 +1,7 @@
+let mut n: int = 1;
+
+_expect_stdout("1\n2\n3\n");
+while (n <= 3) do {
+    _print(n);
+    n = n + 1;
+}

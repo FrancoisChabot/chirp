@@ -1,0 +1,2 @@
+// Scalars do not implement `_Set`; testing belonging against `1` is a language error.
+1 ∈ 1;

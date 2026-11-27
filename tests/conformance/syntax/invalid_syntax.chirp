@@ -1,0 +1,2 @@
+// Expected to fail parsing (`syntax_failure`, exit code 1).
+let x = ;

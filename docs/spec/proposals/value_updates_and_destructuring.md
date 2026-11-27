@@ -101,7 +101,7 @@ Semantics of `{ ..base, k1 = e1, ..., kn = en }`:
 > - `{ ..cur }` with no field overrides projects a *struct-value* to its exact-field *record*.
 > - Leading `..` inside `{ ... }` is unambiguous with infix range `a..b` because no `<expression>` can begin with `..`.
 
-### Record and struct destructuring in `let`
+### Record, struct, and enum destructuring in `let`
 
 Extend `<declaration>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L28):
 
@@ -118,16 +118,20 @@ Extend `<declaration>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L28
 
 Semantics of `let <destructure-modifiers> { item_1, ..., item_n } = expr;`:
 
-1. Each destructure item extracts a named source field `src_i`, binds a local identifier `local_i` (equal to `src_i` in shorthand form `<item-mut> src_i [: C_i]`, or the right-hand identifier in renamed form `src_i = <item-mut> local_i [: C_i]`), with optional `mut` and optional constraint `C_i`.
+1. Each destructure item extracts a named source field, member, or enum symbol `src_i`, binds a local identifier `local_i` (equal to `src_i` in shorthand form `<item-mut> src_i [: C_i]`, or the right-hand identifier in renamed form `src_i = <item-mut> local_i [: C_i]`), with optional `mut` and optional constraint `C_i`.
 2. All `local_i` identifiers MUST be pairwise distinct within the destructuring declaration. (Extracting the same `src_i` into two different local identifiers is permitted.)
 3. Evaluate each present constraint expression `C_i` once, in source order, in the surrounding scope; each MUST yield a *set*.
 4. Evaluate `expr` in a value context, yielding `v`.
-5. `v` MUST *belong* to the *shape* requiring every extracted field `src_i` (i.e., `v` MUST be a *record* or *struct-value* possessing every `src_i`). Unmentioned fields/members of `v` are ignored (open *shape* matching).
+5. `v` MUST be either:
+   - a *record* or *struct-value* possessing every `src_i` (satisfying `shape { src_1: _any, ..., src_n: _any }`), or
+   - an *enum-definition* declaring every symbol `src_i`.
+   Unmentioned fields, members, or symbols of `v` are ignored.
 6. For each item `i` in source order, initialize the binding `local_i` with `v.src_i` under the ordinary `let` binding rules (including constraint check against `C_i` if given, or inferred from the flow-refined constraint of `v.src_i` if omitted, plus registry stability when open).
 7. Any `pub` or `final` modifier in `<destructure-modifiers>` applies to every introduced binding `local_i`. Per-item `mut` makes that specific binding mutable (`pub` or `final` combined with `mut` follows the same modifier rules as single-binding `let`).
 
 > [!Note]
-> Using `field = local` for renaming preserves `:` strictly for *constraints* everywhere in Chirp (`let { item: Token, next = mut cur: Cursor } = step;`) and introduces zero new keywords.
+> - Using `field = local` for renaming preserves `:` strictly for *constraints* everywhere in Chirp (`let { item: Token, next = mut cur: Cursor } = step;`) and introduces zero new keywords.
+> - Allowing *enum-definitions* as destructuring sources lets modules and functions bring selected *enum-values* into lexical scope explicitly (`let { InvalidEscape, BareUnderscore } = LexErrorKind;`) without introducing wildcard scope imports or context-dependent name resolution.
 
 ---
 
@@ -135,7 +139,7 @@ Semantics of `let <destructure-modifiers> { item_1, ..., item_n } = expr;`:
 
 - **Path assignment:** Static Chirp MUST establish that `x` is mutable, every prefix along `x.f1...fk` is guaranteed to be a *record* or *struct-value* containing the next field/member, every reconstructed *struct-definition* along the path cannot fail construction (slot constraints and invariants), and the reconstructed root value's constraint is a *subset* of `x`'s declared constraint. Flow-sensitive refinements on `x` are updated to reflect the new field/member value while preserving unaffected member refinements.
 - **Functional record update:** If `base`'s constraint is a *struct-definition* `S` or *shape* `H`, the resulting record's constraint carries every unmodified field constraint from `S`/`H` together with the new expressions' constraints for overridden keys. Any whole-record invariant of `S` is NOT assumed to carry over automatically until validated by re-constructing `S` (or re-establishing the invariant).
-- **Destructuring:** Static Chirp MUST establish that `expr`'s constraint is a *subset* of `shape { src_1: _any, ..., src_n: _any }` and that each extracted field's constraint is a *subset* of its corresponding `C_i` (when specified).
+- **Destructuring:** Static Chirp MUST establish that every candidate in `expr`'s constraint is either a *record* or *struct-value* possessing `src_1, ..., src_n` or an *enum-definition* declaring symbols `src_1, ..., src_n` (for example, `expr`'s constraint is a *subset* of `shape { src_1: _any, ..., src_n: _any }`, or `{E}` for an *enum-definition* `E` declaring every `src_i`), and that each projected `v.src_i`'s constraint is a *subset* of its corresponding `C_i` (when specified).
 
 ---
 

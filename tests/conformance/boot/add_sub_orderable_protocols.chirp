@@ -1,0 +1,34 @@
+let Offset = struct { v: int };
+
+_implement(
+    trait=_Orderable,
+    on=Offset,
+    impl=_interface_of(_Orderable)(Offset)({
+        le = (left: Offset, right: Offset) => left.v <= right.v,
+    })
+);
+
+_implement(
+    trait=_Add,
+    on=Offset,
+    impl=_interface_of(_Add)(Offset)({
+        rhs_domain = int,
+        add = (self: Offset, rhs: int) => Offset({ v = self.v + rhs }),
+    })
+);
+
+_implement(
+    trait=_Sub,
+    on=Offset,
+    impl=_interface_of(_Sub)(Offset)({
+        rhs_domain = Offset,
+        sub = (self: Offset, rhs: Offset) => self.v - rhs.v,
+    })
+);
+
+let a = Offset({ v = 10 });
+let b = a + 5;
+_expect(b.v == 15);
+_expect(b - a == 5);
+_expect(a < b && a <= b && b > a);
+_expect(Offset({ v = 12 }) ∈ (a..=b));

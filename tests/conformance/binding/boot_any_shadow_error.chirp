@@ -1,0 +1,5 @@
+// Underscore-prefixed identifiers are reserved for interpreter/bootstrap definitions;
+// `_any` is also `final`.
+do {
+    let _any = 1;
+}

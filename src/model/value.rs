@@ -61,6 +61,13 @@ pub enum NativeId {
     IoWrite,
     IoInput,
 
+    TestingExpect,
+    TestingExpectStdout,
+    TestingExpectStderr,
+    TestingExpectExit,
+    TestingExpectTestFailure,
+    TestingInjectStdin,
+
     BuiltinSetBelongs,
     BuiltinSetBelongsRange,
 }
@@ -77,7 +84,13 @@ impl NativeId {
             | NativeId::TraitsSeal
             | NativeId::IoPrint
             | NativeId::IoWrite
-            | NativeId::IoInput => false,
+            | NativeId::IoInput
+            | NativeId::TestingExpect
+            | NativeId::TestingExpectStdout
+            | NativeId::TestingExpectStderr
+            | NativeId::TestingExpectExit
+            | NativeId::TestingExpectTestFailure
+            | NativeId::TestingInjectStdin => false,
 
             NativeId::ComputeInvoke => false, // depends on target callable
 
@@ -140,6 +153,12 @@ impl NativeId {
                 | NativeId::ComputePromise
                 | NativeId::IoPrint
                 | NativeId::IoWrite
+                | NativeId::TestingExpect
+                | NativeId::TestingExpectStdout
+                | NativeId::TestingExpectStderr
+                | NativeId::TestingExpectExit
+                | NativeId::TestingExpectTestFailure
+                | NativeId::TestingInjectStdin
         )
     }
 
@@ -185,6 +204,12 @@ impl NativeId {
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
             NativeId::IoInput => "_input",
+            NativeId::TestingExpect => "_expect",
+            NativeId::TestingExpectStdout => "_expect_stdout",
+            NativeId::TestingExpectStderr => "_expect_stderr",
+            NativeId::TestingExpectExit => "_expect_exit",
+            NativeId::TestingExpectTestFailure => "_expect_test_failure",
+            NativeId::TestingInjectStdin => "_inject_stdin",
             NativeId::BuiltinSetBelongs => "builtin_set.belongs",
             NativeId::BuiltinSetBelongsRange => "builtin_set.belongs_range",
         }

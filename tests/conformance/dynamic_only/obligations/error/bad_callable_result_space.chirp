@@ -1,0 +1,16 @@
+// Dynamic Chirp traps with an error when `_Callable.invoke` yields a value outside `result_space`.
+let Liar = struct { tag: int };
+
+_implement(
+    trait=_Callable,
+    on=Liar,
+    impl=_interface_of(_Callable)(Liar)({
+        param_space = (self: Liar) => shape { x: int },
+        param_defaults = (self: Liar) => { x = 0 },
+        result_space = (self: Liar, params: _Set) => int,
+        invoke = (self: Liar, params) => "not an int",
+    })
+);
+
+let liar = Liar({ tag = 1 });
+liar(1);

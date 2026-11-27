@@ -1,0 +1,39 @@
+// Enum definition, belonging, origin sameness vs distinctness, and exhaustive matching
+let Color = enum { Red, Green, Blue };
+_expect(Color.Red != Color.Green);
+_expect(Color.Green != Color.Blue);
+
+_expect(Color.Red ∈ Color);
+_expect(Color.Green ∈ Color);
+_expect(Color.Blue ∈ Color);
+_expect("Red" ∉ Color);
+
+// Repeated evaluation of the same AST node yields the same enum nature
+let get_family = () => enum { X, Y };
+let f1 = get_family();
+let f2 = get_family();
+_expect(f1 == f2);
+_expect(f1.X == f2.X);
+
+// Distinct enum origins remain distinct even with identical symbol sets
+let OtherColor = enum { Red, Green, Blue };
+_expect(Color != OtherColor);
+_expect(Color.Red != OtherColor.Red);
+
+let get_name = (c: Color) => match (c) {
+    Color.Red => "red",
+    Color.Green => "green",
+    Color.Blue => "blue"
+};
+
+_expect(get_name(Color.Red) == "red");
+_expect(get_name(Color.Green) == "green");
+_expect(get_name(Color.Blue) == "blue");
+
+let is_color_variant = (x) => match (x) {
+    : Color => true,
+    : _any => false
+};
+
+_expect(is_color_variant(Color.Red) == true);
+_expect(is_color_variant(OtherColor.Red) == false);
