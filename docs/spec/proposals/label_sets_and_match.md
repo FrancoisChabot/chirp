@@ -1,3 +1,5 @@
+STATUS: Needs revision
+
 # Proposal: Structural label sets and set-based matching
 
 > [!Note]

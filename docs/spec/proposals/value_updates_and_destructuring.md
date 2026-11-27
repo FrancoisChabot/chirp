@@ -1,3 +1,5 @@
+STATUS: Needs revision
+
 # Proposal: Value-Oriented State Updates and Record/Struct Destructuring
 
 > [!Note]
@@ -175,7 +177,7 @@ let skip_ws = (initial: ScannerState) => do {
 
 // Destructuring multi-value immutable returns cleanly:
 let pub lex = (src: string) => do {
-    let mut cur: Cursor = Cursor({ src = src });
+    let mut cur: str.Iter = str.Iter({ src = src });
     let mut tokens: vec.Vec(Token) = vec.empty(Token);
     let mut errors: vec.Vec(LexError) = vec.empty(LexError);
 
@@ -184,11 +186,11 @@ let pub lex = (src: string) => do {
         cur = next;
 
         match (item) {
-            : Token => do {
+            Token => do {
                 tokens = vec.push(list=tokens, item=item);
                 if (item.kind == TokenKind.Eof) break;
             },
-            : LexError => do {
+            LexError => do {
                 errors = vec.push(list=errors, item=item);
             },
         }

@@ -1,3 +1,7 @@
+STATUS: Needs revision
+
+- I'm not happy with the ergonomics as-is
+
 # Proposal: Recursion via Lexical `_self` and Open-Recursion Factories
 
 > [!Note]
@@ -271,9 +275,9 @@ let calc = _fix_group(
         eval = {
             constraint = (e: group.Expr) -> int,
             target     = (e: group.Expr) => match (e) {
-                : int       => e,
-                : group.Add => group.eval(e=e.left) + group.eval(e=e.right),
-                : group.Neg => -group.eval(e=e.inner),
+                int       => e,
+                group.Add => group.eval(e=e.left) + group.eval(e=e.right),
+                group.Neg => -group.eval(e=e.inner),
             },
         },
     },

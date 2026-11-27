@@ -1,3 +1,5 @@
+STATUS: needs revision
+
 # Proposal: Leading Unnamed Arguments and the Pipe Operator (`|>`)
 
 > [!Note]

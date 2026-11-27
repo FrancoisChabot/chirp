@@ -1,3 +1,5 @@
+STATUS: READY TO GO
+
 # Proposal: Early Exits, Labeled Blocks, and Constrained `do` Blocks
 
 > [!Note]
@@ -98,7 +100,7 @@ Labels beginning with `@_` are implementation-reserved and MAY only be defined b
 Update `<expression>`, `<do-block>`, `<loop-head>`, and `<action>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf):
 
 ```bnf
-<expression> ::= <jump-expr> | <conjunction>
+<expression> ::= <jump-expr> | <disjunction>
 
 <jump-expr> ::= "return" <opt-expr>
               | "break" <opt-label-break>
@@ -187,21 +189,21 @@ let scan_char_literal(start: str.Iter) : StepOutcome = do {
 
     let after_ch = do @body : str.Iter {
         match (cur1) {
-            : ->{'\''} => return emit_error(
+            ->{'\''} => return emit_error(
                 LexErrorKind.EmptyCharLiteral,
                 start   = start,
                 end     = cur1 + 1,
                 message = "empty character literal",
             ),
-            : ->{'\\'} => do {
+            ->{'\\'} => do {
                 let esc = scan_escape(cur1, lit_start=start);
                 match (esc) {
-                    : LexError => return StepOutcome({ item = esc, next = cur1 + 1 }),
-                    : str.Iter => break @body esc,
+                    LexError => return StepOutcome({ item = esc, next = cur1 + 1 }),
+                    str.Iter => break @body esc,
                 }
             },
-            : ->char_body => cur1 + 1,
-            : _any => return emit_error(
+            ->char_body => cur1 + 1,
+            _any => return emit_error(
                 LexErrorKind.UnterminatedChar,
                 start   = start,
                 end     = cur1,

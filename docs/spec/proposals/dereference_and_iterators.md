@@ -1,3 +1,5 @@
+STATUS: READY TO GO
+
 # Proposal: Dereference Sets, Indexing, and Read-Only Iterators
 
 > [!Note]
@@ -111,7 +113,7 @@ Because `v ∈ ->S` checks for the *presence* (never the absence) of a `_Derefer
 - Passing a non-*set* *value* to `->` (such as `->'/'` instead of `->{'/'}`) is an **error**.
 
 > [!Note]
-> Requiring a *set* operand preserves Chirp's rule that values are never implicitly coerced into singleton *sets* ([03_core_language.md](../03_core_language.md#set-expressions-and-operators)). Without this rule, `->small` (where `small = {1, 2}`) would be ambiguous between "points to `1` or `2`" and "points to the set `{1, 2}`"—the exact ambiguity resolved by `:` in `match` arms.
+> Requiring a *set* operand preserves Chirp's rule that values are never implicitly coerced into singleton *sets* ([03_core_language.md](../03_core_language.md#set-expressions-and-operators)). Without this rule, `->small` (where `small = {1, 2}`) would be ambiguous between "points to `1` or `2`" and "points to the set `{1, 2}`". In a set-based match, `small => ...` selects either integer and `{small} => ...` selects the set itself.
 
 ### Unary dereference (`*expr`) and indexing (`base[idx]`)
 
@@ -124,7 +126,7 @@ Finalize `"->" <prefix>` and add unary `"*" <prefix>` to `<prefix>`:
 
 ```bnf
 <prefix> ::= <postfix> | "~" <prefix> | "!" <prefix> | "-" <prefix>
-           | "->" <prefix> | "*" <prefix>
+           | "->" <prefix> | "*" <prefix> | <comparison-prefix> <prefix>
 ```
 
 `<postfix> "[" <expression> "]"` is already present in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L53) and maps to `_Indexable`.
@@ -211,7 +213,7 @@ let pub Iter = struct {
 ### Compiled runtime representation
 
 - **Iterator layout:** When an immutable backing `string` is shared across iterators in a scope (or held in an immutable/unmodified binding), Compiled Runtime MAY represent `StringIter` as `(ptr, end_ptr)` or a single pointer offset alongside the backing buffer, and MAY elide the `src` comparison in `a <= b` whenever `a.src == b.src` is statically established.
-- **Zero-copy `string` slices:** Because `string` *values* are immutable in Chirp's data model, `str.slice(start..cur)` returns an ordinary `string` whose compiled runtime representation MAY share the underlying buffer as a `(ptr, len)` slice without copying bytes. This eliminates the need for a separate `string_view` *nature* while preserving direct sameness comparisons against string literals (`lexeme == "let"`).
+- **Zero-copy `string` slices:** Because `string` *values* are immutable in Chirp's data model, `str.slice_range(start..cur)` returns an ordinary `string` whose compiled runtime representation MAY share the underlying buffer as a `(ptr, len)` slice without copying bytes. This eliminates the need for a separate `string_view` *nature* while preserving direct sameness comparisons against string literals (`lexeme == "let"`).
 
 ---
 
@@ -231,33 +233,33 @@ let delimiter_ch = {'(', ')', '{', '}', ',', ';', ':'};
 let at_eof = str.Iter \ ->_any;
 
 // Pure, bounds-safe lookahead set (no null-termination required).
-let comment_start = { it: ->{'/'} | str.next(it) ∈ ->{'/'} };
+let comment_start = { it: str.Iter ∩ ->{'/'} | (it + 1) ∈ ->{'/'} };
 
 // Generic pure prefix-matching set constructor over read-only string iterators.
 let starts_with = (prefix: string) =>
     { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
 
 let classify_step = (cur: str.Iter) => match (cur) {
-    : at_eof          => "eof",
-    : ->whitespace    => "ws",
-    : comment_start   => "comment",
-    : starts_with("..=") => "dot_dot_eq",
-    : starts_with("..")  => "dot_dot",
-    : ->delimiter_ch  => do {
+    at_eof          => "eof",
+    ->whitespace    => "ws",
+    comment_start   => "comment",
+    starts_with("..=") => "dot_dot_eq",
+    starts_with("..")  => "dot_dot",
+    ->delimiter_ch  => do {
         // Control-flow refinement proves `cur ∈ ->delimiter_ch ⊆ ->_any`,
         // so `*cur` is statically safe and constrained to `delimiter_ch`.
         let ch: delimiter_ch = *cur;
         "delim"
     },
-    : ->ascii_digit   => "number",
-    : _any            => "other",
+    ->ascii_digit   => "number",
+    _any            => "other",
 };
 
 // Slicing from an iterator range yields a `string` (zero-copy in Compiled Runtime):
 let read_digits = (start: str.Iter) => do {
     let mut cur: str.Iter = start;
     while (cur ∈ ->ascii_digit) do {
-        cur = str.next(cur);
+        cur = cur + 1;
     }
     // `start..cur` is a half-open range of `str.Iter` sharing `start.src`.
     str.slice_range(start..cur)
