@@ -673,6 +673,17 @@ fn invoke_native(
             };
             Ok(Completion::Value(Value::Bool(l <= r)))
         }
+        NativeId::MathStringLe => {
+            let (Some(Value::String(l)), Some(Value::String(r))) =
+                (rec.0.get("left"), rec.0.get("right"))
+            else {
+                return Err(eval.trap_error(
+                    "expected `string` arguments for `math.string_le`",
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::Bool(l <= r)))
+        }
         NativeId::MathIntAdd => {
             let (Some(Value::Int(l)), Some(Value::Int(r))) =
                 (rec.0.get("self"), rec.0.get("rhs"))
@@ -688,6 +699,138 @@ fn invoke_native(
                 return Err(eval.trap_error("expected `int` arguments for `math.int_sub`", span));
             };
             Ok(Completion::Value(Value::Int(l.sub(r))))
+        }
+        NativeId::StrLen => {
+            let Some(Value::String(s)) = rec.0.get("src") else {
+                return Err(eval.trap_error("expected `string` argument for `str.len`", span));
+            };
+            let len = crate::model::bigint::ChirpInt::from_bigint(
+                crate::model::bigint::BigInt::from_u64(s.len() as u64),
+            );
+            Ok(Completion::Value(Value::Int(len)))
+        }
+        NativeId::StrCanIndex => {
+            let (Some(Value::String(s)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `str.can_index`", span));
+            };
+            let ok = matches!(
+                idx,
+                Value::Int(i) if i.to_usize_checked().is_some_and(|n| n < s.len())
+            );
+            Ok(Completion::Value(Value::Bool(ok)))
+        }
+        NativeId::StrIndex => {
+            let (Some(Value::String(s)), Some(idx_val)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `str.index`", span));
+            };
+            let Value::Int(idx_int) = idx_val else {
+                return Err(eval.trap_error(
+                    format!("string index must be an `int`, got {}", idx_val.nature()),
+                    span,
+                ));
+            };
+            let Some(idx) = idx_int.to_usize_checked() else {
+                return Err(eval.trap_error(format!("index {idx_int} out of bounds"), span));
+            };
+            let Some(cp) = s.get(idx) else {
+                return Err(eval.trap_error(
+                    format!("index {idx} out of bounds for string of length {}", s.len()),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::Char(cp)))
+        }
+        NativeId::StrSlice => {
+            let (
+                Some(Value::String(s)),
+                Some(Value::Int(start_int)),
+                Some(Value::Int(end_int)),
+            ) = (rec.0.get("src"), rec.0.get("start"), rec.0.get("end"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `str.slice`", span));
+            };
+            let (Some(start), Some(end)) =
+                (start_int.to_usize_checked(), end_int.to_usize_checked())
+            else {
+                return Err(eval.trap_error("`str.slice` bounds out of range", span));
+            };
+            if start > end || end > s.len() {
+                return Err(eval.trap_error(
+                    format!(
+                        "`str.slice` bounds {start}..{end} out of bounds for string of length {}",
+                        s.len()
+                    ),
+                    span,
+                ));
+            }
+            let sliced = crate::model::ChirpString::from_codepoints(s.as_slice()[start..end].to_vec());
+            Ok(Completion::Value(Value::String(sliced)))
+        }
+        NativeId::ListCanIndex => {
+            let (Some(Value::List(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `list.can_index`", span));
+            };
+            let ok = matches!(
+                idx,
+                Value::Int(i) if i.to_usize_checked().is_some_and(|n| n < items.len())
+            );
+            Ok(Completion::Value(Value::Bool(ok)))
+        }
+        NativeId::ListIndex => {
+            let (Some(Value::List(items)), Some(idx_val)) =
+                (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `list.index`", span));
+            };
+            let Value::Int(idx_int) = idx_val else {
+                return Err(eval.trap_error(
+                    format!("list index must be an `int`, got {}", idx_val.nature()),
+                    span,
+                ));
+            };
+            let Some(idx) = idx_int.to_usize_checked() else {
+                return Err(eval.trap_error(format!("index {idx_int} out of bounds"), span));
+            };
+            let Some(item) = items.get(idx) else {
+                return Err(eval.trap_error(
+                    format!("index {idx} out of bounds for list of length {}", items.len()),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(item.clone()))
+        }
+        NativeId::SetsRangeBounds => {
+            let r = rec.0.get("range").unwrap();
+            let mut map = BTreeMap::new();
+            if let Value::RangeSet(rs) = r {
+                map.insert("is_range".to_string(), Value::Bool(true));
+                map.insert("has_lower".to_string(), Value::Bool(rs.lower.is_some()));
+                map.insert(
+                    "lower_inclusive".to_string(),
+                    Value::Bool(rs.lower.as_ref().is_some_and(|b| b.inclusive)),
+                );
+                if let Some(lo) = &rs.lower {
+                    map.insert("lower".to_string(), lo.value.clone());
+                }
+                map.insert("has_upper".to_string(), Value::Bool(rs.upper.is_some()));
+                map.insert(
+                    "upper_inclusive".to_string(),
+                    Value::Bool(rs.upper.as_ref().is_some_and(|b| b.inclusive)),
+                );
+                if let Some(hi) = &rs.upper {
+                    map.insert("upper".to_string(), hi.value.clone());
+                }
+            } else {
+                map.insert("is_range".to_string(), Value::Bool(false));
+                map.insert("has_lower".to_string(), Value::Bool(false));
+                map.insert("lower_inclusive".to_string(), Value::Bool(false));
+                map.insert("has_upper".to_string(), Value::Bool(false));
+                map.insert("upper_inclusive".to_string(), Value::Bool(false));
+            }
+            Ok(Completion::Value(Value::Record(Rc::new(Record(map)))))
         }
         NativeId::ComputePromise => {
             let cond = rec.0.values().next().unwrap();

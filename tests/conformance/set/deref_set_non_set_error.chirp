@@ -1,0 +1,2 @@
+// `@` requires a set operand; passing a non-set value like `'/'` is an error.
+@'/';

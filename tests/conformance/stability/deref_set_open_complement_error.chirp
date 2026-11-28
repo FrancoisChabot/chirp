@@ -1,0 +1,3 @@
+// Binding a value to `~@_any` while `_Dereferenceable` is open depends on an absent
+// open-trait implementation and must trap until `_Dereferenceable` is sealed.
+let x: ~@_any = 1;

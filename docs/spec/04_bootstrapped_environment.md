@@ -14,7 +14,11 @@ Expose the intrinsic *the any set* (`_any`, `sets.any`) and *set trait* (`_Set`,
 
 ## Enumeration, order, and comparison
 
-Cover possible-nature queries, enumerability, finite enumeration, iteration order, coextensiveness, and how registering `_Orderable` (`traits.orderable`) connects ordering comparisons (`<`, `≤`, `>`, `≥`) and two-bound or one-bound ranges (`..`, `..=`, prefix `<`, `≤`, `>`, `≥`) to each implementing nature's `le` predicate (with built-in implementations for `int` and `char`).
+Cover possible-nature queries, enumerability, finite enumeration, iteration order, coextensiveness, and how registering `_Orderable` (`traits.orderable`) connects ordering comparisons (`<`, `≤`, `>`, `≥`) and two-bound or one-bound ranges (`..`, `..=`, prefix `<`, `≤`, `>`, `≥`) to each implementing nature's `le` predicate (with built-in implementations for `int`, `char`, and `string`).
+
+## Dereference, indexing, and standard string iterators
+
+Expose `_Dereferenceable` (`traits.dereferenceable`) and `_Indexable` (`traits.indexable`, with built-in implementations for `string` and `_list`), `belongs_range` over *dereference sets*, and `std/string` read-only iterators (`Iter`, `begin`, `end`, `next`, `advance`, `len`, `char_at`, `has_prefix_at`, `slice_range`, implementing `_Dereferenceable`, `_Indexable`, `_Orderable`, and `_Add`).
 
 ## Arithmetic protocols
 

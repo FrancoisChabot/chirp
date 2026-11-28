@@ -260,3 +260,28 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
     assert_eq!(map.get(&SameKey(c5_dup)), Some(&"five"));
     assert_eq!(map.get(&SameKey(c6)), None);
 }
+
+#[test]
+fn dereference_set_sameness() {
+    let s12 = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![
+        int_val(1),
+        int_val(2),
+    ])));
+    let s21 = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![
+        int_val(2),
+        int_val(1),
+    ])));
+    let d1 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Int))));
+    let d2 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Int))));
+    let d3 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Char))));
+    let d12 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(s12)));
+    let d21 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(s21)));
+
+    assert!(same(&d1, &d2));
+    assert!(same(&d12, &d21));
+    assert!(!same(&d1, &d3));
+    assert!(!same(&d1, &Value::Nature(Nature::Int)));
+    assert_eq!(hash_of(&d1), hash_of(&d2));
+    assert_eq!(hash_of(&d12), hash_of(&d21));
+    assert_eq!(d1.to_string(), "@int");
+}

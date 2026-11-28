@@ -256,7 +256,7 @@ fn parses_all_readme_and_spec_examples() {
         let named  = shape { name: string };
         let person = struct { name: string, email: string };
         let colors = enum { red, green, blue };
-        let ptr_set = ->int;
+        let ptr_set = @int;
     "#;
     let m = parse_src(fizzbuzz_and_readme);
     assert_eq!(m.entries.len(), 10);
@@ -753,4 +753,89 @@ fn label_sets_and_set_based_match_selectors() {
     assert_parse_fails("match (x) { fn(y) => y => 1 };");
     assert_parse_fails("let bad = .;");
     assert_parse_fails("let bad = .123;");
+}
+
+#[test]
+fn dereference_sets_and_unary_deref_parsing() {
+    let m = parse_src(
+        r#"
+        let s1 = @int;
+        let s2 = @{'/'};
+        let s3 = @a ∪ @b;
+        let s4 = @(a ∪ b);
+        let d1 = *cur;
+        let d2 = **p;
+        let d3 = *a + b;
+        let d4 = *(a + b);
+        let idx = arr[i];
+        "#,
+    );
+    assert_eq!(m.entries.len(), 9);
+
+    // `let s1 = @int;` -> Unary(DerefSet, Ident("int"))
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Unary {
+                op: chirp::syntax::ast::UnaryOp::DerefSet,
+                expr,
+            } if matches!(&expr.kind, ExprKind::Ident(n) if n == "int")
+        )),
+        other => panic!("expected let s1, got {other:?}"),
+    }
+
+    // `let s3 = @a ∪ @b;` -> Union(DerefSet(a), DerefSet(b))
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Union,
+                left,
+                right,
+            } if matches!(left.kind, ExprKind::Unary { op: chirp::syntax::ast::UnaryOp::DerefSet, .. })
+                && matches!(right.kind, ExprKind::Unary { op: chirp::syntax::ast::UnaryOp::DerefSet, .. })
+        )),
+        other => panic!("expected let s3, got {other:?}"),
+    }
+
+    // `let d2 = **p;` -> Deref(Deref(p))
+    match &m.entries[5].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Unary {
+                op: chirp::syntax::ast::UnaryOp::Deref,
+                expr,
+            } => assert!(matches!(
+                expr.kind,
+                ExprKind::Unary {
+                    op: chirp::syntax::ast::UnaryOp::Deref,
+                    ..
+                }
+            )),
+            other => panic!("expected Deref(Deref(p)), got {other:?}"),
+        },
+        other => panic!("expected let d2, got {other:?}"),
+    }
+
+    // `let d3 = *a + b;` -> Add(Deref(a), b)
+    match &m.entries[6].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Add,
+                left,
+                ..
+            } if matches!(left.kind, ExprKind::Unary { op: chirp::syntax::ast::UnaryOp::Deref, .. })
+        )),
+        other => panic!("expected let d3, got {other:?}"),
+    }
+
+    // `let idx = arr[i];` -> Index(arr, i)
+    match &m.entries[8].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(&init.kind, ExprKind::Index { .. })),
+        other => panic!("expected let idx, got {other:?}"),
+    }
+
+    // Old provisional `->S` syntax must be rejected outside `sig(... -> R)`
+    assert_parse_fails("let old = ->int;");
+    assert_parse_fails("let old = ->{'a'};");
 }

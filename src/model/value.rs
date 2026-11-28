@@ -61,8 +61,17 @@ pub enum NativeId {
 
     MathIntLe,
     MathCharLe,
+    MathStringLe,
     MathIntAdd,
     MathIntSub,
+
+    StrLen,
+    StrCanIndex,
+    StrIndex,
+    StrSlice,
+    ListCanIndex,
+    ListIndex,
+    SetsRangeBounds,
 
     IoPrint,
     IoWrite,
@@ -136,8 +145,16 @@ impl NativeId {
             | NativeId::SetsIsSet
             | NativeId::MathIntLe
             | NativeId::MathCharLe
+            | NativeId::MathStringLe
             | NativeId::MathIntAdd
             | NativeId::MathIntSub
+            | NativeId::StrLen
+            | NativeId::StrCanIndex
+            | NativeId::StrIndex
+            | NativeId::StrSlice
+            | NativeId::ListCanIndex
+            | NativeId::ListIndex
+            | NativeId::SetsRangeBounds
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange => true,
         }
@@ -219,8 +236,16 @@ impl NativeId {
             NativeId::SetsIsSet => "sets.is_set",
             NativeId::MathIntLe => "math.int_le",
             NativeId::MathCharLe => "math.char_le",
+            NativeId::MathStringLe => "math.string_le",
             NativeId::MathIntAdd => "math.int_add",
             NativeId::MathIntSub => "math.int_sub",
+            NativeId::StrLen => "str.len",
+            NativeId::StrCanIndex => "str.can_index",
+            NativeId::StrIndex => "str.index",
+            NativeId::StrSlice => "str.slice",
+            NativeId::ListCanIndex => "list.can_index",
+            NativeId::ListIndex => "list.index",
+            NativeId::SetsRangeBounds => "sets.range_bounds",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
             NativeId::IoInput => "_input",
@@ -497,7 +522,7 @@ impl fmt::Display for Value {
                 (None, None) => unreachable!("RangeSet always has at least one bound"),
             },
             Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
-            Value::DerefSet(inner) => write!(f, "->{}", inner.0),
+            Value::DerefSet(inner) => write!(f, "@{}", inner.0),
             Value::LabelSet(ls) => write!(f, ".{}", ls.0),
             Value::UniversalSet => write!(f, "_any"),
         }

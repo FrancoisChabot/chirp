@@ -18,4 +18,4 @@ Specify the observable behavior of a retained promise check and the termination 
 
 ## Address ranges and dereferencing
 
-Outline the runtime interpretation of memory spans and the relationship between pointers, iterators, and the proposed `_Dereferenceable` trait.
+Outline the runtime interpretation of memory spans, zero-copy `string` slices (`str.slice_range`), compact layout for `str.Iter` when a backing `string` is shared across iterators, and the relationship between pointers, iterators, and the `_Dereferenceable` trait.

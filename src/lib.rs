@@ -172,12 +172,15 @@ impl Default for EngineConfig {
             .join("lib")
             .join("chirp")
             .join("boot");
+        let default_lib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("lib")
+            .join("chirp");
         Self {
             boot_dir: default_boot,
             load_boot: true,
             proof_budget: 256,
             max_call_depth: 64,
-            search_paths: Vec::new(),
+            search_paths: vec![default_lib],
             testing_enabled: false,
         }
     }

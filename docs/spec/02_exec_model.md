@@ -221,6 +221,28 @@ While the *trait registry* is open, effectful *invocations* can transition the e
 > - For a *pure* *computation*, `R_return` is always the same state as `R_entry`.
 > - For an effectful *computation* that registers an *implementation* of an open *trait* `T` for `int` and yields `0`, reporting `T` as its *value-range* satisfies the **obligation** (since `0 ∈ T` holds in `R_return`), whereas reporting `~T` violates the **obligation** (since `0 ∉ ~T` in `R_return`).
 
+### Registry stability of dereference sets
+
+Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Dereferenceable` *implementation* on `_nature_of(v)`:
+
+- Once `v ∈ @S` holds in a registry state `R`, the `_Dereferenceable` lookup remains satisfied in every *permitted extension* of `R`.
+- Consequently, committing `v ∈ @S` to a persistent *binding*, *struct* slot, or *invocation* argument while `_Dereferenceable` is open requires only that `can_deref`, `deref`, and the target test `t ∈ S` are registry-stable in `R`. It does NOT require sealing `_Dereferenceable`.
+- Committing `v ∈ (~@_any)` (or any negative dependence on `v ∉ _Dereferenceable`) to a persistent commitment while `_Dereferenceable` is open requires sealing `_Dereferenceable`, unless `v`'s *nature* already *implements* `_Dereferenceable` (in which case `v ∈ ~@_any` depends only on `can_deref(self=v)` being `false` and registry-stable).
+
+> [!Note]
+> For a concrete iterator *nature* such as `str.Iter` that already *implements* `_Dereferenceable`, `at_eof = str.Iter \ @_any` depends only on `can_deref` (which is `pos < str.len(src)`), so binding an EOF iterator to `at_eof` is registry-stable even while `_Dereferenceable` remains open.
+
+## Evaluating dereference and indexing
+
+- Evaluating a dereference expression `*expr`:
+  1. Evaluate `expr` in a value context, yielding `v`.
+  2. `v` MUST *belong* to `@_any` (its *nature* MUST *implement* `_Dereferenceable`, and `can_deref(self=v)` MUST yield `true`).
+  3. *Invoke* that *nature*'s `deref` on `{self = v}` and yield the resulting *value*.
+- Evaluating an indexing expression `base[idx]`:
+  1. Evaluate `base` in a value context, yielding `v`, then evaluate `idx` in a value context, yielding `k`.
+  2. `v`'s *nature* MUST *implement* `_Indexable`, and `can_index(self=v, index=k)` MUST yield `true`.
+  3. *Invoke* that *nature*'s `index` on `{self = v, index = k}` and yield the resulting *value*.
+
 ## Establishing facts
 
 When a rule requires establishing a fact, an implementation MAY use any sound proof. Every implementation MUST recognize the proofs required by the proof floor defined by higher layers. Replacing a prescribed evaluation with a proof MUST preserve its observable behavior, including side effects, divergence, **panic**, and **error**.

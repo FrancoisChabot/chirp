@@ -330,15 +330,16 @@ fn notin_disjunction_and_ordering_comparisons() {
         _print(false && (1 / 0 == 0));
         _print(false || (2 < 3));
 
-        // Ordering comparisons (ASCII and Unicode) on `int` and `char`
+        // Ordering comparisons (ASCII and Unicode) on `int`, `char`, and `string`
         _print(2 < 3 && 3 ≤ 3 && 3 <= 3);
         _print(5 > 4 && 5 ≥ 5 && 5 >= 5);
         _print('a' < 'z' && 'z' ≥ 'z' && !('b' < 'b'));
+        _print("abc" < "def" && "abc" <= "abc" && !("def" < "abc"));
         "#,
     );
     assert_eq!(
         out,
-        "true\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\n"
+        "true\nfalse\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n"
     );
 
     // Non-set RHS on `∉` is an error
@@ -347,7 +348,7 @@ fn notin_disjunction_and_ordering_comparisons() {
     expect_core_error("0 ∉ { x: int | 1 / x == 0 };");
     // Cross-nature or unorderable ordering comparisons are errors
     expect_core_error("3 < 'a';");
-    expect_core_error(r#""abc" < "def";"#);
+    expect_core_error("true < false;");
 }
 
 #[test]
@@ -422,7 +423,7 @@ fn comparison_sets_and_one_sided_ranges() {
     );
 
     // Unorderable bound in ordered prefix is an error at construction
-    expect_core_error(r#"<"hello";"#);
+    expect_core_error(r#"<{1};"#);
     expect_core_error(r#">={a = 1};"#);
     expect_core_error("<=true;");
 

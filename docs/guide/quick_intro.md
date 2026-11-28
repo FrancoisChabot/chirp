@@ -506,7 +506,7 @@ match (some_color) {
 
 Aka things I want to preempt questions for (or show off, to be fair) but don't want you to get bogged down in details with yet.
 
-- `->some_set` yields the set of `_Dereferenceable` that dereferences to values of `some_set`, unifying pointers/iterators/etc. under that trait.
+- `@some_set` yields the set of `_Dereferenceable` values that dereference (`*expr`) to values of `some_set`, unifying pointers/iterators/etc. under that trait, while `base[idx]` indexes `_Indexable` values.
 - memory spans are ranges of memory addresses. e.g. Given two pointers `from` and `to`,  `from..=to` represents the memory region between them inclusively.
 
 # Lexical rules

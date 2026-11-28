@@ -136,10 +136,7 @@ fn belongs_inner(
         Value::RangeSet(rs) => belongs_range_set(eval, candidate, rs, span),
         Value::StructInputSet(def) => belongs_struct_input(eval, candidate, &def.0, span),
         Value::Signature(sig) => analysis::check_signature_belongs(eval, candidate, sig, span),
-        Value::DerefSet(_) => Err(eval.trap_error(
-            "`_Dereferenceable` deref sets are not yet supported in this version",
-            span,
-        )),
+        Value::DerefSet(ds) => belongs_deref_set(eval, candidate, &ds.0, span),
         Value::LabelSet(ls) => Ok(matches!(candidate, Value::EnumValue(ev) if ev.symbol == ls.0)),
         other => {
             // User-defined `_Set` implementation (or `_any` after registration).
@@ -186,6 +183,70 @@ pub fn check_trait_belongs(eval: &mut Evaluator, tr: &Rc<Trait>, cand_nat: &Natu
         }
         false
     }
+}
+
+fn belongs_deref_set(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    target_set: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let Some(deref_trait) = eval.registry.dereferenceable_trait.clone() else {
+        return Err(eval.trap_error("`_Dereferenceable` trait is not registered", span));
+    };
+    let nat = candidate.nature();
+    if !check_trait_belongs(eval, &deref_trait, &nat) {
+        return Ok(false);
+    }
+    let Some(impl_sv) = eval.registry.get_implementation(&deref_trait, &nat) else {
+        return Ok(false);
+    };
+    let can_fn = impl_sv
+        .members
+        .get("can_deref")
+        .ok_or_else(|| {
+            eval.trap_error("`_Dereferenceable` implementation missing `can_deref`", span)
+        })?
+        .clone();
+    let mut args = BTreeMap::new();
+    args.insert("self".to_string(), candidate.clone());
+    let arg_rec = Value::Record(Rc::new(Record(args)));
+    let can_ok = match call::invoke_value_direct(eval, &can_fn, arg_rec.clone(), span)? {
+        Completion::Value(Value::Bool(b)) => b,
+        Completion::Value(other) => {
+            return Err(eval.trap_error(
+                format!(
+                    "`_Dereferenceable.can_deref` must return a bool, got {}",
+                    other.nature()
+                ),
+                span,
+            ));
+        }
+        Completion::NoValue => {
+            return Err(eval.trap_error(
+                "`_Dereferenceable.can_deref` completed without returning a bool",
+                span,
+            ));
+        }
+    };
+    if !can_ok {
+        return Ok(false);
+    }
+    let deref_fn = impl_sv
+        .members
+        .get("deref")
+        .ok_or_else(|| eval.trap_error("`_Dereferenceable` implementation missing `deref`", span))?
+        .clone();
+    let target = match call::invoke_value_direct(eval, &deref_fn, arg_rec, span)? {
+        Completion::Value(v) => v,
+        Completion::NoValue => {
+            return Err(eval.trap_error(
+                "`_Dereferenceable.deref` completed without yielding a value",
+                span,
+            ));
+        }
+    };
+    belongs(eval, &target, target_set, span)
 }
 
 fn belongs_shape(
@@ -414,6 +475,9 @@ pub fn orderable_cmp(
         (Value::Char(x), Value::Char(y)) if is_orderable_nature(eval, &Nature::Char) => {
             return Ok(x.cmp(y));
         }
+        (Value::String(x), Value::String(y)) if is_orderable_nature(eval, &Nature::String) => {
+            return Ok(x.cmp(y));
+        }
         _ => {}
     }
 
@@ -488,7 +552,7 @@ pub fn is_orderable_nature(eval: &Evaluator, nat: &Nature) -> bool {
     if let Some(ord_trait) = &eval.registry.orderable_trait {
         eval.registry.implements(ord_trait, nat)
     } else {
-        matches!(nat, Nature::Int | Nature::Char)
+        matches!(nat, Nature::Int | Nature::Char | Nature::String)
     }
 }
 
@@ -562,6 +626,22 @@ pub fn natures_in_set(
             } else {
                 Ok(Value::Nature(Nature::Nature))
             }
+        }
+        Value::DerefSet(_) => {
+            if let Some(deref_trait) = &eval.registry.dereferenceable_trait {
+                if eval.registry.is_trait_sealed(deref_trait) {
+                    let nats: Vec<Value> = eval
+                        .registry
+                        .implementing_natures(deref_trait)
+                        .into_iter()
+                        .map(Value::Nature)
+                        .collect();
+                    return Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                        nats,
+                    ))));
+                }
+            }
+            Ok(Value::Nature(Nature::Nature))
         }
         // Shapes, Signatures, LabelSets, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
         _ => Ok(Value::Nature(Nature::Nature)),
@@ -882,8 +962,193 @@ pub fn belongs_range(
             }
             Ok(BelongsRange::Unknown)
         }
+        Value::DerefSet(ds) => belongs_range_deref_set(eval, set, &ds.0, candidates, budget, span),
         _ => Ok(BelongsRange::Unknown),
     }
+}
+
+fn collect_deref_constraints(set: &Value, out_targets: &mut Vec<Value>, not_any: &mut bool) {
+    match set {
+        Value::DerefSet(ds) => out_targets.push(ds.0.clone()),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Intersection(a, b) => {
+                collect_deref_constraints(a, out_targets, not_any);
+                collect_deref_constraints(b, out_targets, not_any);
+            }
+            ComposedSet::Complement(inner) => {
+                if let Value::DerefSet(ds) = inner {
+                    if is_universal_value_static(&ds.0) {
+                        *not_any = true;
+                    }
+                }
+            }
+            ComposedSet::Union(_, _) => {}
+        },
+        _ => {}
+    }
+}
+
+fn is_universal_value_static(v: &Value) -> bool {
+    matches!(v, Value::UniversalSet)
+}
+
+fn deref_element_terminating(eval: &Evaluator, cand: &Value, target_set: &Value) -> bool {
+    if !is_set_belongs_terminating(eval, target_set) {
+        return false;
+    }
+    let Some(deref_trait) = &eval.registry.dereferenceable_trait else {
+        return false;
+    };
+    let nat = cand.nature();
+    let Some(impl_sv) = eval.registry.get_implementation(deref_trait, &nat) else {
+        return true;
+    };
+    impl_sv
+        .members
+        .get("can_deref")
+        .is_some_and(|f| analysis::is_terminating(eval, f))
+        && impl_sv
+            .members
+            .get("deref")
+            .is_some_and(|f| analysis::is_terminating(eval, f))
+}
+
+fn belongs_range_deref_set(
+    eval: &mut Evaluator,
+    full_set: &Value,
+    target_set: &Value,
+    candidates: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<BelongsRange, Signal> {
+    if let Value::EnumeratedSet(cands) = candidates {
+        if cands.0.len() <= budget
+            && cands
+                .0
+                .iter()
+                .all(|c| deref_element_terminating(eval, c, target_set))
+        {
+            let mut saw_t = false;
+            let mut saw_f = false;
+            for c in &cands.0 {
+                if belongs(eval, c, full_set, span)? {
+                    saw_t = true;
+                } else {
+                    saw_f = true;
+                }
+            }
+            return Ok(match (saw_t, saw_f) {
+                (true, false) => BelongsRange::AlwaysTrue,
+                (false, true) => BelongsRange::AlwaysFalse,
+                _ => BelongsRange::Unknown,
+            });
+        }
+    }
+
+    let mut deref_targets = Vec::new();
+    let mut not_any = false;
+    collect_deref_constraints(candidates, &mut deref_targets, &mut not_any);
+    if not_any {
+        return Ok(BelongsRange::AlwaysFalse);
+    }
+    if !deref_targets.is_empty() {
+        let mut combined_target = deref_targets[0].clone();
+        for t in &deref_targets[1..] {
+            combined_target =
+                Value::ComposedSet(Rc::new(ComposedSet::Intersection(combined_target, t.clone())));
+        }
+        let br = belongs_range(eval, target_set, &combined_target, budget - 1, span)?;
+        if br != BelongsRange::Unknown {
+            return Ok(br);
+        }
+    }
+
+    let Some(deref_trait) = eval.registry.dereferenceable_trait.clone() else {
+        return Ok(BelongsRange::Unknown);
+    };
+    let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+    let Value::EnumeratedSet(nat_es) = ns else {
+        return Ok(BelongsRange::Unknown);
+    };
+    if nat_es.0.is_empty() {
+        return Ok(BelongsRange::AlwaysFalse);
+    }
+
+    let mut saw_true = false;
+    let mut saw_false = false;
+    for n_val in &nat_es.0 {
+        let Value::Nature(nat) = n_val else {
+            return Ok(BelongsRange::Unknown);
+        };
+        let Some(impl_sv) = eval.registry.get_implementation(&deref_trait, nat) else {
+            saw_false = true;
+            continue;
+        };
+        let cand_n = if nat_es.0.len() == 1 {
+            candidates.clone()
+        } else {
+            Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                candidates.clone(),
+                Value::Nature(nat.clone()),
+            )))
+        };
+        let mut fields = BTreeMap::new();
+        fields.insert("self".to_string(), cand_n);
+        let arg_shape = Value::Shape(Rc::new(Shape {
+            fields,
+            predicate: None,
+        }));
+
+        let (can_true, can_false) = if let Some(can_fn) = impl_sv.members.get("can_deref").cloned()
+        {
+            let can_range = analysis::callable_value_result_space(eval, &can_fn, &arg_shape, 8);
+            match &can_range {
+                Value::EnumeratedSet(es) => (
+                    es.contains(&Value::Bool(true)),
+                    es.contains(&Value::Bool(false)),
+                ),
+                _ => (true, true),
+            }
+        } else {
+            (true, true)
+        };
+
+        if can_false {
+            saw_false = true;
+        }
+        if can_true {
+            let mut t_set = if let Some(deref_fn) = impl_sv.members.get("deref").cloned() {
+                analysis::callable_value_result_space(eval, &deref_fn, &arg_shape, 8)
+            } else {
+                Value::UniversalSet
+            };
+            for dt in &deref_targets {
+                t_set = if is_universal_value(eval, &t_set) {
+                    dt.clone()
+                } else {
+                    Value::ComposedSet(Rc::new(ComposedSet::Intersection(t_set, dt.clone())))
+                };
+            }
+            match belongs_range(eval, target_set, &t_set, budget - 1, span)? {
+                BelongsRange::AlwaysTrue => saw_true = true,
+                BelongsRange::AlwaysFalse => saw_false = true,
+                BelongsRange::Unknown => {
+                    saw_true = true;
+                    saw_false = true;
+                }
+            }
+        }
+        if saw_true && saw_false {
+            return Ok(BelongsRange::Unknown);
+        }
+    }
+
+    Ok(match (saw_true, saw_false) {
+        (true, false) => BelongsRange::AlwaysTrue,
+        (false, true) => BelongsRange::AlwaysFalse,
+        (false, false) => BelongsRange::AlwaysFalse,
+        (true, true) => BelongsRange::Unknown,
+    })
 }
 
 pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
@@ -1528,6 +1793,22 @@ pub fn try_subset(
         }
     }
 
+    // DerefSet `@A` vs `_Dereferenceable` / `@B`
+    if let Value::DerefSet(da) = a {
+        if let Value::Trait(tr) = b {
+            if let Some(deref_trait) = &eval.registry.dereferenceable_trait {
+                if crate::model::same::same_computation(&tr.factory, &deref_trait.factory) {
+                    return Ok(Some(true));
+                }
+            }
+        }
+        if let Value::DerefSet(db) = b {
+            if try_subset(eval, &da.0, &db.0, budget - 1, span)? == Some(true) {
+                return Ok(Some(true));
+            }
+        }
+    }
+
     // Composed sets algebraic structural rules
     if let Value::ComposedSet(ca) = a {
         match ca.as_ref() {
@@ -1665,6 +1946,32 @@ fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
                 if let Some(le_fn) = impl_sv.members.get("le") {
                     return analysis::is_terminating(eval, le_fn);
                 }
+            }
+        }
+        return false;
+    }
+    if let Value::DerefSet(ds) = set {
+        if let Some(deref_trait) = &eval.registry.dereferenceable_trait {
+            if eval.registry.is_trait_sealed(deref_trait)
+                && is_set_belongs_terminating(eval, &ds.0)
+            {
+                return eval
+                    .registry
+                    .implementing_natures(deref_trait)
+                    .iter()
+                    .all(|nat| {
+                        eval.registry
+                            .get_implementation(deref_trait, nat)
+                            .is_some_and(|sv| {
+                                sv.members
+                                    .get("can_deref")
+                                    .is_some_and(|f| analysis::is_terminating(eval, f))
+                                    && sv
+                                        .members
+                                        .get("deref")
+                                        .is_some_and(|f| analysis::is_terminating(eval, f))
+                            })
+                    });
             }
         }
         return false;

@@ -66,6 +66,11 @@ Integers *implement* both traits with `rhs_domain` equal to the integer *nature*
 > [!Note]
 > Dispatching through the left operand's *nature* while allowing `add`'s *parameter space* to constrain `rhs` (and attach an optional *whole-record predicate*) supports both homogeneous arithmetic (`int + int -> int`) and heterogeneous stepping (`Iter + u64 -> Iter`).
 
+### Unary dereference and indexing
+
+- Prefix `*expr` evaluates dereference according to [Evaluating dereference and indexing](02_exec_model.md#evaluating-dereference-and-indexing).
+- Postfix `base[idx]` evaluates indexing according to [Evaluating dereference and indexing](02_exec_model.md#evaluating-dereference-and-indexing).
+
 ## Declarations and scope
 
 Cover `let`, constraint annotations, assignment, and how `mut`, `final`, and `pub` affect a binding.
@@ -102,7 +107,7 @@ signals.red == colors.red; // false
 
 Cover enumerations, comprehensions, ranges, shapes, set algebra, belonging, and comparisons. Distinguish the meanings of braces in set, record, shape, and struct forms.
 
-The operand of complement (`~`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+The operand of complement (`~`), the operand of prefix dereference-set (`@`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
 
 ### Belonging and non-belonging
 
@@ -152,6 +157,14 @@ A *label set* `.L` (written `.` followed by an identifier `L` without a binding 
   - `{false}` for any other *nature* `N` (or when every possible candidate *nature* in `C` is known not to be an *enum-definition* declaring `L`);
   - `{true, false}` (or a tighter sound answer) otherwise.
 
+### Dereference sets
+
+- The prefix operator `@` takes an operand expression, which MUST yield a *set* `S`, and yields the *dereference set* `@S` (see [Dereference sets](01_data_model.md#dereference-sets)).
+- Passing a non-*set* *value* to `@` (such as `@'/'` instead of `@{'/'}`) is an **error**.
+
+> [!Note]
+> Requiring a *set* operand preserves Chirp's rule that values are never implicitly coerced into singleton *sets*. Without this rule, `@small` (where `small = {1, 2}`) would be ambiguous between "points to `1` or `2`" and "points to the set `{1, 2}`". In a set-based match, `small => ...` selects either integer and `{small} => ...` selects the set itself.
+
 ### Ordering and ranges
 
 The *orderable trait* equips a *nature* with a total order (`≤`) over its *values*.
@@ -164,7 +177,7 @@ The *orderable trait* equips a *nature* with a total order (`≤`) over its *val
   - Total: for any *values* `a` and `b` of that *nature*, either `a ≤ b` or `b ≤ a`.
 - Strict order (`a < b`) holds if and only if `a ≤ b` and `a` and `b` are not the *same*.
 
-Integers implement this trait under the standard numerical order. Characters implement it under Unicode code point order.
+Integers implement this trait under the standard numerical order. Characters implement it under Unicode code point order. Strings implement it under total lexicographical order over Unicode code points.
 
 Evaluating a binary ordering comparison `lhs <op> rhs` for `<op>` in `{<, ≤, >, ≥}` proceeds as follows:
 

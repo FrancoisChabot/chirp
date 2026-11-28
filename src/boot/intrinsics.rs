@@ -410,6 +410,7 @@ pub fn resolve_boot_intrinsic(
         "natures.is_struct_nature" => {
             native_fn(NativeId::NaturesIsStructNature, 14, &[("v", nat.clone())], &[])
         }
+        "natures.list" => Value::Nature(Nature::List),
         "natures.construction_args" => native_fn(
             NativeId::NaturesConstructionArgs,
             15,
@@ -555,6 +556,12 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "sets.is_set" => native_fn(NativeId::SetsIsSet, 38, &[("v", u.clone())], &[]),
+        "sets.range_bounds" => native_fn(
+            NativeId::SetsRangeBounds,
+            77,
+            &[("range", set_c)],
+            &[],
+        ),
         "math.int_le" => native_fn(
             NativeId::MathIntLe,
             42,
@@ -567,6 +574,15 @@ pub fn resolve_boot_intrinsic(
             &[("left", ch.clone()), ("right", ch)],
             &[],
         ),
+        "math.string_le" => native_fn(
+            NativeId::MathStringLe,
+            70,
+            &[
+                ("left", Value::Nature(Nature::String)),
+                ("right", Value::Nature(Nature::String)),
+            ],
+            &[],
+        ),
         "math.int_add" => native_fn(
             NativeId::MathIntAdd,
             44,
@@ -577,6 +593,58 @@ pub fn resolve_boot_intrinsic(
             NativeId::MathIntSub,
             45,
             &[("self", i.clone()), ("rhs", i)],
+            &[],
+        ),
+        "str.len" => native_fn(
+            NativeId::StrLen,
+            71,
+            &[("src", Value::Nature(Nature::String))],
+            &[],
+        ),
+        "str.can_index" => native_fn(
+            NativeId::StrCanIndex,
+            72,
+            &[
+                ("self", Value::Nature(Nature::String)),
+                ("index", u.clone()),
+            ],
+            &[],
+        ),
+        "str.index" => native_fn(
+            NativeId::StrIndex,
+            73,
+            &[
+                ("self", Value::Nature(Nature::String)),
+                ("index", u.clone()),
+            ],
+            &[],
+        ),
+        "str.slice" => native_fn(
+            NativeId::StrSlice,
+            74,
+            &[
+                ("src", Value::Nature(Nature::String)),
+                ("start", i.clone()),
+                ("end", i),
+            ],
+            &[],
+        ),
+        "list.can_index" => native_fn(
+            NativeId::ListCanIndex,
+            75,
+            &[
+                ("self", Value::Nature(Nature::List)),
+                ("index", u.clone()),
+            ],
+            &[],
+        ),
+        "list.index" => native_fn(
+            NativeId::ListIndex,
+            76,
+            &[
+                ("self", Value::Nature(Nature::List)),
+                ("index", u.clone()),
+            ],
             &[],
         ),
         "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
@@ -772,6 +840,32 @@ pub fn exec_system_register(
                 ));
             };
             eval.registry.sub_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.dereferenceable" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!(
+                        "`traits.dereferenceable` must be a trait, got {}",
+                        value.nature()
+                    ),
+                    span,
+                ));
+            };
+            eval.registry.dereferenceable_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.indexable" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!(
+                        "`traits.indexable` must be a trait, got {}",
+                        value.nature()
+                    ),
+                    span,
+                ));
+            };
+            eval.registry.indexable_trait = Some(tr);
             Ok(Completion::NoValue)
         }
         other => Err(eval.trap_error(

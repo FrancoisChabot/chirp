@@ -107,6 +107,7 @@ pub enum UnaryOp {
     Not,
     Neg,
     Complement,
+    DerefSet,
     Deref,
     CmpEq,
     CmpNe,

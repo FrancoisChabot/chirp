@@ -278,10 +278,10 @@ fn user_module_import_and_cycle_detection() {
 fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
     let out = run_stdout(
         r#"
-        // Built-in implementations on `int` and `char`
+        // Built-in implementations on `int`, `char`, and `string`
         _print(42 ∈ _Orderable);
         _print('a' ∈ _Orderable);
-        _print("hi" ∉ _Orderable);
+        _print("hi" ∈ _Orderable && true ∉ _Orderable);
         _print(42 ∈ _Add);
         _print(42 ∈ _Sub);
         _print('a' ∉ _Add);
@@ -606,4 +606,251 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
     assert_eq!(trap.kind, TrapKind::ExpectationFailure);
     assert!(trap.render(engine_fail.sources()).starts_with("expectation failed:"));
     assert_eq!(engine_fail.expectations().expectation_checks, 2);
+}
+
+#[test]
+fn dereference_sets_indexing_and_registry_stability() {
+    let out = run_stdout(
+        r#"
+        // Built-in `_Indexable` for `string` and `_list`
+        _print("chirp" ∈ _Indexable);
+        _print("chirp"[0]);
+        _print("chirp"[4]);
+        let f = _mint_finite(2);
+        _print(f.values ∈ _Indexable);
+        _print(f.values[0] == f.values[0]);
+
+        // Custom `_Dereferenceable` and `_Indexable`
+        let Box = struct { valid: bool, val: int };
+        let box_can(self: Box): bool => self.valid;
+        let box_deref(self: Box): int => self.val;
+        _implement(
+            trait=_Dereferenceable,
+            on=Box,
+            impl=_interface_of(_Dereferenceable)(Box)({
+                can_deref = box_can,
+                deref = box_deref,
+            })
+        );
+
+        let Pair = struct { a: int, b: int };
+        let pair_can(self: Pair, index): bool => index == 0 || index == 1;
+        let pair_get(self: Pair, index): int => if (index == 0) { self.a } else { self.b };
+        _implement(
+            trait=_Indexable,
+            on=Pair,
+            impl=_interface_of(_Indexable)(Pair)({
+                can_index = pair_can,
+                index = pair_get,
+            })
+        );
+
+        let b1 = Box({ valid = true, val = 42 });
+        let b0 = Box({ valid = false, val = 0 });
+        _print(b1 ∈ @_any);
+        _print(b1 ∈ @int);
+        _print(b1 ∈ @u8);
+        _print(b1 ∈ @string);
+        _print(b0 ∈ @_any);
+        _print(b0 ∈ (_Dereferenceable \ @_any));
+        _print(42 ∈ @_any);
+        _print(*b1);
+
+        let p = Pair({ a = 10, b = 20 });
+        _print(p[0]);
+        _print(p[1]);
+
+        // Registry stability: `b1 ∈ @u8` holds in open registry; `b0 ∈ Box \ @_any` holds in open registry
+        let stable_ptr: @u8 = b1;
+        let stable_eof: Box \ @_any = b0;
+        _print(*stable_ptr);
+        _print(stable_eof.valid);
+
+        // Structural sameness and subsetting of `@S`
+        _print((@int) == (@int));
+        _print((@{1, 2}) == (@{2, 1}));
+        _print((@int) != (@char));
+        _print((@u8) ⊆ (@int));
+        _print((@u8) ⊆ _Dereferenceable);
+
+        // `belongs_range` on `@S`
+        let ds_impl = _implementation(trait=_Set, nature=_nature_of(@int));
+        _print(ds_impl.belongs_range(self=@int, candidates={b1}));
+        _print(ds_impl.belongs_range(self=@int, candidates={b0}));
+        _print(ds_impl.belongs_range(self=@u8, candidates={b1, b0}));
+        _print(ds_impl.belongs_range(self=@('0'..='9'), candidates=@('a'..='z')));
+        _print(ds_impl.belongs_range(self=@u8, candidates=@(0..=10)));
+        _print(ds_impl.belongs_range(self=@int, candidates=(Box \ @_any)));
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "true\nc\np\ntrue\ntrue\n",
+            "true\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\n42\n",
+            "10\n20\n",
+            "42\nfalse\n",
+            "true\ntrue\ntrue\ntrue\ntrue\n",
+            "{true}\n{false}\n{true, false}\n{false}\n{true}\n{false}\n",
+        )
+    );
+
+    // Committing `1 ∈ ~@_any` while `_Dereferenceable` is open traps until sealed
+    expect_error("let bad: ~@_any = 1;");
+    let out_sealed = run_stdout(
+        r#"
+        _seal_trait(_Dereferenceable);
+        let ok: ~@_any = 1;
+        _print(ok);
+        "#,
+    );
+    assert_eq!(out_sealed, "1\n");
+
+    // Non-set operand to `@` is an error
+    expect_error("@1;");
+    expect_error("@'/';");
+
+    // Dereferencing a non-dereferenceable or `can_deref == false` value is an error
+    expect_error("*42;");
+    expect_error(
+        r#"
+        let Box = struct { valid: bool, val: int };
+        _implement(
+            trait=_Dereferenceable,
+            on=Box,
+            impl=_interface_of(_Dereferenceable)(Box)({
+                can_deref = fn(self: Box) => self.valid,
+                deref = fn(self: Box) => self.val,
+            })
+        );
+        let empty = Box({ valid = false, val = 0 });
+        *empty;
+        "#,
+    );
+
+    // Out-of-bounds indexing and non-indexable value are errors
+    expect_error(r#""hi"[2];"#);
+    expect_error(r#""hi"[-1];"#);
+    expect_error(r#"42[0];"#);
+
+    // Impure `deref` or `index` is rejected by interface invariants
+    expect_error(
+        r#"
+        let Box = struct { val: int };
+        _implement(
+            trait=_Dereferenceable,
+            on=Box,
+            impl=_interface_of(_Dereferenceable)(Box)({
+                can_deref = fn(self: Box) => true,
+                deref = fn(self: Box) => do { _print(self.val); self.val },
+            })
+        );
+        "#,
+    );
+    expect_error(
+        r#"
+        let Box = struct { val: int };
+        _implement(
+            trait=_Indexable,
+            on=Box,
+            impl=_interface_of(_Indexable)(Box)({
+                can_index = fn(self: Box, index) => index == 0,
+                index = fn(self: Box, index) => do { _print(index); self.val },
+            })
+        );
+        "#,
+    );
+}
+
+#[test]
+fn std_string_iterators_and_worked_lexer_example() {
+    let out = run_stdout(
+        r#"
+        let str = _import("std/string");
+
+        let s = "abc..=123 // hi";
+        let it0 = str.begin(s);
+        let it_end = str.end(s);
+        _print(str.len(s));
+        _print(str.char_at(src=s, index=1));
+        _print(*it0);
+        _print(it0[0]);
+        _print(it0[3]);
+        _print((it0 + 3) ∈ @{'.'});
+        _print((it0 + 999) == it_end);
+        _print(it_end ∈ (str.Iter \ @_any));
+        _print(it0 < (it0 + 1) && (it0 + 1) <= it_end);
+        _print(str.slice_range(it0..(it0 + 3)));
+
+        // Section 6 worked example from `dereference_and_iterators.md`
+        let whitespace   = {' ', '\t', '\r', '\n'};
+        let ascii_digit  = '0'..='9';
+        let delimiter_ch = {'(', ')', '{', '}', ',', ';', ':'};
+        let at_eof = str.Iter \ @_any;
+        let comment_start = { it: str.Iter ∩ @{'/'} | (it + 1) ∈ @{'/'} };
+        let starts_with(prefix: string) =>
+            { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
+
+        let classify_step(cur: str.Iter) => match (cur) {
+            at_eof             => "eof",
+            @whitespace        => "ws",
+            comment_start      => "comment",
+            starts_with("..=") => "dot_dot_eq",
+            starts_with("..")  => "dot_dot",
+            @delimiter_ch      => do {
+                let ch: delimiter_ch = *cur;
+                "delim"
+            },
+            @ascii_digit       => "number",
+            _any               => "other",
+        };
+
+        let read_digits(start: str.Iter) => do {
+            let mut cur: str.Iter = start;
+            while (cur ∈ @ascii_digit) {
+                cur = cur + 1;
+            }
+            str.slice_range(start..cur)
+        };
+
+        _print(classify_step(it_end));
+        _print(classify_step(it0 + 3));
+        _print(classify_step(it0 + 6));
+        _print(classify_step(it0 + 9));
+        _print(classify_step(it0 + 10));
+        _print(read_digits(it0 + 6));
+        _print(classify_step(str.begin("(x)")));
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "15\nb\na\na\n.\ntrue\ntrue\ntrue\ntrue\nabc\n",
+            "eof\ndot_dot_eq\nnumber\nws\ncomment\n123\ndelim\n",
+        )
+    );
+
+    // Invalid slice ranges are rejected
+    expect_error(
+        r#"
+        let str = _import("std/string");
+        let a = str.begin("hello");
+        let b = str.begin("world");
+        str.slice_range(a..b);
+        "#,
+    );
+    expect_error(
+        r#"
+        let str = _import("std/string");
+        let a = str.begin("hello");
+        str.slice_range(a..=a);
+        "#,
+    );
+    expect_error(
+        r#"
+        let str = _import("std/string");
+        let a = str.begin("hello");
+        str.slice_range((a + 3)..(a + 1));
+        "#,
+    );
 }

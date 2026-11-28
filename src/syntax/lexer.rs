@@ -89,6 +89,10 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                     TokenKind::Colon
                 }
+                '@' => {
+                    self.pos += 1;
+                    TokenKind::At
+                }
                 '|' => {
                     if self.starts_with("||") {
                         self.pos += 2;

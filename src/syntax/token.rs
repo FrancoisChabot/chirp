@@ -42,6 +42,7 @@ pub enum TokenKind {
     Colon,
     Eq,
     Pipe,
+    At,        // @
     FatArrow,  // =>
     ThinArrow, // ->
 
@@ -112,6 +113,7 @@ impl TokenKind {
             TokenKind::Colon => "`:`",
             TokenKind::Eq => "`=`",
             TokenKind::Pipe => "`|`",
+            TokenKind::At => "`@`",
             TokenKind::FatArrow => "`=>`",
             TokenKind::ThinArrow => "`->`",
             TokenKind::Plus => "`+`",

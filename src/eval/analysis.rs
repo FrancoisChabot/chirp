@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::diag::Span;
 use crate::eval::{call, sets, Evaluator, Signal};
+use crate::model::set::DerefSet;
 use crate::model::{
     same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
     Nature, RangeKind, RangeSet, Record, Shape, Signature, Value,
@@ -344,6 +345,9 @@ fn expr_is_terminating(
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
         | ExprKind::EnumDef { .. } => true,
+        ExprKind::Unary {
+            op: UnaryOp::Deref, ..
+        } => false,
         ExprKind::Unary { expr: inner, .. } => expr_is_terminating(eval, inner, caps, params),
         ExprKind::Binary { op, left, right } => {
             if matches!(
@@ -366,9 +370,12 @@ fn expr_is_terminating(
                 && expr_is_terminating(eval, right, caps, params)
         }
         ExprKind::Member { object, .. } => expr_is_terminating(eval, object, caps, params),
-        ExprKind::Index { object, index } => {
-            expr_is_terminating(eval, object, caps, params)
-                && expr_is_terminating(eval, index, caps, params)
+        ExprKind::Index { .. } => {
+            if eval.registry.indexable_trait.is_some() {
+                false
+            } else {
+                true
+            }
         }
         ExprKind::EnumeratedSet(items) => items
             .iter()
@@ -669,11 +676,25 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::SetsIsSet
         | NativeId::MathIntLe
         | NativeId::MathCharLe
+        | NativeId::MathStringLe
+        | NativeId::StrCanIndex
+        | NativeId::ListCanIndex
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
         | NativeId::BuiltinSetBelongs
         | NativeId::IntrinsicCallableInvokePred => Value::Nature(Nature::Bool),
         NativeId::MathIntAdd | NativeId::MathIntSub => Value::Nature(Nature::Int),
+        NativeId::StrLen => Value::RangeSet(Rc::new(RangeSet::two_bounded(
+            Value::Int(ChirpInt::from_i64(0)),
+            Value::Int(
+                ChirpInt::from_decimal_str("18446744073709551615")
+                    .expect("u64 max is valid decimal"),
+            ),
+            RangeKind::Closed,
+        ))),
+        NativeId::StrIndex => Value::Nature(Nature::Char),
+        NativeId::StrSlice => Value::Nature(Nature::String),
+        NativeId::SetsRangeBounds => Value::Nature(Nature::Record),
         NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),
@@ -889,6 +910,13 @@ fn eval_static_const(
             sets::is_set(eval, &s).then(|| Value::ComposedSet(Rc::new(ComposedSet::Complement(s))))
         }
         ExprKind::Unary {
+            op: UnaryOp::DerefSet,
+            expr: inner,
+        } => {
+            let s = eval_static_const(eval, inner, env)?;
+            sets::is_set(eval, &s).then(|| Value::DerefSet(Rc::new(DerefSet(s))))
+        }
+        ExprKind::Unary {
             op: UnaryOp::CmpEq,
             expr: inner,
         } => {
@@ -1021,7 +1049,13 @@ fn expr_range(
             }
             UnaryOp::Not => Value::Nature(Nature::Bool),
             UnaryOp::Complement => Value::Nature(Nature::ComposedSet),
-            UnaryOp::Deref => Value::Nature(Nature::DerefSet),
+            UnaryOp::DerefSet => {
+                if let Some(ds_val) = eval_static_const(eval, expr, env) {
+                    return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![ds_val])));
+                }
+                Value::Nature(Nature::DerefSet)
+            }
+            UnaryOp::Deref => deref_expr_range(eval, inner, env, depth - 1),
             UnaryOp::CmpEq => {
                 if let Value::EnumeratedSet(es) = expr_range(eval, inner, env, depth - 1) {
                     if es.0.len() == 1 {
@@ -1185,13 +1219,7 @@ fn expr_range(
             }
             Value::UniversalSet
         }
-        ExprKind::Index { object, .. } => {
-            if let Value::Nature(Nature::String) = expr_range(eval, object, env, depth - 1) {
-                Value::Nature(Nature::Char)
-            } else {
-                Value::UniversalSet
-            }
-        }
+        ExprKind::Index { object, index } => index_expr_range(eval, object, index, env, depth - 1),
     }
 }
 
@@ -1583,7 +1611,7 @@ fn add_sub_expr_range(
     acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
 }
 
-fn callable_value_result_space(
+pub(crate) fn callable_value_result_space(
     eval: &mut Evaluator,
     callee: &Value,
     arg_shape: &Value,
@@ -2344,6 +2372,7 @@ fn check_subset_with_registrations(
 fn constraint_depends_on_open_trait(eval: &Evaluator, v: &Value) -> bool {
     match v {
         Value::Trait(t) => !eval.registry.is_trait_sealed(t),
+        Value::DerefSet(ds) => constraint_depends_on_open_trait(eval, &ds.0),
         Value::ComposedSet(cs) => match cs.as_ref() {
             crate::model::ComposedSet::Union(a, b)
             | crate::model::ComposedSet::Intersection(a, b) => {
@@ -2354,4 +2383,168 @@ fn constraint_depends_on_open_trait(eval: &Evaluator, v: &Value) -> bool {
         },
         _ => false,
     }
+}
+
+fn extract_deref_target_constraints(set: &Value, out: &mut Vec<Value>) {
+    match set {
+        Value::DerefSet(ds) => out.push(ds.0.clone()),
+        Value::ComposedSet(cs) => {
+            if let ComposedSet::Intersection(a, b) = cs.as_ref() {
+                extract_deref_target_constraints(a, out);
+                extract_deref_target_constraints(b, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn deref_expr_range(
+    eval: &mut Evaluator,
+    inner: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::UniversalSet;
+    }
+    let inner_r = expr_range(eval, inner, env, depth);
+    if inner_r.is_empty_enumerated_set() {
+        return inner_r;
+    }
+    let mut target_constraints = Vec::new();
+    extract_deref_target_constraints(&inner_r, &mut target_constraints);
+
+    let mut base_range = Value::UniversalSet;
+    if let Some(deref_trait) = eval.registry.dereferenceable_trait.clone() {
+        if let Ok(Value::EnumeratedSet(ns)) =
+            sets::natures_in_set(eval, &inner_r, eval.config.proof_budget, None)
+        {
+            if ns.0.is_empty() {
+                base_range = Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+            } else {
+                let mut acc: Option<Value> = None;
+                let mut open_unknown = false;
+                for nat_val in &ns.0 {
+                    let Value::Nature(nat) = nat_val else {
+                        open_unknown = true;
+                        break;
+                    };
+                    let part = if let Some(impl_sv) = eval.registry.get_implementation(&deref_trait, nat)
+                    {
+                        if let Some(deref_fn) = impl_sv.members.get("deref").cloned() {
+                            let self_narrowed = if ns.0.len() == 1 {
+                                inner_r.clone()
+                            } else {
+                                Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                                    inner_r.clone(),
+                                    Value::Nature(nat.clone()),
+                                )))
+                            };
+                            let mut fields = BTreeMap::new();
+                            fields.insert("self".to_string(), self_narrowed);
+                            let arg_shape = Value::Shape(Rc::new(Shape {
+                                fields,
+                                predicate: None,
+                            }));
+                            callable_value_result_space(eval, &deref_fn, &arg_shape, depth)
+                        } else {
+                            Value::UniversalSet
+                        }
+                    } else if eval.registry.is_trait_sealed(&deref_trait) {
+                        Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+                    } else {
+                        open_unknown = true;
+                        break;
+                    };
+                    acc = Some(match acc {
+                        None => part,
+                        Some(prev) => union_ranges(prev, part),
+                    });
+                }
+                if !open_unknown {
+                    if let Some(r) = acc {
+                        base_range = r;
+                    }
+                }
+            }
+        }
+    }
+
+    for tc in target_constraints {
+        base_range = if matches!(base_range, Value::UniversalSet) {
+            tc
+        } else {
+            intersect_constraints(base_range, tc)
+        };
+    }
+    base_range
+}
+
+fn index_expr_range(
+    eval: &mut Evaluator,
+    object: &Expr,
+    index: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::UniversalSet;
+    }
+    let obj_r = expr_range(eval, object, env, depth);
+    let idx_r = expr_range(eval, index, env, depth);
+    if obj_r.is_empty_enumerated_set() {
+        return obj_r;
+    }
+    let Some(index_trait) = eval.registry.indexable_trait.clone() else {
+        return if matches!(obj_r, Value::Nature(Nature::String)) {
+            Value::Nature(Nature::Char)
+        } else {
+            Value::UniversalSet
+        };
+    };
+    let Ok(Value::EnumeratedSet(ns)) =
+        sets::natures_in_set(eval, &obj_r, eval.config.proof_budget, None)
+    else {
+        return Value::UniversalSet;
+    };
+    if ns.0.is_empty() {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+    }
+    let mut acc: Option<Value> = None;
+    for nat_val in &ns.0 {
+        let Value::Nature(nat) = nat_val else {
+            return Value::UniversalSet;
+        };
+        let part = if let Some(impl_sv) = eval.registry.get_implementation(&index_trait, nat) {
+            if let Some(index_fn) = impl_sv.members.get("index").cloned() {
+                let self_narrowed = if ns.0.len() == 1 {
+                    obj_r.clone()
+                } else {
+                    Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                        obj_r.clone(),
+                        Value::Nature(nat.clone()),
+                    )))
+                };
+                let mut fields = BTreeMap::new();
+                fields.insert("self".to_string(), self_narrowed);
+                fields.insert("index".to_string(), idx_r.clone());
+                let arg_shape = Value::Shape(Rc::new(Shape {
+                    fields,
+                    predicate: None,
+                }));
+                callable_value_result_space(eval, &index_fn, &arg_shape, depth)
+            } else {
+                Value::UniversalSet
+            }
+        } else if eval.registry.is_trait_sealed(&index_trait) {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        } else {
+            return Value::UniversalSet;
+        };
+        acc = Some(match acc {
+            None => part,
+            Some(prev) => union_ranges(prev, part),
+        });
+    }
+    acc.unwrap_or(Value::UniversalSet)
 }

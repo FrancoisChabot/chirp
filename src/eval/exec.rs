@@ -279,12 +279,13 @@ impl Evaluator {
                             ComposedSet::Complement(val),
                         ))))
                     }
-                    UnaryOp::Deref => {
+                    UnaryOp::DerefSet => {
                         sets::require_set(self, &val, Some(inner.span))?;
                         Ok(Completion::Value(Value::DerefSet(Rc::new(
                             crate::model::set::DerefSet(val),
                         ))))
                     }
+                    UnaryOp::Deref => self.eval_deref(val, expr.span),
                     UnaryOp::CmpEq => Ok(Completion::Value(Value::EnumeratedSet(Rc::new(
                         EnumeratedSet(vec![val]),
                     )))),
@@ -323,6 +324,81 @@ impl Evaluator {
             ExprKind::Index { object, index } => {
                 let obj = self.eval_value(object)?;
                 let idx_val = self.eval_value(index)?;
+                if let Some(index_trait) = self.registry.indexable_trait.clone() {
+                    let nat = obj.nature();
+                    let Some(impl_sv) = self.registry.get_implementation(&index_trait, &nat) else {
+                        return Err(self.trap_error(
+                            format!("nature {nat} does not implement `_Indexable`"),
+                            Some(expr.span),
+                        ));
+                    };
+                    let can_fn = impl_sv
+                        .members
+                        .get("can_index")
+                        .ok_or_else(|| {
+                            self.trap_error(
+                                "`_Indexable` implementation missing `can_index`",
+                                Some(expr.span),
+                            )
+                        })?
+                        .clone();
+                    let index_fn = impl_sv
+                        .members
+                        .get("index")
+                        .ok_or_else(|| {
+                            self.trap_error(
+                                "`_Indexable` implementation missing `index`",
+                                Some(expr.span),
+                            )
+                        })?
+                        .clone();
+                    let mut args = BTreeMap::new();
+                    args.insert("self".to_string(), obj);
+                    args.insert("index".to_string(), idx_val.clone());
+                    let arg_rec = Value::Record(Rc::new(Record(args)));
+                    let can_ok = match call::invoke_value_direct(
+                        self,
+                        &can_fn,
+                        arg_rec.clone(),
+                        Some(expr.span),
+                    )? {
+                        Completion::Value(Value::Bool(b)) => b,
+                        Completion::Value(other) => {
+                            return Err(self.trap_error(
+                                format!(
+                                    "`_Indexable.can_index` must return a bool, got {}",
+                                    other.nature()
+                                ),
+                                Some(expr.span),
+                            ));
+                        }
+                        Completion::NoValue => {
+                            return Err(self.trap_error(
+                                "`_Indexable.can_index` completed without returning a bool",
+                                Some(expr.span),
+                            ));
+                        }
+                    };
+                    if !can_ok {
+                        return Err(self.trap_error(
+                            format!("cannot index value of nature {nat} at {idx_val}"),
+                            Some(expr.span),
+                        ));
+                    }
+                    return match call::invoke_value_direct(
+                        self,
+                        &index_fn,
+                        arg_rec,
+                        Some(expr.span),
+                    )? {
+                        Completion::Value(v) => Ok(Completion::Value(v)),
+                        Completion::NoValue => Err(self.trap_error(
+                            "`_Indexable.index` completed without yielding a value",
+                            Some(expr.span),
+                        )),
+                    };
+                }
+
                 let Value::Int(idx_int) = idx_val else {
                     return Err(self.trap_error(
                         format!("index must be an `int`, got {}", idx_val.nature()),
@@ -807,6 +883,73 @@ impl Evaluator {
             Completion::Value(v) => Ok(Completion::Value(v)),
             Completion::NoValue => Err(self.trap_error(
                 format!("`{trait_name}.{method_name}` completed without yielding a value"),
+                Some(span),
+            )),
+        }
+    }
+
+    fn eval_deref(&mut self, val: Value, span: Span) -> EvalResult {
+        let Some(deref_trait) = self.registry.dereferenceable_trait.clone() else {
+            return Err(self.trap_error("`_Dereferenceable` trait is not registered", Some(span)));
+        };
+        let nat = val.nature();
+        let Some(impl_sv) = self.registry.get_implementation(&deref_trait, &nat) else {
+            return Err(self.trap_error(
+                format!("value of nature {nat} does not implement `_Dereferenceable`"),
+                Some(span),
+            ));
+        };
+        let can_fn = impl_sv
+            .members
+            .get("can_deref")
+            .ok_or_else(|| {
+                self.trap_error(
+                    "`_Dereferenceable` implementation missing `can_deref`",
+                    Some(span),
+                )
+            })?
+            .clone();
+        let deref_fn = impl_sv
+            .members
+            .get("deref")
+            .ok_or_else(|| {
+                self.trap_error(
+                    "`_Dereferenceable` implementation missing `deref`",
+                    Some(span),
+                )
+            })?
+            .clone();
+        let mut args = BTreeMap::new();
+        args.insert("self".to_string(), val.clone());
+        let arg_rec = Value::Record(Rc::new(Record(args)));
+        let can_ok = match call::invoke_value_direct(self, &can_fn, arg_rec.clone(), Some(span))? {
+            Completion::Value(Value::Bool(b)) => b,
+            Completion::Value(other) => {
+                return Err(self.trap_error(
+                    format!(
+                        "`_Dereferenceable.can_deref` must return a bool, got {}",
+                        other.nature()
+                    ),
+                    Some(span),
+                ));
+            }
+            Completion::NoValue => {
+                return Err(self.trap_error(
+                    "`_Dereferenceable.can_deref` completed without returning a bool",
+                    Some(span),
+                ));
+            }
+        };
+        if !can_ok {
+            return Err(self.trap_error(
+                format!("cannot dereference value {val} (can_deref returned false)"),
+                Some(span),
+            ));
+        }
+        match call::invoke_value_direct(self, &deref_fn, arg_rec, Some(span))? {
+            Completion::Value(v) => Ok(Completion::Value(v)),
+            Completion::NoValue => Err(self.trap_error(
+                "`_Dereferenceable.deref` completed without yielding a value",
                 Some(span),
             )),
         }

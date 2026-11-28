@@ -187,6 +187,44 @@ For the *computation nature*, `param_space`, `param_defaults`, `result_space`, a
 
 (For how *calling* relates to *invocation*, see [Invocation](02_exec_model.md#invocation).)
 
+#### Dereferenceable
+
+A *dereferenceable* is a *value* whose *nature* *implements* the *dereferenceable trait*.
+
+The *dereferenceable trait* requires two operations:
+
+- `can_deref`:
+  - MUST be a [*predicate*](#predicates).
+  - Takes a single argument `{self = v}` where `v` has the implementing *nature*.
+  - Yields `true` if `v` currently designates a readable target *value*, and `false` otherwise (for example, a past-the-end iterator or empty handle).
+- `deref`:
+  - MUST be a *pure* [*callable*](#callable) that is a *value producer* over every `{self = v}` where `v` has the implementing *nature* and `can_deref` yields `true`.
+  - Takes `{self = v}` and yields the target *value* designated by `v`.
+
+An *implementation* of the *dereferenceable trait* has the following **obligations**:
+
+- `can_deref` respects *sameness*: if `x` and `y` are the *same*, `can_deref` has the same outcome for both.
+- `deref` respects *sameness*: if `x` and `y` are the *same* and `can_deref` yields `true`, `deref` has the same outcome for both and, on normal completion, yields *same* *values*.
+
+> [!Note]
+> Because `deref` is a *callable*, its `result_space` operation supplies a sound *value-range* of dereferenced targets for any candidate subset of the implementing *nature*. No separate range operation is required on the trait.
+
+#### Indexable
+
+An *indexable* is a *value* whose *nature* *implements* the *indexable trait*.
+
+The *indexable trait* requires two operations:
+
+- `can_index`:
+  - MUST be a [*predicate*](#predicates).
+  - Takes `{self = v, index = k}` where `v` has the implementing *nature* and `k` is any *value*.
+  - Yields `true` if indexing `v` at `k` designates a readable *value*, and `false` otherwise.
+- `index`:
+  - MUST be a *pure* *callable* that is a *value producer* over every `{self = v, index = k}` where `v` has the implementing *nature* and `can_index` yields `true`.
+  - Yields the *value* at `k` in `v`.
+
+An *implementation* of the *indexable trait* has the **obligation** that both `can_index` and `index` respect *sameness* in both `self` and `index`.
+
 ## Sets
 
 A *set* is a *value* whose *nature* *implements* the *set trait*.
@@ -247,7 +285,7 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 
 ### Set natures
 
-Enumerated sets, shapes, and signatures each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).
+Enumerated sets, shapes, signatures, and dereference sets each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).
 
 #### Enumerated sets
 
@@ -322,6 +360,26 @@ A *signature* is a *set* of *callables* specifying the *calls* a caller may make
 > - For `sig(v: u8 -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `sig(v: u8 -> string)` because `shape { v: u8 } ⊆ shape { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
 > - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `sig(a: int -> int)` and `sig(a: int, b: int -> int)`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `sig(a: int -> int) ∩ sig(a: int, b: int -> int)`.
 > - For a single-field *signature* `sig(x: int -> int)`, `fn(x: int = 0) => x` and `fn(x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int = 0, y: int = 0) => x + y` does not, ensuring that `callee(arg)` unambiguously supplies `arg` to `x`.
+
+#### Dereference sets
+
+A *dereference set* has a distinct built-in *nature* implementing the *set trait*. It is formed from a single operand `S`, called its *target constraint*, which MUST be a *set*.
+
+- Mathematical belonging: a *value* `v` *belongs* to the *dereference set* `@S` if and only if:
+  - `v`'s intrinsic *nature* *implements* the *dereferenceable trait*; and
+  - Evaluating `can_deref` on `{self = v}` completes normally with `true`; and
+  - Evaluating `deref` on `{self = v}` completes normally with a *value* `t` that *belongs* to `S`.
+- Testing whether `v` *belongs* to `@S` proceeds in the following deterministic order:
+  1. Check whether `v`'s *nature* *implements* the *dereferenceable trait*. If not, yield `false` immediately.
+  2. *Invoke* that *nature*'s `can_deref` with `{self = v}`. If it yields `false`, yield `false` immediately. If it diverges, **panics**, or triggers an **error**, the belonging test fails in the same way.
+  3. *Invoke* that *nature*'s `deref` with `{self = v}`. If it diverges, **panics**, or triggers an **error**, the belonging test fails in the same way.
+  4. Test whether the yielded target *value* `t` *belongs* to `S`; its outcome is the outcome of the belonging test.
+- Two *dereference sets* `@A` and `@B` are the *same* if and only if `A` and `B` are the *same*.
+
+> [!Note]
+> - `@_any` is the *set* of all *dereferenceable* *values* for which `can_deref` holds (in-bounds iterators and valid read-only handles).
+> - `_Dereferenceable \ @_any` is the *set* of all exhausted or sentinel *dereferenceable* *values* (such as past-the-end iterators).
+> - *Sameness* of *dereference sets* is purely structural (`(@A) == (@B)` iff `A == B`) and never consults the *trait registry*.
 
 ## User-defined natures
 

@@ -1,0 +1,24 @@
+// Protocol checks for `_Dereferenceable`, `_Indexable`, `@S`, and `*expr`.
+let Box = struct { valid: bool, val: int };
+
+_implement(
+    trait=_Dereferenceable,
+    on=Box,
+    impl=_interface_of(_Dereferenceable)(Box)({
+        can_deref = fn(self: Box): bool => self.valid,
+        deref = fn(self: Box): int => self.val,
+    })
+);
+
+let b1 = Box({ valid = true, val = 10 });
+let b0 = Box({ valid = false, val = 0 });
+
+_expect(b1 ∈ @int);
+_expect(b1 ∈ @(0..=20));
+_expect(b1 ∉ @string);
+_expect(b0 ∉ @_any);
+_expect(b0 ∈ (Box \ @_any));
+_expect(*b1 == 10);
+_expect("chirp"[2] == 'i');
+_expect((@u8) ⊆ (@int));
+_expect((@u8) ⊆ _Dereferenceable);
