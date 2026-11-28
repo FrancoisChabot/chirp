@@ -1,4 +1,4 @@
-STATUS: Draft
+STATUS: Draft (depends on constructive definition factories)
 
 # Proposal: Recursion via Recursive Groups (`rec { ... }`)
 
@@ -9,6 +9,16 @@ STATUS: Draft
 > - **Single primitive (`rec { ... }`, Layer 3):** A `rec { ... }` expression defines a finite, non-empty *recursive group* of mutually referential *struct-definitions*, *computations*, and *recursive sets*, and evaluates to a *record* mapping each declared field identifier to its resolved *value*.
 > - **No `_self` or bootstrap factories:** Because every knot's identity is fixed by the `rec` expression's syntactic *origin* and *captured values* before entry descriptors are evaluated, both direct self-recursion (including passing a recursive *nature* to pure helpers such as `Vec(Node)`) and mutual recursion across structs, sets, and functions use the exact same mechanism—with no *bound self-reference* leaves and no `_fix` / `_make_struct` / `_make_set` / `_fix_group` bootstrap boilerplate.
 > - **Clean future sugar:** Single-item `let rec` declarations (for functions, structs, and sets) can later desugar directly to `rec { name ... }.name`, and [record destructuring](value_updates_and_destructuring.md) (`let { Add, Neg, Expr, eval } = rec { ... };`) lifts mutual groups directly into local scope.
+
+---
+
+## Adoption dependencies
+
+[Constructive definition factories and origin tokens](constructive_definition_factories.md) is a prerequisite for this proposal:
+
+- It establishes the unified `_origin` model across *struct-definitions*, *enum-definitions*, and *traits* before *recursive group* knot *origins* and capture-based *sameness* are added.
+- It settles the boundary between standalone `struct { ... }` desugaring to `_make_struct` and direct syntactic `struct { ... }` entries inside `rec { ... }`.
+- It enables testing *pure*, explicit-`origin` factory helpers (such as `_make_struct(..., origin=...)`) passed unresolved knots during Phase 1 of *recursive group* evaluation.
 
 ---
 
