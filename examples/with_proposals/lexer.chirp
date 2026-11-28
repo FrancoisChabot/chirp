@@ -1,6 +1,10 @@
 // A Chirp lexer written with the proposed language extensions.
 // Prefix and infix comparisons share tokens. A label set such as .Eof is Dot then Ident.
 // The At token introduces dereference sets. The Label token begins with #.
+// Bare scalar literals in match selectors and after @ denote singleton sets.
+// This preview assumes the planned standard library. In particular, iterator
+// addition advances by Unicode code points, preserves the source, and clamps
+// at its end. Spans use the same offsets. Prefix tests and slicing are pure.
 
 let str     = _import("std/string");
 let vec     = _import("std/vec");
@@ -31,9 +35,9 @@ let simple_op_ch = {'~', '\\', '∈', '∉', '⊆', '⊂', '∪', '∩', '≤', 
 let at_eof = str.Iter \ @_any;
 
 // Pure, bounds-safe lookahead sets over read-only string iterators.
-let comment_start = { it: @{'/'} | (it + 1) ∈ @{'/'} };
+let comment_start = { it: str.Iter ∩ @'/' | (it + 1) ∈ @'/' };
 
-let starts_with(prefix: string) : _Set =
+let starts_with(prefix: string) : _Set =>
     { it: str.Iter | str.has_prefix_at(it, prefix=prefix) };
 
 // ============================================================================
@@ -42,7 +46,7 @@ let starts_with(prefix: string) : _Set =
 
 let pub Span = struct {
     start: u64,
-    end:   u64,
+    end:   u64
     | start <= end
 };
 
@@ -51,12 +55,12 @@ let pub Spanned = shape {
     span: Span,
 };
 
-let pub span_len(item: Spanned) : u64 = item.span.end - item.span.start;
+let pub span_len(item: Spanned) : u64 => item.span.end - item.span.start;
 
 let pub TokenKind = enum {
     // Keywords
     Let, Pub, Mut, Final,
-    Struct, Enum, Shape, Fn, Sig,
+    Struct, Enum, Shape, Fn, Sig, Rec, Trait, Impl,
     Do, If, Else, Match,
     For, While, Break, Continue, Return,
 
@@ -125,7 +129,7 @@ let make_token(
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
-) : Token = Token({
+) : Token => Token({
     kind   = kind,
     span   = Span({ start = start.pos, end = end.pos }),
     lexeme = start..end |> str.slice_range,
@@ -137,7 +141,7 @@ let make_error(
     end:     str.Iter,
     message: string
     | start.src == end.src && start.pos <= end.pos
-) : LexError = LexError({
+) : LexError => LexError({
     kind    = kind,
     span    = Span({ start = start.pos, end = end.pos }),
     message = message,
@@ -148,7 +152,7 @@ let emit(
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
-) : StepOutcome = StepOutcome({
+) : StepOutcome => StepOutcome({
     item = make_token(kind, start=start, end=end),
     next = end,
 });
@@ -159,7 +163,7 @@ let emit_error(
     end:     str.Iter,
     message: string
     | start.src == end.src && start.pos <= end.pos
-) : StepOutcome = StepOutcome({
+) : StepOutcome => StepOutcome({
     item = make_error(kind, start=start, end=end, message=message),
     next = end,
 });
@@ -168,170 +172,192 @@ let emit_error(
 // Whitespace and line comments
 // ============================================================================
 
-let skip_trivia(initial: str.Iter) : str.Iter = do {
+let skip_trivia(initial: str.Iter) : str.Iter {
     let mut cur: str.Iter = initial;
 
-    while (cur ∈ @_any) do {
+    while (cur ∈ @_any) {
         match (cur) {
             @whitespace => do {
                 cur += 1;
             },
             comment_start => do {
                 cur += 2;
-                while (cur ∈ @_any && cur ∉ @line_break) do {
+                while (cur ∈ @_any && cur ∉ @line_break) {
                     cur += 1;
                 }
             },
             _any => break,
-        }
+        };
     }
 
     cur
-};
+}
 
 // ============================================================================
 // Word classification, labels, numbers, and quoted literals
 // ============================================================================
 
-let classify_word(word: string) : TokenKind = match (word) {
-    =="let"      => TokenKind.Let,
-    =="pub"      => TokenKind.Pub,
-    =="mut"      => TokenKind.Mut,
-    =="final"    => TokenKind.Final,
-    =="struct"   => TokenKind.Struct,
-    =="enum"     => TokenKind.Enum,
-    =="shape"    => TokenKind.Shape,
-    =="fn"       => TokenKind.Fn,
-    =="sig"      => TokenKind.Sig,
-    =="do"       => TokenKind.Do,
-    =="if"       => TokenKind.If,
-    =="else"     => TokenKind.Else,
-    =="match"    => TokenKind.Match,
-    =="for"      => TokenKind.For,
-    =="while"    => TokenKind.While,
-    =="break"    => TokenKind.Break,
-    =="continue" => TokenKind.Continue,
-    =="return"   => TokenKind.Return,
-    =="_in"      => TokenKind.In,
-    =="_notin"   => TokenKind.NotIn,
-    _any         => TokenKind.Ident,
-};
+let classify_word(word: string) : TokenKind match (word) {
+    "let"         => TokenKind.Let,
+    "pub"         => TokenKind.Pub,
+    "mut"         => TokenKind.Mut,
+    "final"       => TokenKind.Final,
+    "struct"      => TokenKind.Struct,
+    "enum"        => TokenKind.Enum,
+    "shape"       => TokenKind.Shape,
+    "fn"          => TokenKind.Fn,
+    "sig"         => TokenKind.Sig,
+    "rec"         => TokenKind.Rec,
+    "trait"       => TokenKind.Trait,
+    "impl"        => TokenKind.Impl,
+    "do"          => TokenKind.Do,
+    "if"          => TokenKind.If,
+    "else"        => TokenKind.Else,
+    "match"       => TokenKind.Match,
+    "for"         => TokenKind.For,
+    "while"       => TokenKind.While,
+    "break"       => TokenKind.Break,
+    "continue"    => TokenKind.Continue,
+    "return"      => TokenKind.Return,
+    "_in"         => TokenKind.In,
+    "_notin"      => TokenKind.NotIn,
+    "_union"      => TokenKind.Union,
+    "_inter"      => TokenKind.Intersect,
+    "_subseteq"   => TokenKind.SubsetEq,
+    "_subset"    => TokenKind.Subset,
+    _any          => TokenKind.Ident,
+}
 
-let scan_integer(start: str.Iter) : StepOutcome = do {
+let scan_integer(start: str.Iter) : StepOutcome {
     let mut cur: str.Iter = start;
-    while (cur ∈ @ascii_digit) do {
+    while (cur ∈ @ascii_digit) {
         cur += 1;
     }
     emit(TokenKind.Integer, start=start, end=cur)
-};
+}
 
-let scan_word(start: str.Iter) : StepOutcome = do {
+let scan_word(start: str.Iter) : StepOutcome {
     let mut cur: str.Iter = start;
 
     // Optional leading underscore must be immediately followed by an XID_Start code point.
-    if (cur ∈ @{'_'}) do {
+    if (cur ∈ @'_') {
         cur += 1;
-        if (cur ∈ at_eof) return emit_error(
-            LexErrorKind.BareUnderscore,
-            start   = start,
-            end     = cur,
-            message = "bare `_` is not a valid identifier",
-        );
-        if (cur ∉ @xid_start) return emit_error(
-            LexErrorKind.InvalidUnderscoreIdent,
-            start   = start,
-            end     = cur + 1,
-            message = "leading `_` must be followed by a Unicode XID_Start character",
-        );
+        if (cur ∈ at_eof) {
+            return emit_error(
+                LexErrorKind.BareUnderscore,
+                start   = start,
+                end     = cur,
+                message = "bare `_` is not a valid identifier",
+            );
+        }
+        if (cur ∉ @xid_start) {
+            return emit_error(
+                LexErrorKind.InvalidUnderscoreIdent,
+                start   = start,
+                end     = cur + 1,
+                message = "leading `_` must be followed by a Unicode XID_Start character",
+            );
+        }
     }
 
     // Consume XID_Start (guaranteed above or by caller) and trailing XID_Continue characters.
     cur += 1;
-    while (cur ∈ @xid_continue) do {
+    while (cur ∈ @xid_continue) {
         cur += 1;
     }
     let kind = start..cur |> str.slice_range |> classify_word;
     emit(kind, start=start, end=cur)
-};
+}
 
-let scan_label(start: str.Iter) : StepOutcome = do {
+let scan_label(start: str.Iter) : StepOutcome {
     let mut cur: str.Iter = start + 1; // consume '#'
 
-    if (cur ∈ @{'_'}) do {
+    if (cur ∈ @'_') {
         cur += 1;
     }
-    if (cur ∉ @xid_start) return emit_error(
-        LexErrorKind.InvalidLabel,
-        start   = start,
-        end     = if (cur ∈ @_any) cur + 1 else cur,
-        message = "`#` label must be followed by an identifier",
-    );
+    if (cur ∉ @xid_start) {
+        return emit_error(
+            LexErrorKind.InvalidLabel,
+            start   = start,
+            end     = if (cur ∈ @_any) { cur + 1 } else { cur },
+            message = "`#` label must be followed by an identifier",
+        );
+    }
 
     cur += 1;
-    while (cur ∈ @xid_continue) do {
+    while (cur ∈ @xid_continue) {
         cur += 1;
     }
     emit(TokenKind.Label, start=start, end=cur)
-};
+}
 
-// Scans an escape sequence starting at `\`, yielding either the iterator after it or a LexError.
+// Scans escape spellings starting at `\`. Unicode escapes are checked for
+// delimiters and digit count here. Unicode scalar value validation is deferred.
 let EscapeOutcome = str.Iter ∪ LexError;
 
 let scan_escape(
     esc_cur:   str.Iter,
     lit_start: str.Iter
     | lit_start.src == esc_cur.src && lit_start.pos <= esc_cur.pos
-) : EscapeOutcome = do {
+) : EscapeOutcome {
     let after_slash = esc_cur + 1;
 
-    if (after_slash ∈ @simple_escape_ch) return after_slash + 1;
+    if (after_slash ∈ @simple_escape_ch) {
+        return after_slash + 1;
+    }
 
-    if (after_slash ∉ @{'u'}) return make_error(
-        LexErrorKind.InvalidEscape,
-        start   = lit_start,
-        end     = after_slash,
-        message = "unknown or unterminated escape sequence",
-    );
+    if (after_slash ∉ @'u') {
+        return make_error(
+            LexErrorKind.InvalidEscape,
+            start   = lit_start,
+            end     = after_slash,
+            message = "unknown or unterminated escape sequence",
+        );
+    }
 
     let mut cur: str.Iter = after_slash + 1;
-    if (cur ∉ @{'{'}) return make_error(
-        LexErrorKind.InvalidEscape,
-        start   = esc_cur,
-        end     = cur,
-        message = "expected `{` in `\\u{...}` escape",
-    );
+    if (cur ∉ @'{') {
+        return make_error(
+            LexErrorKind.InvalidEscape,
+            start   = esc_cur,
+            end     = cur,
+            message = "expected `{` in `\\u{...}` escape",
+        );
+    }
 
     cur += 1;
     let hex_start = cur.pos;
-    while (cur ∈ @ascii_hex) do {
+    while (cur ∈ @ascii_hex) {
         cur += 1;
     }
     let hex_len = cur.pos - hex_start;
     let problem = match (hex_len) {
-        ==0 => "expected a hexadecimal digit in Unicode escape",
+        0 => "expected a hexadecimal digit in Unicode escape",
         >6  => "Unicode escape exceeds six hexadecimal digits",
         _any => do {
-            if (cur ∈ @{'}'}) return cur + 1;
+            if (cur ∈ @'}') {
+                return cur + 1;
+            }
             "expected `}` after Unicode escape digits"
         },
     };
     make_error(LexErrorKind.InvalidEscape, start=esc_cur, end=cur, message=problem)
-};
+}
 
-let scan_char_literal(start: str.Iter) : StepOutcome = do {
+let scan_char_literal(start: str.Iter) : StepOutcome {
     let cur1 = start + 1; // consume opening '\''
 
-    // Constrained labeled block guarantees `after_ch` is a `str.Iter` at the closing `'`,
-    // while invalid forms bail straight out of `scan_char_literal` via `return`.
+    // The block yields the iterator after the character or escape. Check for
+    // the closing quote below. Invalid forms return directly from the scanner.
     let after_ch = do #body : str.Iter {
         match (cur1) {
-            @{'\''} => return emit_error(
+            @'\'' => return emit_error(
                 LexErrorKind.EmptyCharLiteral,
                 start   = start,
                 end     = cur1 + 1,
                 message = "empty character literal",
             ),
-            @{'\\'} => do {
+            @'\\' => do {
                 let esc = scan_escape(cur1, lit_start=start);
                 match (esc) {
                     LexError => return StepOutcome({ item = esc, next = cur1 + 1 }),
@@ -348,23 +374,25 @@ let scan_char_literal(start: str.Iter) : StepOutcome = do {
         }
     };
 
-    if (after_ch ∉ @{'\''}) return emit_error(
-        LexErrorKind.UnterminatedChar,
-        start   = start,
-        end     = after_ch,
-        message = "unterminated or multi-character literal",
-    );
+    if (after_ch ∉ @'\'') {
+        return emit_error(
+            LexErrorKind.UnterminatedChar,
+            start   = start,
+            end     = after_ch,
+            message = "unterminated or multi-character literal",
+        );
+    }
 
     emit(TokenKind.Char, start=start, end=after_ch + 1)
-};
+}
 
-let scan_string_literal(start: str.Iter) : StepOutcome = do {
+let scan_string_literal(start: str.Iter) : StepOutcome {
     let mut cur: str.Iter = start + 1; // consume opening '"'
 
-    while (cur ∈ @_any) do {
+    while (cur ∈ @_any) {
         match (cur) {
-            @{'"'} => return emit(TokenKind.String, start=start, end=cur + 1),
-            @{'\\'} => do {
+            @'"' => return emit(TokenKind.String, start=start, end=cur + 1),
+            @'\\' => do {
                 let esc = scan_escape(cur, lit_start=start);
                 cur = match (esc) {
                     LexError => return StepOutcome({ item = esc, next = cur + 1 }),
@@ -380,7 +408,7 @@ let scan_string_literal(start: str.Iter) : StepOutcome = do {
                 end     = cur,
                 message = "unterminated string literal",
             ),
-        }
+        };
     }
 
     emit_error(
@@ -389,35 +417,35 @@ let scan_string_literal(start: str.Iter) : StepOutcome = do {
         end     = cur,
         message = "unterminated string literal at end of file",
     )
-};
+}
 
 // ============================================================================
 // Operator and delimiter dispatch (set-driven longest match on the iterator)
 // ============================================================================
 
-let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch) : TokenKind = match (ch) {
-    =='('  => TokenKind.LParen,
-    ==')'  => TokenKind.RParen,
-    =='['  => TokenKind.LBracket,
-    ==']'  => TokenKind.RBracket,
-    =='{'  => TokenKind.LBrace,
-    =='}'  => TokenKind.RBrace,
-    ==','  => TokenKind.Comma,
-    ==';'  => TokenKind.Semi,
-    ==':'  => TokenKind.Colon,
-    =='~'  => TokenKind.Tilde,
-    =='\\' => TokenKind.Backslash,
-    =='∈'  => TokenKind.In,
-    =='∉'  => TokenKind.NotIn,
-    =='⊆'  => TokenKind.SubsetEq,
-    =='⊂'  => TokenKind.Subset,
-    =='∪'  => TokenKind.Union,
-    =='∩'  => TokenKind.Intersect,
-    =='≤'  => TokenKind.Le,
-    =='≥'  => TokenKind.Ge,
-};
+let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch) : TokenKind match (ch) {
+    '('    => TokenKind.LParen,
+    ')'    => TokenKind.RParen,
+    '['    => TokenKind.LBracket,
+    ']'    => TokenKind.RBracket,
+    '{'    => TokenKind.LBrace,
+    '}'    => TokenKind.RBrace,
+    ','    => TokenKind.Comma,
+    ';'    => TokenKind.Semi,
+    ':'    => TokenKind.Colon,
+    '~'    => TokenKind.Tilde,
+    '\\'   => TokenKind.Backslash,
+    '∈'    => TokenKind.In,
+    '∉'    => TokenKind.NotIn,
+    '⊆'    => TokenKind.SubsetEq,
+    '⊂'    => TokenKind.Subset,
+    '∪'    => TokenKind.Union,
+    '∩'    => TokenKind.Intersect,
+    '≤'    => TokenKind.Le,
+    '≥'    => TokenKind.Ge,
+}
 
-let scan_next(raw_cur: str.Iter) : StepOutcome = do {
+let scan_next(raw_cur: str.Iter) : StepOutcome {
     let cur = raw_cur |> skip_trivia;
 
     match (cur) {
@@ -448,20 +476,20 @@ let scan_next(raw_cur: str.Iter) : StepOutcome = do {
             emit(simple_token_kind(*cur), start=cur, end=cur + 1),
 
         // Remaining single-character punctuation and operators.
-        @{'.'} => emit(TokenKind.Dot,     start=cur, end=cur + 1),
-        @{'='} => emit(TokenKind.Eq,      start=cur, end=cur + 1),
-        @{'+'} => emit(TokenKind.Plus,    start=cur, end=cur + 1),
-        @{'-'} => emit(TokenKind.Minus,   start=cur, end=cur + 1),
-        @{'*'} => emit(TokenKind.Star,    start=cur, end=cur + 1),
-        @{'/'} => emit(TokenKind.Slash,   start=cur, end=cur + 1),
-        @{'%'} => emit(TokenKind.Percent, start=cur, end=cur + 1),
-        @{'!'} => emit(TokenKind.Bang,    start=cur, end=cur + 1),
-        @{'<'} => emit(TokenKind.Lt,      start=cur, end=cur + 1),
-        @{'>'} => emit(TokenKind.Gt,      start=cur, end=cur + 1),
-        @{'|'} => emit(TokenKind.Pipe,    start=cur, end=cur + 1),
-        @{'@'} => emit(TokenKind.At,      start=cur, end=cur + 1),
+        @'.'   => emit(TokenKind.Dot,     start=cur, end=cur + 1),
+        @'='   => emit(TokenKind.Eq,      start=cur, end=cur + 1),
+        @'+'   => emit(TokenKind.Plus,    start=cur, end=cur + 1),
+        @'-'   => emit(TokenKind.Minus,   start=cur, end=cur + 1),
+        @'*'   => emit(TokenKind.Star,    start=cur, end=cur + 1),
+        @'/'   => emit(TokenKind.Slash,   start=cur, end=cur + 1),
+        @'%'   => emit(TokenKind.Percent, start=cur, end=cur + 1),
+        @'!'   => emit(TokenKind.Bang,    start=cur, end=cur + 1),
+        @'<'   => emit(TokenKind.Lt,      start=cur, end=cur + 1),
+        @'>'   => emit(TokenKind.Gt,      start=cur, end=cur + 1),
+        @'|'   => emit(TokenKind.Pipe,    start=cur, end=cur + 1),
+        @'@'   => emit(TokenKind.At,      start=cur, end=cur + 1),
 
-        @{'&'} => emit_error(
+        @'&'   => emit_error(
             LexErrorKind.SingleAmpersand,
             start   = cur,
             end     = cur + 1,
@@ -469,9 +497,9 @@ let scan_next(raw_cur: str.Iter) : StepOutcome = do {
         ),
 
         // Literals, labels, numbers, and identifiers.
-        @{'\''}              => scan_char_literal(cur),
-        @{'"'}               => scan_string_literal(cur),
-        @{'#'}               => scan_label(cur),
+        @'\''                => scan_char_literal(cur),
+        @'"'                 => scan_string_literal(cur),
+        @'#'                 => scan_label(cur),
         @ascii_digit         => scan_integer(cur),
         @({'_'} ∪ xid_start) => scan_word(cur),
 
@@ -482,33 +510,35 @@ let scan_next(raw_cur: str.Iter) : StepOutcome = do {
             message = "unexpected character in source text",
         ),
     }
-};
+}
 
 // ============================================================================
 // Public entry point
 // ============================================================================
 
-let pub lex(src: string) : LexResult = do {
+let pub lex(src: string) : LexResult {
     let mut cur: str.Iter = str.Iter({ src = src });
     let mut out: LexResult = LexResult({
         tokens = vec.empty(Token),
         errors = vec.empty(LexError),
     });
 
-    while (true) do {
+    while (true) {
         let { item, next } = cur |> scan_next;
         cur = next;
 
         match (item) {
             Token => do {
                 out.tokens = out.tokens |> vec.push(item=item);
-                if (item.kind ∈ .Eof) break;
+                if (item.kind ∈ .Eof) {
+                    break;
+                }
             },
             LexError => do {
                 out.errors = out.errors |> vec.push(item=item);
             },
-        }
+        };
     }
 
     out
-};
+}

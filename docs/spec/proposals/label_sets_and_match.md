@@ -50,10 +50,9 @@ For every reachable selector, Static Chirp MUST establish that it yields a set o
 
 For a selector whose set is unknown, the prior remainder is a conservative bound on either branch, subject to the same validity rule. For a successful `==expr` selector, the saved subject also belongs to the bound's value-range at evaluation. Static Chirp MUST establish that control cannot reach the end with an unmatched candidate. Establishing that the final remainder is coextensive with the empty set suffices. Coverage alone does not license skipping selector evaluation or a test that could diverge or **panic**.
 
-### Vacuous selectors and disjoint sameness comparisons
+### Vacuous selectors
 
 - **Vacuous `match` selectors:** For every reachable arm where the remaining candidate *set* `R` is not established *coextensive* with the *empty set* `{}`, Static Chirp MUST reject the arm if testing the selector *set* `S` over `R` is established to yield only `false` (for example, `belongs_range(self=S, candidates=R)` yields `{false}`, making `R ∩ S` *coextensive* with `{}`). When `R` itself is already established *coextensive* with `{}` because earlier arms covered all candidates, the arm is unreachable and does not contribute to the `match`'s result *constraint* (implementations MAY emit a warning). Dynamic Chirp MAY emit a warning when a selector is statically known to reject all remaining candidates.
-- **Disjoint sameness comparisons (`==` and `!=`):** For a reachable binary *sameness* comparison `lhs == rhs` or `lhs != rhs` where neither operand's flow-refined *constraint* (`C_lhs` or `C_rhs`) is established *coextensive* with `{}`, Static Chirp MUST reject the comparison if `_natures_in_set(C_lhs)` and `_natures_in_set(C_rhs)` are established disjoint (their intersection is *coextensive* with `{}`). Dynamic Chirp evaluates `==` and `!=` under ordinary *sameness* (yielding `false` and `true` respectively across distinct *natures*) and MAY emit a warning.
 
 For candidates already narrowed to a subset `R` of an enum-definition `E`, a successful `.L` arm retains exactly the values of `R` equal to `E.L` if that symbol exists, and none otherwise. A failed test removes only that value, if present. For candidates of a single struct-definition, the declared slots determine the answer for every candidate.
 
@@ -73,5 +72,5 @@ let describe(ep: State ∪ Tcp ∪ Unix) => match (ep) {
 ```
 
 > [!Note]
-> - `tok.kind ∈ .Eof` tests *belonging*. Binary `tok.kind == .Eof` compares an *enum-value* of `TokenKind` with the *label-set* *value* `.Eof` (yielding `false` in Dynamic Chirp); because their possible *natures* are disjoint, Static Chirp rejects `tok.kind == .Eof` (along with cross-enum mistakes such as `colors.red == signals.red`), while still allowing same-*nature* constant comparisons such as `debug == true`.
+> - For binary `==` and `!=` involving label-set values, see the [disjoint comparison proposal](disjoint_comparison_restrictions.md#3-worked-examples).
 > - Grouping multiple labels in a `match` arm uses set union (`.Plus ∪ .Minus => ...`). Writing `{.Plus, .Minus} => ...` constructs an *enumerated set* whose entries are the two *label-set* *values* `.Plus` and `.Minus`; for `tok.kind: TokenKind`, `belongs_range` over `TokenKind` yields `{false}`, so the vacuous-selector rule rejects both `{.Plus, .Minus} => ...` and misspelled labels such as `.EoF => ...` in Static Chirp.
