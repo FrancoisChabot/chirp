@@ -105,11 +105,11 @@ pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<Struct
         ("belongs", belongs_constraint),
         ("belongs_range", belongs_range_constraint),
     ]);
-    Rc::new(StructDef {
-        origin: OriginId::INTRINSIC_SET_INTERFACE,
+    Rc::new(StructDef::standard(
+        OriginId::INTRINSIC_SET_INTERFACE,
         shape,
-        defaults: Rc::new(Record::empty()),
-    })
+        Rc::new(Record::empty()),
+    ))
 }
 
 /// Builds the `_Callable` interface struct-definition for `self_nat`.
@@ -176,11 +176,11 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
         ),
         ("invoke", invoke_sig),
     ]);
-    Rc::new(StructDef {
-        origin: OriginId::INTRINSIC_CALLABLE_INTERFACE,
+    Rc::new(StructDef::standard(
+        OriginId::INTRINSIC_CALLABLE_INTERFACE,
         shape,
-        defaults: Rc::new(Record::empty()),
-    })
+        Rc::new(Record::empty()),
+    ))
 }
 
 pub fn fresh_origin_sentinel() -> Value {
@@ -1071,9 +1071,17 @@ pub fn exec_param_space(
     }
 
     match self_val {
-        Value::Computation(c) => Ok(Completion::Value(Value::Shape(c.param_space().clone()))),
+        Value::Computation(c) => {
+            let ps = c.try_param_space().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot query `param_space` of unresolved recursive computation",
+                    span,
+                )
+            })?;
+            Ok(Completion::Value(Value::Shape(ps)))
+        }
         Value::Nature(n) => Ok(Completion::Value(Value::Shape(Rc::new(
-            call::construction_args_shape(n),
+            call::construction_args_shape(eval, n, span)?,
         )))),
         other => Err(eval.trap_error(
             format!("value of nature {} has no callable parameter space", other.nature()),

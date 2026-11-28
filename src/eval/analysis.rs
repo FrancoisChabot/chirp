@@ -30,8 +30,32 @@ pub fn is_pure(eval: &Evaluator, v: &Value) -> bool {
 }
 
 pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
+    let mut visited = Vec::new();
+    is_comp_pure_inner(eval, comp, &mut visited)
+}
+
+fn is_comp_pure_inner(
+    eval: &Evaluator,
+    comp: &Computation,
+    visited: &mut Vec<crate::model::RecursiveKey>,
+) -> bool {
     match comp {
         Computation::Native { id, .. } => id.is_pure(),
+        Computation::RecursiveKnot { key, target, .. } => {
+            if visited
+                .iter()
+                .any(|k| crate::model::same::same_recursive_key(k, key))
+            {
+                return true;
+            }
+            let Some(resolved) = target.borrow().clone() else {
+                return false;
+            };
+            visited.push(key.clone());
+            let ok = is_comp_pure_inner(eval, &resolved, visited);
+            visited.pop();
+            ok
+        }
         Computation::PredicateLambda {
             expr,
             captures,
@@ -45,7 +69,7 @@ pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
                 .iter()
                 .map(|(k, v)| (k.as_str(), v))
                 .collect();
-            expr_is_pure(eval, expr, &cap_map, &param_map)
+            expr_is_pure(eval, expr, &cap_map, &param_map, visited)
         }
         Computation::UserLambda {
             body,
@@ -60,7 +84,7 @@ pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
                 .iter()
                 .map(|(k, v)| (k.as_str(), v))
                 .collect();
-            stmt_is_pure(eval, body, &cap_map, &param_map)
+            stmt_is_pure(eval, body, &cap_map, &param_map, visited)
         }
     }
 }
@@ -70,6 +94,7 @@ fn stmt_is_pure(
     stmt: &Stmt,
     caps: &HashMap<&str, &Value>,
     params: &HashMap<&str, &Value>,
+    visited: &mut Vec<crate::model::RecursiveKey>,
 ) -> bool {
     match &stmt.kind {
         StmtKind::Let {
@@ -77,39 +102,41 @@ fn stmt_is_pure(
         } => {
             constraint
                 .as_ref()
-                .is_none_or(|c| expr_is_pure(eval, c, caps, params))
-                && expr_is_pure(eval, init, caps, params)
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
+                && expr_is_pure(eval, init, caps, params, visited)
         }
         StmtKind::Assign { value, .. } => {
             // In Chirp, captures are by-value so any reassignable binding is local to this invocation!
-            expr_is_pure(eval, value, caps, params)
+            expr_is_pure(eval, value, caps, params, visited)
         }
-        StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params),
+        StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params, visited),
         StmtKind::Block { entries, .. } => {
-            entries.iter().all(|s| stmt_is_pure(eval, s, caps, params))
+            entries.iter().all(|s| stmt_is_pure(eval, s, caps, params, visited))
         }
         StmtKind::While { cond, body, .. } => {
-            expr_is_pure(eval, cond, caps, params) && stmt_is_pure(eval, body, caps, params)
+            expr_is_pure(eval, cond, caps, params, visited)
+                && stmt_is_pure(eval, body, caps, params, visited)
         }
         StmtKind::For { source, body, .. } => {
-            expr_is_pure(eval, source, caps, params) && stmt_is_pure(eval, body, caps, params)
+            expr_is_pure(eval, source, caps, params, visited)
+                && stmt_is_pure(eval, body, caps, params, visited)
         }
         StmtKind::If {
             cond,
             then_branch,
             else_branch,
         } => {
-            expr_is_pure(eval, cond, caps, params)
-                && stmt_is_pure(eval, then_branch, caps, params)
+            expr_is_pure(eval, cond, caps, params, visited)
+                && stmt_is_pure(eval, then_branch, caps, params, visited)
                 && else_branch
                     .as_ref()
-                    .is_none_or(|e| stmt_is_pure(eval, e, caps, params))
+                    .is_none_or(|e| stmt_is_pure(eval, e, caps, params, visited))
         }
         StmtKind::Match { subject, arms } => {
-            expr_is_pure(eval, subject, caps, params)
+            expr_is_pure(eval, subject, caps, params, visited)
                 && arms.iter().all(|a| {
-                    expr_is_pure(eval, &a.selector, caps, params)
-                        && stmt_is_pure(eval, &a.body, caps, params)
+                    expr_is_pure(eval, &a.selector, caps, params, visited)
+                        && stmt_is_pure(eval, &a.body, caps, params, visited)
                 })
         }
         StmtKind::Impl { .. } => false,
@@ -141,6 +168,7 @@ fn expr_is_pure(
     expr: &Expr,
     caps: &HashMap<&str, &Value>,
     params: &HashMap<&str, &Value>,
+    visited: &mut Vec<crate::model::RecursiveKey>,
 ) -> bool {
     match &expr.kind {
         ExprKind::Ident(_)
@@ -149,39 +177,49 @@ fn expr_is_pure(
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
         | ExprKind::EnumDef { .. } => true,
-        ExprKind::Unary { expr: inner, .. } => expr_is_pure(eval, inner, caps, params),
+        ExprKind::Unary { expr: inner, .. } => expr_is_pure(eval, inner, caps, params, visited),
         ExprKind::Binary { left, right, .. } => {
-            expr_is_pure(eval, left, caps, params) && expr_is_pure(eval, right, caps, params)
+            expr_is_pure(eval, left, caps, params, visited)
+                && expr_is_pure(eval, right, caps, params, visited)
         }
-        ExprKind::Member { object, .. } => expr_is_pure(eval, object, caps, params),
+        ExprKind::Member { object, .. } => expr_is_pure(eval, object, caps, params, visited),
         ExprKind::Index { object, index } => {
-            expr_is_pure(eval, object, caps, params) && expr_is_pure(eval, index, caps, params)
+            expr_is_pure(eval, object, caps, params, visited)
+                && expr_is_pure(eval, index, caps, params, visited)
         }
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)
         | ExprKind::TupleShapeExpr(items) => {
-            items.iter().all(|e| expr_is_pure(eval, e, caps, params))
+            items
+                .iter()
+                .all(|e| expr_is_pure(eval, e, caps, params, visited))
         }
         ExprKind::RecordLit(fields) => fields
             .iter()
-            .all(|f| expr_is_pure(eval, &f.value, caps, params)),
+            .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
         ExprKind::PredicateSet { domain, .. } => domain
             .as_ref()
-            .is_none_or(|d| expr_is_pure(eval, d, caps, params)),
+            .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited)),
         ExprKind::ShapeExpr { fields, .. } => fields
             .iter()
-            .all(|f| expr_is_pure(eval, &f.constraint, caps, params)),
+            .all(|f| expr_is_pure(eval, &f.constraint, caps, params, visited)),
         ExprKind::StructDef { slots, .. } => slots.iter().all(|s| {
-            expr_is_pure(eval, &s.constraint, caps, params)
+            expr_is_pure(eval, &s.constraint, caps, params, visited)
                 && s.default
                     .as_ref()
-                    .is_none_or(|d| expr_is_pure(eval, d, caps, params))
+                    .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited))
         }),
         ExprKind::TraitDef(td) => td.slots.iter().all(|s| {
-            expr_is_pure(eval, &s.constraint, caps, params)
+            expr_is_pure(eval, &s.constraint, caps, params, visited)
                 && s.default
                     .as_ref()
-                    .is_none_or(|d| expr_is_pure(eval, d, caps, params))
+                    .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited))
+        }),
+        ExprKind::Mutual(m) => m.entries.iter().all(|e| {
+            e.constraint
+                .as_ref()
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
+                && expr_is_pure(eval, &e.value, caps, params, visited)
         }),
         ExprKind::Lambda {
             params: lparams,
@@ -191,13 +229,13 @@ fn expr_is_pure(
             lparams.iter().all(|p| {
                 p.constraint
                     .as_ref()
-                    .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+                    .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
                     && p.default
                         .as_ref()
-                        .is_none_or(|d| expr_is_pure(eval, d, caps, params))
+                        .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited))
             }) && result_constraint
                 .as_ref()
-                .is_none_or(|r| expr_is_pure(eval, r, caps, params))
+                .is_none_or(|r| expr_is_pure(eval, r, caps, params, visited))
         }
         ExprKind::Signature {
             params: sparams,
@@ -207,10 +245,10 @@ fn expr_is_pure(
             sparams.iter().all(|p| {
                 p.constraint
                     .as_ref()
-                    .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+                    .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
             }) && result
                 .as_ref()
-                .is_none_or(|r| expr_is_pure(eval, r, caps, params))
+                .is_none_or(|r| expr_is_pure(eval, r, caps, params, visited))
         }
         ExprKind::DoBlock {
             constraint,
@@ -220,41 +258,43 @@ fn expr_is_pure(
         } => {
             constraint
                 .as_ref()
-                .is_none_or(|c| expr_is_pure(eval, c, caps, params))
-                && entries.iter().all(|s| stmt_is_pure(eval, s, caps, params))
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
+                && entries
+                    .iter()
+                    .all(|s| stmt_is_pure(eval, s, caps, params, visited))
                 && tail
                     .as_ref()
-                    .is_none_or(|t| expr_is_pure(eval, t, caps, params))
+                    .is_none_or(|t| expr_is_pure(eval, t, caps, params, visited))
         }
         ExprKind::Return { value } | ExprKind::Break { value, .. } => value
             .as_ref()
-            .is_none_or(|v| expr_is_pure(eval, v, caps, params)),
+            .is_none_or(|v| expr_is_pure(eval, v, caps, params, visited)),
         ExprKind::Continue { .. } => true,
         ExprKind::IfExpr {
             cond,
             then_expr,
             else_expr,
         } => {
-            expr_is_pure(eval, cond, caps, params)
-                && expr_is_pure(eval, then_expr, caps, params)
-                && expr_is_pure(eval, else_expr, caps, params)
+            expr_is_pure(eval, cond, caps, params, visited)
+                && expr_is_pure(eval, then_expr, caps, params, visited)
+                && expr_is_pure(eval, else_expr, caps, params, visited)
         }
         ExprKind::MatchExpr { subject, arms } => {
-            expr_is_pure(eval, subject, caps, params)
+            expr_is_pure(eval, subject, caps, params, visited)
                 && arms.iter().all(|a| {
-                    expr_is_pure(eval, &a.selector, caps, params)
-                        && expr_is_pure(eval, &a.body, caps, params)
+                    expr_is_pure(eval, &a.selector, caps, params, visited)
+                        && expr_is_pure(eval, &a.body, caps, params, visited)
                 })
         }
         ExprKind::Call { callee, args } => {
             let args_pure = match args {
                 CallArgs::Empty => true,
-                CallArgs::Single(e) => expr_is_pure(eval, e, caps, params),
+                CallArgs::Single(e) => expr_is_pure(eval, e, caps, params, visited),
                 CallArgs::Named(fs) => fs
                     .iter()
-                    .all(|f| expr_is_pure(eval, &f.value, caps, params)),
+                    .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
             };
-            if !args_pure || !expr_is_pure(eval, callee, caps, params) {
+            if !args_pure || !expr_is_pure(eval, callee, caps, params, visited) {
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
@@ -263,7 +303,7 @@ fn expr_is_pure(
                     .copied()
                     .or_else(|| eval.env.globals.get(name).map(|b| &b.value));
                 if let Some(tv) = target_val {
-                    if is_callee_value_pure(eval, tv) {
+                    if is_callee_value_pure(eval, tv, visited) {
                         return true;
                     }
                     // Nominal definition factories (`_make_struct`, `_make_enum`, `_make_trait`)
@@ -310,9 +350,13 @@ fn expr_is_pure(
     }
 }
 
-fn is_callee_value_pure(eval: &Evaluator, v: &Value) -> bool {
+fn is_callee_value_pure(
+    eval: &Evaluator,
+    v: &Value,
+    visited: &mut Vec<crate::model::RecursiveKey>,
+) -> bool {
     match v {
-        Value::Computation(c) => is_comp_pure(eval, c),
+        Value::Computation(c) => is_comp_pure_inner(eval, c, visited),
         Value::Nature(_) => true, // Nature construction is pure
         _ => false,
     }
@@ -325,6 +369,7 @@ pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
     };
     match comp.as_ref() {
         Computation::Native { id, .. } => id.is_terminating(),
+        Computation::RecursiveKnot { .. } => false,
         Computation::PredicateLambda {
             expr,
             captures,
@@ -525,6 +570,7 @@ fn expr_is_terminating(
                     .as_ref()
                     .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
         }),
+        ExprKind::Mutual(_) => false,
         ExprKind::Lambda {
             params: lparams,
             result_constraint,
@@ -615,17 +661,80 @@ fn expr_is_terminating(
     }
 }
 
+fn constraint_implies_value_producer(c: &Value) -> bool {
+    match c {
+        Value::Signature(sig) => sig.result.is_some(),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Intersection(a, b) => {
+                constraint_implies_value_producer(a) || constraint_implies_value_producer(b)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn extract_constraint_result_bound(c: &Value) -> Option<Value> {
+    match c {
+        Value::Signature(sig) => sig.result.clone(),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Intersection(a, b) => match (
+                extract_constraint_result_bound(a),
+                extract_constraint_result_bound(b),
+            ) {
+                (Some(ra), Some(rb)) => Some(intersect_constraints(ra, rb)),
+                (Some(r), None) | (None, Some(r)) => Some(r),
+                (None, None) => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Checks whether a value is definitively a value producer (`Some(true)`), definitively NOT
 /// a value producer (`Some(false)`), or undecided (`None`).
 pub fn classify_value_producer(eval: &Evaluator, v: &Value) -> Option<bool> {
+    let mut visited = Vec::new();
+    classify_value_producer_inner(eval, v, &mut visited)
+}
+
+fn classify_value_producer_inner(
+    eval: &Evaluator,
+    v: &Value,
+    visited: &mut Vec<crate::model::RecursiveKey>,
+) -> Option<bool> {
     match v {
         Value::Computation(comp) => match comp.as_ref() {
             Computation::Native { id, .. } => Some(id.is_value_producer()),
             Computation::PredicateLambda { .. } => Some(true),
+            Computation::RecursiveKnot {
+                key,
+                target,
+                declared_constraint,
+            } => {
+                if let Some(dc) = declared_constraint.borrow().as_ref() {
+                    if constraint_implies_value_producer(dc) {
+                        return Some(true);
+                    }
+                }
+                if visited
+                    .iter()
+                    .any(|k| crate::model::same::same_recursive_key(k, key))
+                {
+                    return Some(true);
+                }
+                let resolved = target.borrow().clone()?;
+                visited.push(key.clone());
+                let res =
+                    classify_value_producer_inner(eval, &Value::Computation(resolved), visited);
+                visited.pop();
+                res
+            }
             Computation::UserLambda { body, captures, .. } => {
                 let cap_map: HashMap<&str, &Value> =
                     captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-                classify_stmt_value_producer(eval, body, &cap_map)
+                classify_stmt_value_producer(eval, body, &cap_map, visited)
             }
         },
         Value::Nature(_) => Some(true),
@@ -634,7 +743,7 @@ pub fn classify_value_producer(eval: &Evaluator, v: &Value) -> Option<bool> {
                 if let Some(impl_sv) = eval.registry.get_implementation(callable_trait, &other.nature())
                 {
                     if let Some(invoke_fn) = impl_sv.members.get("invoke") {
-                        return classify_value_producer(eval, invoke_fn);
+                        return classify_value_producer_inner(eval, invoke_fn, visited);
                     }
                 }
             }
@@ -651,9 +760,10 @@ fn classify_stmt_value_producer(
     eval: &Evaluator,
     stmt: &Stmt,
     caps: &HashMap<&str, &Value>,
+    visited: &mut Vec<crate::model::RecursiveKey>,
 ) -> Option<bool> {
     match &stmt.kind {
-        StmtKind::Expr(e) => classify_expr_value_producer(eval, e, caps),
+        StmtKind::Expr(e) => classify_expr_value_producer(eval, e, caps, visited),
         _ => Some(false),
     }
 }
@@ -662,11 +772,12 @@ fn classify_expr_value_producer(
     eval: &Evaluator,
     expr: &Expr,
     caps: &HashMap<&str, &Value>,
+    visited: &mut Vec<crate::model::RecursiveKey>,
 ) -> Option<bool> {
     match &expr.kind {
         ExprKind::DoBlock {
             tail: Some(tail), ..
-        } => classify_expr_value_producer(eval, tail, caps),
+        } => classify_expr_value_producer(eval, tail, caps, visited),
         ExprKind::DoBlock { tail: None, .. } => None,
         ExprKind::Return { .. } | ExprKind::Break { .. } | ExprKind::Continue { .. } => None,
         ExprKind::IfExpr {
@@ -674,8 +785,8 @@ fn classify_expr_value_producer(
             else_expr,
             ..
         } => {
-            let a = classify_expr_value_producer(eval, then_expr, caps);
-            let b = classify_expr_value_producer(eval, else_expr, caps);
+            let a = classify_expr_value_producer(eval, then_expr, caps, visited);
+            let b = classify_expr_value_producer(eval, else_expr, caps, visited);
             match (a, b) {
                 (Some(true), Some(true)) => Some(true),
                 (Some(false), _) | (_, Some(false)) => Some(false),
@@ -685,7 +796,7 @@ fn classify_expr_value_producer(
         ExprKind::MatchExpr { arms, .. } => {
             let mut all_true = true;
             for a in arms {
-                match classify_expr_value_producer(eval, &a.body, caps) {
+                match classify_expr_value_producer(eval, &a.body, caps, visited) {
                     Some(true) => {}
                     Some(false) => return Some(false),
                     None => all_true = false,
@@ -700,10 +811,10 @@ fn classify_expr_value_producer(
         ExprKind::Call { callee, .. } => {
             if let ExprKind::Ident(name) = &callee.kind {
                 if let Some(v) = caps.get(name.as_str()) {
-                    return classify_value_producer(eval, v);
+                    return classify_value_producer_inner(eval, v, visited);
                 }
                 if let Some(b) = eval.env.globals.get(name) {
-                    return classify_value_producer(eval, &b.value);
+                    return classify_value_producer_inner(eval, &b.value, visited);
                 }
             }
             None
@@ -723,7 +834,10 @@ pub fn is_predicate(eval: &mut Evaluator, v: &Value) -> bool {
     let Value::Computation(comp) = v else {
         return false;
     };
-    let ps = Value::Shape(comp.param_space().clone());
+    let Some(comp_ps) = comp.try_param_space() else {
+        return false;
+    };
+    let ps = Value::Shape(comp_ps);
     let Ok(range) = lambda_result_space(eval, comp, &ps, None) else {
         return false;
     };
@@ -765,6 +879,67 @@ pub fn lambda_result_space(
         Computation::PredicateLambda { .. } => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(
             vec![Value::Bool(true), Value::Bool(false)],
         )))),
+        Computation::RecursiveKnot {
+            key,
+            target,
+            declared_constraint,
+        } => {
+            let resolved = target.borrow().clone().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot query `result_space` of unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
+            if let Some((_, assumed)) = eval
+                .active_recursive_ranges
+                .iter()
+                .rev()
+                .find(|(k, _)| crate::model::same::same_recursive_key(k, key))
+            {
+                return Ok(assumed.clone());
+            }
+            if let Some(dc) = declared_constraint.borrow().as_ref() {
+                if let Some(bound) = extract_constraint_result_bound(dc) {
+                    return Ok(bound);
+                }
+            }
+            // Single-step nature widening for unannotated recursive computations.
+            let empty = Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+            eval.active_recursive_ranges.push((key.clone(), empty));
+            let base_range = lambda_result_space(eval, &resolved, params, span)?;
+            eval.active_recursive_ranges.pop();
+
+            if let Ok(Value::EnumeratedSet(nats)) =
+                sets::natures_in_set(eval, &base_range, eval.config.proof_budget, span)
+            {
+                if !nats.0.is_empty() {
+                    let mut iter = nats.0.iter().cloned();
+                    let mut candidate = iter.next().unwrap();
+                    for next_nat in iter {
+                        candidate = Value::ComposedSet(Rc::new(ComposedSet::Union(
+                            candidate, next_nat,
+                        )));
+                    }
+                    eval.active_recursive_ranges
+                        .push((key.clone(), candidate.clone()));
+                    let inductive_range = lambda_result_space(eval, &resolved, params, span)?;
+                    eval.active_recursive_ranges.pop();
+                    if matches!(
+                        sets::try_subset(
+                            eval,
+                            &inductive_range,
+                            &candidate,
+                            eval.config.proof_budget,
+                            span
+                        )?,
+                        Some(true)
+                    ) {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            Ok(Value::UniversalSet)
+        }
         Computation::UserLambda {
             param_space,
             captures,
@@ -1308,6 +1483,7 @@ fn expr_range(
         ExprKind::TupleShapeExpr(_) => Value::Nature(Nature::TupleShape),
         ExprKind::StructDef { .. } | ExprKind::EnumDef { .. } => Value::Nature(Nature::Nature),
         ExprKind::TraitDef(_) => Value::Nature(Nature::Trait),
+        ExprKind::Mutual(_) => Value::Nature(Nature::Record),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
         ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
         ExprKind::DoBlock {
@@ -1396,10 +1572,29 @@ fn expr_range(
             let b = expr_range(eval, else_expr, &mut else_env, depth - 1);
             union_ranges(a, b)
         }
-        ExprKind::MatchExpr { arms, .. } => {
+        ExprKind::MatchExpr { subject, arms } => {
+            let subject_var = if let ExprKind::Ident(v) = &subject.kind {
+                Some(v.clone())
+            } else {
+                None
+            };
             let mut acc: Option<Value> = None;
+            let mut rem_env = env.clone();
             for a in arms {
-                let r = expr_range(eval, &a.body, env, depth - 1);
+                let mut arm_env = rem_env.clone();
+                if let Some(var) = &subject_var {
+                    if let Some(sel_val) = eval_static_const(eval, &a.selector, &rem_env) {
+                        if sets::is_set(eval, &sel_val)
+                            && !constraint_depends_on_open_trait(eval, &sel_val)
+                        {
+                            refine_var(&mut arm_env, var, sel_val.clone());
+                            let comp =
+                                Value::ComposedSet(Rc::new(ComposedSet::Complement(sel_val)));
+                            refine_var(&mut rem_env, var, comp);
+                        }
+                    }
+                }
+                let r = expr_range(eval, &a.body, &mut arm_env, depth - 1);
                 acc = Some(match acc {
                     None => r,
                     Some(prev) => union_ranges(prev, r),
@@ -1443,8 +1638,10 @@ fn expr_range(
                             }
                         }
                         Value::Nature(Nature::Struct(sd)) => {
-                            if let Some(fc) = sd.shape.fields.get(field) {
-                                return fc.clone();
+                            if let Some(sh) = sd.try_shape() {
+                                if let Some(fc) = sh.fields.get(field) {
+                                    return fc.clone();
+                                }
                             }
                         }
                         _ => {}
@@ -1452,8 +1649,10 @@ fn expr_range(
                 }
             }
             if let Value::Nature(Nature::Struct(sd)) = &obj_r {
-                if let Some(fc) = sd.shape.fields.get(field) {
-                    return fc.clone();
+                if let Some(sh) = sd.try_shape() {
+                    if let Some(fc) = sh.fields.get(field) {
+                        return fc.clone();
+                    }
                 }
             }
             if let Value::Shape(sh) = &obj_r {
@@ -2085,6 +2284,15 @@ impl ControlFlowValidator {
                 }
                 if let Some(p) = predicate {
                     self.validate_predicate(p)?;
+                }
+                Ok(())
+            }
+            ExprKind::Mutual(m) => {
+                for e in &m.entries {
+                    if let Some(c) = &e.constraint {
+                        self.validate_expr(c)?;
+                    }
+                    self.validate_expr(&e.value)?;
                 }
                 Ok(())
             }

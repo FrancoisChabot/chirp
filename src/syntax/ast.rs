@@ -209,6 +209,21 @@ pub struct SignatureParam {
 }
 
 #[derive(Debug, Clone)]
+pub struct MutualEntry {
+    pub span: Span,
+    pub name: String,
+    pub constraint: Option<Expr>,
+    pub value: Expr,
+}
+
+#[derive(Debug, Clone)]
+pub struct MutualDef {
+    pub origin: OriginId,
+    pub entries: Vec<MutualEntry>,
+    pub free_vars: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct TraitDef {
     pub trait_origin: OriginId,
     pub factory_origin: OriginId,
@@ -283,6 +298,7 @@ pub enum ExprKind {
         param_predicate: Option<PredicateClause>,
         result: Option<Box<Expr>>,
     },
+    Mutual(Box<MutualDef>),
     DoBlock {
         label: Option<String>,
         constraint: Option<Box<Expr>>,
@@ -662,6 +678,28 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 indent(depth + 1, out);
                 out.push_str("result:\n");
                 dump_expr(r, depth + 2, out);
+            }
+        }
+        ExprKind::Mutual(m) => {
+            let MutualDef {
+                origin,
+                entries,
+                free_vars,
+            } = m.as_ref();
+            out.push_str(&format!(
+                "Mutual(origin={origin:?}, free={free_vars:?})\n"
+            ));
+            for entry in entries {
+                indent(depth + 1, out);
+                out.push_str(&format!("entry {}:\n", entry.name));
+                if let Some(c) = &entry.constraint {
+                    indent(depth + 2, out);
+                    out.push_str("constraint:\n");
+                    dump_expr(c, depth + 3, out);
+                }
+                indent(depth + 2, out);
+                out.push_str("value:\n");
+                dump_expr(&entry.value, depth + 3, out);
             }
         }
         ExprKind::DoBlock {

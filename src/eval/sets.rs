@@ -139,6 +139,7 @@ fn belongs_inner(
         Value::Signature(sig) => analysis::check_signature_belongs(eval, candidate, sig, span),
         Value::DerefSet(ds) => belongs_deref_set(eval, candidate, &ds.0, span),
         Value::LabelSet(ls) => Ok(matches!(candidate, Value::EnumValue(ev) if ev.symbol == ls.0)),
+        Value::RecursiveSet(rs) => belongs_recursive_set(eval, candidate, rs, span),
         other => {
             // User-defined `_Set` implementation (or `_any` after registration).
             if let Some(set_trait) = eval.registry.set_trait.clone() {
@@ -173,6 +174,22 @@ fn belongs_inner(
             ))
         }
     }
+}
+
+#[inline(never)]
+fn belongs_recursive_set(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    rs: &crate::model::RecursiveSet,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let target = rs.try_target().ok_or_else(|| {
+        eval.trap_error(
+            "cannot evaluate belonging on unresolved recursive set during Phase 1",
+            span,
+        )
+    })?;
+    belongs(eval, candidate, &target, span)
 }
 
 pub fn check_trait_belongs(eval: &mut Evaluator, tr: &Rc<Trait>, cand_nat: &Nature) -> bool {
@@ -448,27 +465,45 @@ fn belongs_struct_input(
     def: &StructDef,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
+    let shape = def.try_shape().ok_or_else(|| {
+        eval.trap_error(
+            "cannot inspect unresolved recursive struct-definition during Phase 1",
+            span,
+        )
+    })?;
+    let defaults = def.try_defaults().ok_or_else(|| {
+        eval.trap_error(
+            "cannot inspect unresolved recursive struct-definition during Phase 1",
+            span,
+        )
+    })?;
+    if def.is_validating() {
+        return Err(eval.trap_error(
+            "cyclic validation of recursive struct-definition",
+            span,
+        ));
+    }
     let Value::Record(rec) = candidate else {
         return Ok(false);
     };
     // Unknown field check
     for key in rec.0.keys() {
-        if !def.shape.fields.contains_key(key) {
+        if !shape.fields.contains_key(key) {
             return Ok(false);
         }
     }
     // Build completed record
     let mut completed = BTreeMap::new();
-    for key in def.shape.fields.keys() {
+    for key in shape.fields.keys() {
         if let Some(val) = rec.0.get(key) {
             completed.insert(key.clone(), val.clone());
-        } else if let Some(dval) = def.defaults.0.get(key) {
+        } else if let Some(dval) = defaults.0.get(key) {
             completed.insert(key.clone(), dval.clone());
         } else {
             return Ok(false);
         }
     }
-    belongs_shape(eval, &Value::Record(Rc::new(Record(completed))), &def.shape, span)
+    belongs_shape(eval, &Value::Record(Rc::new(Record(completed))), &shape, span)
 }
 
 /// Built-in and user-defined `_Orderable` comparison (`int`, `char`, and `_Orderable` trait dispatch).
@@ -584,6 +619,17 @@ pub fn natures_in_set(
     budget: usize,
     span: Option<Span>,
 ) -> Result<Value, Signal> {
+    let mut visited = Vec::new();
+    natures_in_set_inner(eval, set, budget, span, &mut visited)
+}
+
+fn natures_in_set_inner(
+    eval: &mut Evaluator,
+    set: &Value,
+    budget: usize,
+    span: Option<Span>,
+    visited: &mut Vec<Value>,
+) -> Result<Value, Signal> {
     require_set(eval, set, span)?;
     if budget == 0 {
         return Ok(Value::Nature(Nature::Nature));
@@ -602,11 +648,26 @@ pub fn natures_in_set(
         Value::TupleShape(ts) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(Nature::Tuple(ts.0.len())),
         ])))),
-        Value::PredicateSet(ps) => natures_in_set(eval, ps.domain(), budget - 1, span),
+        Value::PredicateSet(ps) => natures_in_set_inner(eval, ps.domain(), budget - 1, span, visited),
+        Value::RecursiveSet(rs) => {
+            let target = rs.try_target().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot evaluate `_natures_in_set` on unresolved recursive set during Phase 1",
+                    span,
+                )
+            })?;
+            if visited.iter().any(|v| same(v, set)) {
+                return Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())));
+            }
+            visited.push(set.clone());
+            let res = natures_in_set_inner(eval, &target, budget - 1, span, visited);
+            visited.pop();
+            res
+        }
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => {
-                let na = natures_in_set(eval, a, budget - 1, span)?;
-                let nb = natures_in_set(eval, b, budget - 1, span)?;
+                let na = natures_in_set_inner(eval, a, budget - 1, span, visited)?;
+                let nb = natures_in_set_inner(eval, b, budget - 1, span, visited)?;
                 match (na, nb) {
                     (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) => {
                         let mut merged = sa.0.clone();
@@ -619,8 +680,8 @@ pub fn natures_in_set(
                 }
             }
             ComposedSet::Intersection(a, b) => {
-                let na = natures_in_set(eval, a, budget - 1, span)?;
-                let nb = natures_in_set(eval, b, budget - 1, span)?;
+                let na = natures_in_set_inner(eval, a, budget - 1, span, visited)?;
+                let nb = natures_in_set_inner(eval, b, budget - 1, span, visited)?;
                 match (na, nb) {
                     (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) => {
                         let kept: Vec<Value> = sa
@@ -717,6 +778,35 @@ pub fn belongs_range(
     if budget == 0 {
         return Ok(BelongsRange::Unknown);
     }
+    if let Value::RecursiveSet(rs_cand) = candidates {
+        if rs_cand.try_target().is_none() {
+            return Err(eval.trap_error(
+                "cannot evaluate `belongs_range` on unresolved recursive set during Phase 1",
+                span,
+            ));
+        }
+    }
+    if let Value::RecursiveSet(rs) = set {
+        let target = rs.try_target().ok_or_else(|| {
+            eval.trap_error(
+                "cannot evaluate `belongs_range` on unresolved recursive set during Phase 1",
+                span,
+            )
+        })?;
+        if eval
+            .active_belongs_range
+            .iter()
+            .any(|(s, c)| same(s, set) && same(c, candidates))
+        {
+            return Ok(BelongsRange::Unknown);
+        }
+        eval.active_belongs_range
+            .push((set.clone(), candidates.clone()));
+        let res = belongs_range(eval, &target, candidates, budget - 1, span);
+        eval.active_belongs_range.pop();
+        return res;
+    }
+
     if candidates.is_empty_enumerated_set() {
         return Ok(BelongsRange::AlwaysFalse);
     }
@@ -1838,8 +1928,38 @@ pub fn try_subset(
 
     // StructDef `a` vs Shape `b`
     if let (Value::Nature(Nature::Struct(def)), Value::Shape(sb)) = (a, b) {
-        if shape_subset_shape(eval, &def.shape, sb, budget - 1, span)? == Some(true) {
+        let shape = def.try_shape().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive struct-definition during Phase 1",
+                span,
+            )
+        })?;
+        if shape_subset_shape(eval, &shape, sb, budget - 1, span)? == Some(true) {
             return Ok(Some(true));
+        }
+    }
+
+    // RecursiveSet unwrapping
+    if let Value::RecursiveSet(rs) = a {
+        let target = rs.try_target().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive set during Phase 1",
+                span,
+            )
+        })?;
+        if let Some(ans) = try_subset(eval, &target, b, budget - 1, span)? {
+            return Ok(Some(ans));
+        }
+    }
+    if let Value::RecursiveSet(rs) = b {
+        let target = rs.try_target().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive set during Phase 1",
+                span,
+            )
+        })?;
+        if let Some(ans) = try_subset(eval, a, &target, budget - 1, span)? {
+            return Ok(Some(ans));
         }
     }
 

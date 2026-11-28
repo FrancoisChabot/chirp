@@ -60,7 +60,7 @@ let pub span_len(item: Spanned): u64 => item.span.end - item.span.start;
 let pub TokenKind = enum {
     // Keywords
     Let, Pub, Mut, Final,
-    Struct, Enum, Shape, Fn, Sig, Rec, Trait, Impl,
+    Struct, Enum, Shape, Fn, Sig, Mutual, Trait, Impl,
     Do, If, Else, Match,
     For, While, Break, Continue, Return,
 
@@ -207,7 +207,7 @@ let classify_word(word: string): TokenKind match (word) {
     "shape"       -> TokenKind.Shape,
     "fn"          -> TokenKind.Fn,
     "sig"         -> TokenKind.Sig,
-    "rec"         -> TokenKind.Rec,
+    "mutual"      -> TokenKind.Mutual,
     "trait"       -> TokenKind.Trait,
     "impl"        -> TokenKind.Impl,
     "do"          -> TokenKind.Do,

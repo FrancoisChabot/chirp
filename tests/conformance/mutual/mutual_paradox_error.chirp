@@ -1,0 +1,5 @@
+// Unguarded recursive set `R = ~R` diverges (traps on depth limit) when tested.
+let R = mutual {
+    R = ~R,
+}.R;
+let b = 1 ∈ R;

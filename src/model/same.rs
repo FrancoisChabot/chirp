@@ -1,9 +1,29 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use crate::model::nature::{EnumDef, Nature, StructDef};
+use crate::model::nature::{EnumDef, Nature, RecursiveKey, StructDef};
 use crate::model::set::{ComposedSet, Record, Shape};
 use crate::model::value::{Computation, Value};
+
+pub fn same_recursive_key(a: &RecursiveKey, b: &RecursiveKey) -> bool {
+    a.group_origin == b.group_origin
+        && a.field == b.field
+        && a.captures.len() == b.captures.len()
+        && a.captures
+            .iter()
+            .zip(b.captures.iter())
+            .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
+}
+
+fn hash_recursive_key<H: Hasher>(k: &RecursiveKey, state: &mut H) {
+    k.group_origin.hash(state);
+    k.field.hash(state);
+    k.captures.len().hash(state);
+    for (n, v) in k.captures.iter() {
+        n.hash(state);
+        same_hash(v, state);
+    }
+}
 
 /// Intrinsic non-overridable Chirp sameness (`==` / `_same`).
 ///
@@ -71,6 +91,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::StructInputSet(x), Value::StructInputSet(y)) => same_struct_def(&x.0, &y.0),
         (Value::DerefSet(x), Value::DerefSet(y)) => same(&x.0, &y.0),
         (Value::LabelSet(x), Value::LabelSet(y)) => x.0 == y.0,
+        (Value::RecursiveSet(x), Value::RecursiveSet(y)) => same_recursive_key(&x.key, &y.key),
         (Value::UniversalSet, Value::UniversalSet) => true,
         _ => false,
     }
@@ -98,6 +119,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::StructInputSet, Nature::StructInputSet)
         | (Nature::DerefSet, Nature::DerefSet)
         | (Nature::LabelSet, Nature::LabelSet)
+        | (Nature::RecursiveSet, Nature::RecursiveSet)
         | (Nature::UniversalSet, Nature::UniversalSet) => true,
         (Nature::Tuple(na), Nature::Tuple(nb)) => na == nb,
         (Nature::Struct(sa), Nature::Struct(sb)) => same_struct_def(sa, sb),
@@ -108,7 +130,24 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
 }
 
 pub fn same_struct_def(a: &StructDef, b: &StructDef) -> bool {
-    a.origin == b.origin && same_shape(&a.shape, &b.shape) && same_record(&a.defaults, &b.defaults)
+    match (a, b) {
+        (
+            StructDef::Standard {
+                origin: oa,
+                shape: sa,
+                defaults: da,
+            },
+            StructDef::Standard {
+                origin: ob,
+                shape: sb,
+                defaults: db,
+            },
+        ) => oa == ob && same_shape(sa, sb) && same_record(da, db),
+        (StructDef::Recursive { key: ka, .. }, StructDef::Recursive { key: kb, .. }) => {
+            same_recursive_key(ka, kb)
+        }
+        _ => false,
+    }
 }
 
 pub fn same_enum_def(a: &EnumDef, b: &EnumDef) -> bool {
@@ -236,6 +275,10 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 && ca.len() == cb.len()
                 && ca.iter().zip(cb.iter()).all(|(va, vb)| same(va, vb))
         }
+        (
+            Computation::RecursiveKnot { key: ka, .. },
+            Computation::RecursiveKnot { key: kb, .. },
+        ) => same_recursive_key(ka, kb),
         _ => false,
     }
 }
@@ -387,6 +430,10 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             22u8.hash(state);
             ls.0.hash(state);
         }
+        Value::RecursiveSet(rs) => {
+            26u8.hash(state);
+            hash_recursive_key(&rs.key, state);
+        }
         Value::UniversalSet => 21u8.hash(state),
         Value::Tuple(items) => {
             23u8.hash(state);
@@ -426,6 +473,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::StructInputSet => 15u8.hash(state),
         Nature::DerefSet => 16u8.hash(state),
         Nature::LabelSet => 21u8.hash(state),
+        Nature::RecursiveSet => 25u8.hash(state),
         Nature::UniversalSet => 20u8.hash(state),
         Nature::Tuple(n) => {
             22u8.hash(state);
@@ -448,9 +496,22 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
 }
 
 fn hash_struct_def<H: Hasher>(s: &StructDef, state: &mut H) {
-    s.origin.hash(state);
-    hash_shape(&s.shape, state);
-    hash_record(&s.defaults, state);
+    match s {
+        StructDef::Standard {
+            origin,
+            shape,
+            defaults,
+        } => {
+            0u8.hash(state);
+            origin.hash(state);
+            hash_shape(shape, state);
+            hash_record(defaults, state);
+        }
+        StructDef::Recursive { key, .. } => {
+            1u8.hash(state);
+            hash_recursive_key(key, state);
+        }
+    }
 }
 
 fn hash_enum_def<H: Hasher>(e: &EnumDef, state: &mut H) {
@@ -535,6 +596,10 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             for v in captures {
                 same_hash(v, state);
             }
+        }
+        Computation::RecursiveKnot { key, .. } => {
+            3u8.hash(state);
+            hash_recursive_key(key, state);
         }
     }
 }

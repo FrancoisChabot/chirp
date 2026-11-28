@@ -300,6 +300,65 @@ The execution model provides the following intrinsic definition-factory operatio
 - Origin resolution follows the same rule as `_make_struct`: omitting `origin` mints a fresh *origin* (impure generative *side-effect*); supplying `origin ∈ _origin` uses it directly (*pure*).
 - Yields the *trait* (of *nature* `_trait`) with `(origin, factory)`.
 
+## Recursive groups
+
+### Entry kinds
+
+Each entry `k [: C_k] = rhs_k` of a `mutual { ... }` expression is classified statically into one of three kinds before any expression in the group is evaluated:
+
+- **`_struct_nature`**: `rhs_k` is syntactically a `struct { ... }` literal. A `_struct_nature` entry MUST NOT declare a `: C_k` *constraint*.
+- **`_lambda`**: `rhs_k` is syntactically a lambda literal (control-bodied or arrow-bodied `fn(...) ...`).
+- **`_Set`**: any other expression `rhs_k`.
+
+> [!Note]
+> Syntactic classification before evaluation is required because an entry's `: C_k` *constraint* may itself reference sibling knots (for example `eval : sig(e: Expr -> int) = ...`). A `_struct_nature` entry must be a direct `struct { ... }` literal so that the knot *itself* is the *struct-definition* rather than an alias of a separately minted *nature*. Non-set, non-struct, non-lambda *values* (such as integers or records) cannot form recursive knots and belong in ordinary `let` *bindings* outside `mutual`.
+
+### Evaluating a recursive group
+
+Evaluating a `mutual { ... }` expression resolves the *recursive group* eagerly in four phases before yielding its resulting *record*:
+
+1. **Capture and mint:**
+   - Capture every outer *binding* referenced anywhere inside the `mutual` expression by value (as in *computation* capture).
+   - Mint one unresolved knot *value* for each declared field identifier `k` according to its static kind (`_struct_nature`, `_lambda`, or `_Set`), each carrying `(group_origin, k)` as its *origin* and the captured values as its compared components.
+   - Bind all declared field identifiers in a fresh inner scope as *immutable* *bindings* holding their respective knot *values* (shadowing any outer *bindings* of the same names).
+2. **Phase 1 — Evaluate formation descriptors:**
+   - Evaluate the formation-time expressions of every entry in source order within the group scope. All formation-time evaluation MUST be *pure* (no *side-effects*), and when the *trait registry* is open MUST yield *same* descriptors across every permitted registry extension ([Registry stability of constraints](#registry-stability-of-constraints)).
+   - While Phase 1 is in progress, knot *values* MAY be passed to *pure* helpers (such as `Vec(Node)` or `_make_struct(..., origin=...)`), compared for *sameness*, placed in composite *values*, and captured by *computations*. (`_natures_in_set(S)` on a knot *struct-definition* `S` is `{S}` immediately without inspecting `S`'s slots.)
+   - Performing any operation during Phase 1 that inspects the unresolved internals of a knot *value* whose *recursive group* is still in progress—*invoking* a knot *computation* or querying its `param_space`, `param_defaults`, or `result_space`; constructing a *struct-value* of a knot *struct-definition* or querying its *shape* or defaults; or evaluating `belongs`, `belongs_range`, or `_natures_in_set` on a knot *recursive set*—is an **error**.
+   - For each `_struct_nature` entry `k = struct { ... }`: evaluate its slot *constraints*, slot defaults, and optional `| predicate` to form `(shape_k, defaults_k)` without minting a separate *struct-definition*.
+   - For each `_Set` entry `k [: C_k] = rhs_k`: evaluate `C_k` if present (defaulting to `_Set`; MUST yield a *set*) and evaluate `rhs_k` (MUST yield a *set* `T_k`).
+   - For each `_lambda` entry `k [: C_k] = fn(...) ...`: evaluate `C_k` if present (MUST yield a *behavioral callable constraint*: `_Callable`, `_pure_fn`, a *signature*, or an intersection (`∩`) of *behavioral callable constraints*), and form the *computation* `target_k` (evaluating its parameter *shape*, defaults, and any inline result *constraint*, without executing its body).
+   - Divergence, **panic**, or an **error** during Phase 1 propagates to the caller.
+3. **Phase 2 — Resolve and validate structs and sets:**
+   - Attach `(shape_k, defaults_k)` to each `_struct_nature` knot and target `T_k` to each `_Set` knot.
+   - Validate each `_struct_nature` and `_Set` entry in source order:
+     - For each `_struct_nature` entry `k`: every entry in `defaults_k` MUST *belong* to its slot's *constraint* (satisfying registry stability when the *trait registry* is open). Any validation step that requires the successful completion of its own pending validation is an **error**.
+     - For each `_Set` entry `k`: the resolved *recursive set* knot `k` MUST *belong* to `C_k` (satisfying registry stability when the *trait registry* is open).
+4. **Phase 3 — Resolve and validate computations:**
+   - Attach `target_k` to each `_lambda` knot `k`.
+   - With all `_struct_nature` shapes/defaults and `_Set` targets now resolved and inspectable, let `G` map each `_lambda` entry `j` to its declared *behavioral callable constraint* `C_j`:
+     - If entry `j` declared `: C_j`, use `C_j`.
+     - Otherwise, if `target_j` carries an inline result *constraint* `R_j` ([Forming and invoking a result-constrained lambda](#forming-and-invoking-a-result-constrained-lambda)), `C_j` is the intersection of the *signatures* admitted by `target_j`'s parameter space and defaults with result *constraint* `R_j`.
+     - Otherwise, `j` has no declared behavioral callable constraint (see [Establishing facts for recursive definitions](#establishing-facts-for-recursive-definitions)).
+   - For each `_lambda` entry `k` in source order that has a behavioral callable constraint `C_k`, `target_k` MUST be established to *belong* to `C_k` under the inductive assumption that each `_lambda` knot `j` with a declared constraint *belongs* to `C_j` (and satisfying registry stability when the *trait registry* is open).
+5. **Yield:**
+   - Once all phases succeed, yield the *record* mapping each declared field identifier `k` to its resolved knot *value*.
+
+> [!Note]
+> - Separating Phase 2 (structs and sets) from Phase 3 (computations) ensures that validating a mutually recursive function such as `eval` can inspect `Expr`'s resolved union (for `match` exhaustiveness) and `Add`/`Neg`'s resolved slots (for `e.left`, `e.right`, `e.inner`), while still preventing Phase 1 descriptor formation from observing any unresolved knot.
+> - Formation-time purity applies only to evaluating the descriptors in Phase 1; the executable body of a `_lambda` entry MAY perform *side-effects* when later *invoked* unless it is constrained to `_pure_fn`.
+
+### Establishing facts for recursive definitions
+
+- **Inductive callable proof:**
+  - Because *signatures* constrain only *invocations* that complete normally ([Signatures](01_data_model.md#signatures)), assuming `j ∈ C_j` for each constrained `_lambda` entry `j` while establishing `target_k ∈ C_k` is sound by induction on call depth and requires no termination proof.
+- **Unannotated recursive computations:**
+  - For a `_lambda` entry with no declared `: C_k` (and no inline result *constraint*), an analyzer MAY propose a candidate *result constraint* `R` over an argument subset `P` (for example by evaluating non-recursive branches from initial range `{}`, widening yielded *values* to their intrinsic *natures*, and verifying that the body's *value-range* under `k ∈ _make_signature(input=P, result=R)` is a *subset* of `R` with valid self-call arguments). Any `R` verified by this inductive check is a sound *value-range* over `P`; if no tighter bound is established, `_any` remains a valid conservative *value-range*.
+- **Purity of recursive computations:**
+  - A subset of `_lambda` entries in a *recursive group* is *pure* if, assuming `j ∈ _pure_fn` for every `j` in that subset, each corresponding `target_j` is established *pure*.
+- **Belonging ranges on *recursive sets*:**
+  - Evaluating `belongs_range` on a *recursive set* `S` (with target `T`) MAY track active `(S, candidates)` queries and yield `{true, false}` upon encountering a cycle or resource limit.
+
 ## Establishing facts
 
 When a rule requires establishing a fact, an implementation MAY use any sound proof. Every implementation MUST recognize the proofs required by the proof floor defined by higher layers. Replacing a prescribed evaluation with a proof MUST preserve its observable behavior, including side effects, divergence, **panic**, and **error**.

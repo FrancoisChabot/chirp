@@ -1,0 +1,2 @@
+// Empty `mutual {}` is a syntax error.
+let x = mutual {};

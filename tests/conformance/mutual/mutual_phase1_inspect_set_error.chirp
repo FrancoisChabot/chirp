@@ -1,0 +1,5 @@
+// Testing belonging on an unresolved recursive set knot during Phase 1 is an error.
+let g = mutual {
+    R = int ∪ R,
+    S = if (1 ∈ R) { int } else { string },
+};

@@ -1,0 +1,5 @@
+// Invoking an unresolved lambda knot during Phase 1 is an error.
+let g = mutual {
+    f = fn(x: int) => int,
+    S = f(1),
+};

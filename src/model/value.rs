@@ -1,13 +1,14 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
 use crate::model::bigint::ChirpInt;
 use crate::model::codepoint::{ChirpString, CodePoint};
-use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
+use crate::model::nature::{EnumDef, FiniteNature, Nature, RecursiveKey, StructDef};
 use crate::model::set::{
-    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeSet, Record, Shape,
-    Signature, TupleShape, StructInputSet,
+    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeSet, Record, RecursiveSet,
+    Shape, Signature, StructInputSet, TupleShape,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -321,39 +322,98 @@ pub enum Computation {
         param_defaults: Rc<Record>,
         captures: Vec<Value>,
     },
+    RecursiveKnot {
+        key: RecursiveKey,
+        target: Rc<RefCell<Option<Rc<Computation>>>>,
+        declared_constraint: Rc<RefCell<Option<Value>>>,
+    },
 }
 
 impl Computation {
+    pub fn new_recursive_knot(key: RecursiveKey) -> Self {
+        Self::RecursiveKnot {
+            key,
+            target: Rc::new(RefCell::new(None)),
+            declared_constraint: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    pub fn resolve_knot(&self, resolved: Rc<Computation>) {
+        if let Computation::RecursiveKnot { target, .. } = self {
+            *target.borrow_mut() = Some(resolved);
+        }
+    }
+
+    pub fn set_declared_constraint(&self, constraint: Option<Value>) {
+        if let Computation::RecursiveKnot {
+            declared_constraint,
+            ..
+        } = self
+        {
+            *declared_constraint.borrow_mut() = constraint;
+        }
+    }
+
+    pub fn declared_constraint(&self) -> Option<Value> {
+        match self {
+            Computation::RecursiveKnot {
+                declared_constraint,
+                ..
+            } => declared_constraint.borrow().clone(),
+            _ => None,
+        }
+    }
+
+    pub fn try_target(&self) -> Option<Rc<Computation>> {
+        match self {
+            Computation::RecursiveKnot { target, .. } => target.borrow().clone(),
+            _ => None,
+        }
+    }
+
     pub fn origin(&self) -> OriginId {
         match self {
             Computation::UserLambda { origin, .. }
             | Computation::PredicateLambda { origin, .. }
             | Computation::Native { origin, .. } => *origin,
+            Computation::RecursiveKnot { key, .. } => key.group_origin,
         }
     }
 
-    pub fn param_space(&self) -> &Rc<Shape> {
+    pub fn try_param_space(&self) -> Option<Rc<Shape>> {
         match self {
             Computation::UserLambda { param_space, .. }
             | Computation::PredicateLambda { param_space, .. }
-            | Computation::Native { param_space, .. } => param_space,
+            | Computation::Native { param_space, .. } => Some(param_space.clone()),
+            Computation::RecursiveKnot { target, .. } => target
+                .borrow()
+                .as_ref()
+                .and_then(|t| t.try_param_space()),
         }
     }
 
-    pub fn param_defaults(&self) -> Option<&Rc<Record>> {
+    pub fn try_param_defaults(&self) -> Option<Rc<Record>> {
         match self {
             Computation::UserLambda { param_defaults, .. }
-            | Computation::Native { param_defaults, .. } => Some(param_defaults),
-            Computation::PredicateLambda { .. } => None,
+            | Computation::Native { param_defaults, .. } => Some(param_defaults.clone()),
+            Computation::PredicateLambda { .. } => Some(Rc::new(Record::empty())),
+            Computation::RecursiveKnot { target, .. } => target
+                .borrow()
+                .as_ref()
+                .and_then(|t| t.try_param_defaults()),
         }
     }
 
-    pub fn result_constraint(&self) -> Option<&Value> {
+    pub fn result_constraint(&self) -> Option<Value> {
         match self {
             Computation::UserLambda {
                 result_constraint, ..
-            } => result_constraint.as_deref(),
+            } => result_constraint.as_deref().cloned(),
             Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
+            Computation::RecursiveKnot { target, .. } => target
+                .borrow()
+                .as_ref()
+                .and_then(|t| t.result_constraint()),
         }
     }
 }
@@ -413,6 +473,7 @@ pub enum Value {
     StructInputSet(Rc<StructInputSet>),
     DerefSet(Rc<DerefSet>),
     LabelSet(Rc<LabelSet>),
+    RecursiveSet(Rc<RecursiveSet>),
     UniversalSet,
 }
 
@@ -443,6 +504,7 @@ impl Value {
             Value::StructInputSet(_) => Nature::StructInputSet,
             Value::DerefSet(_) => Nature::DerefSet,
             Value::LabelSet(_) => Nature::LabelSet,
+            Value::RecursiveSet(_) => Nature::RecursiveSet,
             Value::UniversalSet => Nature::UniversalSet,
         }
     }
@@ -495,6 +557,9 @@ impl fmt::Display for Value {
             Value::Trait(t) => write!(f, "trait@{}", t.origin),
             Value::Computation(c) => match c.as_ref() {
                 Computation::Native { id, .. } => write!(f, "<native {}>", id.name()),
+                Computation::RecursiveKnot { key, .. } => {
+                    write!(f, "<lambda@{}.{}>", key.group_origin, key.field)
+                }
                 _ => write!(f, "<lambda@{}>", c.origin()),
             },
             Value::Origin(id) => write!(f, "<origin:{id}>"),
@@ -577,6 +642,9 @@ impl fmt::Display for Value {
             Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
             Value::DerefSet(inner) => write!(f, "@{}", inner.0),
             Value::LabelSet(ls) => write!(f, ".{}", ls.0),
+            Value::RecursiveSet(rs) => {
+                write!(f, "rec_set@{}.{}", rs.key.group_origin, rs.key.field)
+            }
             Value::UniversalSet => write!(f, "_any"),
         }
     }

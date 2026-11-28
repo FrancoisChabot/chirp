@@ -1,0 +1,7 @@
+// Phase 1 formation evaluation must be pure (no side effects).
+let g = mutual {
+    S = do {
+        _print("nope");
+        int
+    },
+};

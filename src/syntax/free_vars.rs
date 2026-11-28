@@ -312,6 +312,30 @@ impl FreeVarCollector {
                     self.visit_expr(r);
                 }
             }
+            ExprKind::Mutual(m) => {
+                let saved_scopes = std::mem::take(&mut self.scopes);
+                let mut mutual_scope = BTreeSet::new();
+                for entry in m.entries.iter() {
+                    mutual_scope.insert(entry.name.clone());
+                }
+                self.scopes.push(mutual_scope);
+                self.free.push(BTreeSet::new());
+
+                for entry in &mut m.entries {
+                    if let Some(c) = &mut entry.constraint {
+                        self.visit_expr(c);
+                    }
+                    self.visit_expr(&mut entry.value);
+                }
+
+                let captured = self.free.pop().unwrap_or_default();
+                self.scopes = saved_scopes;
+
+                m.free_vars = captured.iter().cloned().collect();
+                for name in captured {
+                    self.record_ref(&name);
+                }
+            }
             ExprKind::DoBlock {
                 constraint,
                 entries,

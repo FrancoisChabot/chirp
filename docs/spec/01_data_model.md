@@ -292,7 +292,7 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 
 ### Set natures
 
-Enumerated sets, shapes, signatures, and dereference sets each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).
+Enumerated sets, shapes, signatures, dereference sets, and recursive sets each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).
 
 #### Enumerated sets
 
@@ -427,3 +427,34 @@ A *struct-value* is a *value* whose *nature* is a *struct-definition*.
 #### Construction
 
 For a *struct-definition* `S` and a *record* `fields`, constructing a *struct-value* of `S` from `fields` completes and validates `fields` against `S`'s *shape* and defaults (see [Record completion](02_exec_model.md#record-completion)). On success, construction yields the corresponding *struct-value* of `S`; otherwise construction has the same failure outcome (**error**, divergence, or **panic**).
+
+## Recursive groups
+
+A *recursive group* defines a finite, non-empty collection of mutually referential *values*—each a *struct-definition*, a *computation*, or a *recursive set*—keyed by unique field identifiers.
+
+- Every *recursive group* has:
+  - A syntactic *origin* identifying the `mutual { ... }` definition site.
+  - A sequence of *captured values* in a fixed order for that *origin*, one per outer *binding* referenced by the group (captured by value when the group is formed).
+- Each *value* defined by a *recursive group* uses [sameness by origin and components](#sameness-by-origin-and-components):
+  - Its *origin* is the group's *origin* paired with its field identifier (distinct entries of the same group have distinct *origins*, and *origins* of *recursive group* entries are disjoint from all other definitions).
+  - Its compared components are the group's sequence of *captured values*.
+- Once resolved:
+  - A `_struct_nature` entry is a *struct-definition* (whose intrinsic *nature* is `_nature`) with the underlying *shape* and slot defaults supplied by [group resolution](02_exec_model.md#evaluating-a-recursive-group).
+  - A `_lambda` entry has the built-in *computation nature* (`_lambda`), sharing the `param_space`, `param_defaults`, *value-ranges*, and *invocation* behavior of its resolved target *computation*.
+  - A `_Set` entry is a *recursive set* (see below).
+
+> [!Note]
+> - Distinct `mutual { ... }` expressions in source code have distinct *origins* and therefore produce non-*same* definitions even if their bodies are identical. Calling a pure parameterized function such as `RoseTree(u8)` twice evaluates the same `mutual` *origin* with the *same* captured value `u8` and therefore yields the *same* *struct-definition*.
+> - Every *struct-value* of any *struct-definition* is constructed bottom-up from already-constructed *values*, so *struct-values* and *records* never form runtime cycles.
+
+### Recursive sets
+
+A *recursive set* is a *value* of the built-in *recursive-set nature*, which *implements* the *set trait*.
+
+- Every *recursive set* arises from a `_Set`-kinded entry of a *recursive group* and resolves to a target *set* `T`.
+- Mathematical belonging: a *value* `v` *belongs* to a *recursive set* `S` if and only if testing `v` against `S` completes normally with `true`.
+- Testing whether `v` *belongs* to `S` tests whether `v` *belongs* to `S`'s resolved target *set* `T` and has the same outcome (`true`, `false`, divergence, **panic**, or **error**).
+- Two *recursive sets* are the *same* under the [recursive group](#recursive-groups) origin-and-components rule.
+
+> [!Note]
+> Defining mathematical belonging for a *recursive set* via normal completion with `true`—matching user-defined sets ([Sets](#sets)) and *predicate sets* ([03_core_language.md](03_core_language.md#predicate-sets))—keeps unguarded or contravariant self-references free of paradox: if `R` resolves to `~R`, testing `v ∈ R` diverges so `R` is *coextensive* with `{}`; if `BadFn` resolves to `sig(x: BadFn -> {})`, testing a candidate callable triggers an undecided belonging **error** rather than a classical contradiction.

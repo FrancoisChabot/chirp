@@ -149,15 +149,23 @@ pub fn resolve_callable_params(
 
     match callee {
         Value::Computation(c) => {
-            let defaults = c
-                .param_defaults()
-                .cloned()
-                .unwrap_or_else(|| Rc::new(Record::empty()));
-            Ok((c.param_space().clone(), defaults))
+            let ps = c.try_param_space().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
+            let defaults = c.try_param_defaults().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
+            Ok((ps, defaults))
         }
         Value::Nature(nat) => Ok((
-            Rc::new(construction_args_shape(nat)),
-            Rc::new(construction_defaults_record(nat)),
+            Rc::new(construction_args_shape(eval, nat, span)?),
+            Rc::new(construction_defaults_record(eval, nat, span)?),
         )),
         other => Err(eval.trap_error(
             format!("value of nature {} is not callable", other.nature()),
@@ -166,10 +174,26 @@ pub fn resolve_callable_params(
     }
 }
 
-pub fn construction_args_shape(nat: &Nature) -> Shape {
+pub fn construction_args_shape(
+    eval: &Evaluator,
+    nat: &Nature,
+    span: Option<Span>,
+) -> Result<Shape, Signal> {
     let mut fields = BTreeMap::new();
     match nat {
         Nature::Struct(def) => {
+            if def.try_shape().is_none() {
+                return Err(eval.trap_error(
+                    "cannot inspect unresolved recursive struct-definition during Phase 1",
+                    span,
+                ));
+            }
+            if def.is_validating() {
+                return Err(eval.trap_error(
+                    "cyclic validation of recursive struct-definition",
+                    span,
+                ));
+            }
             fields.insert(
                 "fields".to_string(),
                 Value::StructInputSet(Rc::new(StructInputSet(def.clone()))),
@@ -183,26 +207,44 @@ pub fn construction_args_shape(nat: &Nature) -> Shape {
             );
         }
     }
-    Shape {
+    Ok(Shape {
         fields,
         predicate: None,
-    }
+    })
 }
 
-pub fn construction_defaults_record(nat: &Nature) -> Record {
+pub fn construction_defaults_record(
+    eval: &Evaluator,
+    nat: &Nature,
+    span: Option<Span>,
+) -> Result<Record, Signal> {
     if let Nature::Struct(def) = nat {
-        let all_defaulted = def
-            .shape
-            .fields
-            .keys()
-            .all(|k| def.defaults.0.contains_key(k));
-        if all_defaulted && def.shape.predicate.is_none() {
+        let shape = def.try_shape().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive struct-definition during Phase 1",
+                span,
+            )
+        })?;
+        let defaults = def.try_defaults().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive struct-definition during Phase 1",
+                span,
+            )
+        })?;
+        if def.is_validating() {
+            return Err(eval.trap_error(
+                "cyclic validation of recursive struct-definition",
+                span,
+            ));
+        }
+        let all_defaulted = shape.fields.keys().all(|k| defaults.0.contains_key(k));
+        if all_defaulted && shape.predicate.is_none() {
             let mut m = BTreeMap::new();
             m.insert("fields".to_string(), Value::Record(Rc::new(Record::empty())));
-            return Record(m);
+            return Ok(Record(m));
         }
     }
-    Record::empty()
+    Ok(Record::empty())
 }
 
 /// Calls `callee` with `args` (empty, single unnamed, or named arguments).
@@ -279,14 +321,15 @@ pub fn invoke_value_direct(
 
     match callee {
         Value::Computation(comp) => {
+            let ps = comp.try_param_space().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot invoke unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
             // Check argument belongs to parameter space under Strict stability.
             eval.stability.push(StabilityMode::Strict);
-            let ok = sets::belongs(
-                eval,
-                &arg_record,
-                &Value::Shape(comp.param_space().clone()),
-                span,
-            );
+            let ok = sets::belongs(eval, &arg_record, &Value::Shape(ps), span);
             let stab = eval.stability.finish_strict(span);
             if !ok? {
                 return Err(eval.trap_error(
@@ -298,7 +341,7 @@ pub fn invoke_value_direct(
             invoke_computation_raw(eval, comp, arg_record, span)
         }
         Value::Nature(nat) => {
-            let space = construction_args_shape(nat);
+            let space = construction_args_shape(eval, nat, span)?;
             eval.stability.push(StabilityMode::Strict);
             let ok = sets::belongs(eval, &arg_record, &Value::Shape(Rc::new(space)), span);
             let stab = eval.stability.finish_strict(span);
@@ -529,55 +572,7 @@ pub fn invoke_computation_raw(
             param_space,
             captures,
             expr,
-        } => {
-            let Value::Record(rec) = &arg_record else {
-                return Err(eval.trap_error("expected record argument for predicate", span));
-            };
-            eval.call_stack.push(StackFrame {
-                name: format!("predicate@{origin}"),
-                span,
-            });
-            eval.env.push_frame();
-            for (cname, cval) in captures {
-                eval.env.declare_internal(
-                    cname.clone(),
-                    Binding {
-                        value: cval.clone(),
-                        constraint: Value::Nature(cval.nature()),
-                        is_mut: false,
-                        is_final: false,
-                        is_pub: false,
-                    },
-                );
-            }
-            for (pname, pconstraint) in &param_space.fields {
-                let pval = rec
-                    .0
-                    .get(pname)
-                    .ok_or_else(|| eval.trap_error(format!("missing field `{pname}`"), span))?
-                    .clone();
-                eval.env.declare_internal(
-                    pname.clone(),
-                    Binding {
-                        value: pval,
-                        constraint: pconstraint.clone(),
-                        is_mut: false,
-                        is_final: false,
-                        is_pub: false,
-                    },
-                );
-            }
-
-            let res = eval.eval_value(expr).map(Completion::Value);
-            eval.env.pop_frame();
-            eval.call_stack.pop();
-            match res {
-                Err(sig @ (Signal::Return(_) | Signal::Break(_) | Signal::Continue(_))) => {
-                    Err(Signal::Trap(eval.finish_trap(sig)))
-                }
-                other => other,
-            }
-        }
+        } => invoke_predicate_lambda(eval, *origin, param_space, captures, expr, arg_record, span),
         Computation::Native { id, captures, .. } => {
             eval.call_stack.push(StackFrame {
                 name: id.name().to_string(),
@@ -587,7 +582,85 @@ pub fn invoke_computation_raw(
             eval.call_stack.pop();
             res
         }
+        Computation::RecursiveKnot { target, .. } => {
+            invoke_recursive_knot(eval, target, arg_record, span)
+        }
     }
+}
+
+#[inline(never)]
+fn invoke_predicate_lambda(
+    eval: &mut Evaluator,
+    origin: crate::syntax::OriginId,
+    param_space: &Shape,
+    captures: &[(String, Value)],
+    expr: &crate::syntax::ast::Expr,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    let Value::Record(rec) = &arg_record else {
+        return Err(eval.trap_error("expected record argument for predicate", span));
+    };
+    eval.call_stack.push(StackFrame {
+        name: format!("predicate@{origin}"),
+        span,
+    });
+    eval.env.push_frame();
+    for (cname, cval) in captures {
+        eval.env.declare_internal(
+            cname.clone(),
+            Binding {
+                value: cval.clone(),
+                constraint: Value::Nature(cval.nature()),
+                is_mut: false,
+                is_final: false,
+                is_pub: false,
+            },
+        );
+    }
+    for (pname, pconstraint) in &param_space.fields {
+        let pval = rec
+            .0
+            .get(pname)
+            .ok_or_else(|| eval.trap_error(format!("missing field `{pname}`"), span))?
+            .clone();
+        eval.env.declare_internal(
+            pname.clone(),
+            Binding {
+                value: pval,
+                constraint: pconstraint.clone(),
+                is_mut: false,
+                is_final: false,
+                is_pub: false,
+            },
+        );
+    }
+
+    let res = eval.eval_value(expr).map(Completion::Value);
+    eval.env.pop_frame();
+    eval.call_stack.pop();
+    match res {
+        Err(sig @ (Signal::Return(_) | Signal::Break(_) | Signal::Continue(_))) => {
+            Err(Signal::Trap(eval.finish_trap(sig)))
+        }
+        other => other,
+    }
+}
+
+#[inline(never)]
+fn invoke_recursive_knot(
+    eval: &mut Evaluator,
+    target: &std::cell::RefCell<Option<Rc<Computation>>>,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    let resolved = target.borrow().clone().ok_or_else(|| {
+        eval.trap_error(
+            "cannot invoke unresolved recursive computation during Phase 1",
+            span,
+        )
+    })?;
+    invoke_computation_raw(eval, &resolved, arg_record, span)
 }
 
 pub(crate) fn construct_struct_from_fields(
@@ -596,7 +669,25 @@ pub(crate) fn construct_struct_from_fields(
     fields: &BTreeMap<String, Value>,
     span: Option<Span>,
 ) -> Result<Rc<StructValue>, Signal> {
-    let completed = record_completion(eval, &def.shape, &def.defaults, fields, span)?;
+    let shape = def.try_shape().ok_or_else(|| {
+        eval.trap_error(
+            "cannot construct unresolved recursive struct-definition during Phase 1",
+            span,
+        )
+    })?;
+    let defaults = def.try_defaults().ok_or_else(|| {
+        eval.trap_error(
+            "cannot construct unresolved recursive struct-definition during Phase 1",
+            span,
+        )
+    })?;
+    if def.is_validating() {
+        return Err(eval.trap_error(
+            "cyclic validation of recursive struct-definition",
+            span,
+        ));
+    }
+    let completed = record_completion(eval, &shape, &defaults, fields, span)?;
     Ok(Rc::new(StructValue {
         def: def.clone(),
         members: completed.0,
@@ -637,6 +728,24 @@ fn invoke_native(
     let Value::Record(rec) = &arg_record else {
         return Err(eval.trap_error("expected record argument for native call", span));
     };
+    if eval.pure_eval_depth > 0
+        && !id.is_pure()
+        && !matches!(
+            id,
+            NativeId::ComputeInvoke
+                | NativeId::NaturesMakeStruct
+                | NativeId::NaturesMakeEnum
+                | NativeId::TraitsMake
+        )
+    {
+        return Err(eval.trap_error(
+            format!(
+                "side-effecting operation `{}` is not permitted during pure `mutual` Phase 1 formation",
+                id.name()
+            ),
+            span,
+        ));
+    }
     match id {
         NativeId::ValuesSame => {
             let l = rec.0.get("left").unwrap();
@@ -659,7 +768,7 @@ fn invoke_native(
                 return Err(eval.trap_error("expected a nature", span));
             };
             Ok(Completion::Value(Value::Shape(Rc::new(
-                construction_args_shape(n),
+                construction_args_shape(eval, n, span)?,
             ))))
         }
         NativeId::NaturesConstructionDefaults => {
@@ -668,7 +777,7 @@ fn invoke_native(
                 return Err(eval.trap_error("expected a nature", span));
             };
             Ok(Completion::Value(Value::Record(Rc::new(
-                construction_defaults_record(n),
+                construction_defaults_record(eval, n, span)?,
             ))))
         }
         NativeId::NaturesResultSpace => {
@@ -1150,17 +1259,25 @@ fn invoke_native(
             let Value::Computation(comp) = target else {
                 return Err(eval.trap_error("expected a lambda", span));
             };
-            Ok(Completion::Value(Value::Shape(comp.param_space().clone())))
+            let ps = comp.try_param_space().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
+            Ok(Completion::Value(Value::Shape(ps)))
         }
         NativeId::ComputeLambdaParamDefaults => {
             let target = rec.0.values().next().unwrap();
             let Value::Computation(comp) = target else {
                 return Err(eval.trap_error("expected a lambda", span));
             };
-            let defs = comp
-                .param_defaults()
-                .cloned()
-                .unwrap_or_else(|| Rc::new(Record::empty()));
+            let defs = comp.try_param_defaults().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
             Ok(Completion::Value(Value::Record(defs)))
         }
         NativeId::ComputeLambdaResultSpace => {

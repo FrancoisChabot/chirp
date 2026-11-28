@@ -161,26 +161,26 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         node: 2,
     };
 
-    let s_a1 = Value::Nature(Nature::Struct(Rc::new(StructDef {
-        origin: origin_a,
-        shape: shape1.clone(),
-        defaults: Rc::new(Record::empty()),
-    })));
-    let s_a1_dup = Value::Nature(Nature::Struct(Rc::new(StructDef {
-        origin: origin_a,
-        shape: shape1.clone(),
-        defaults: Rc::new(Record::empty()),
-    })));
-    let s_a2 = Value::Nature(Nature::Struct(Rc::new(StructDef {
-        origin: origin_a,
-        shape: shape2,
-        defaults: Rc::new(Record::empty()),
-    })));
-    let s_b1 = Value::Nature(Nature::Struct(Rc::new(StructDef {
-        origin: origin_b,
-        shape: shape1,
-        defaults: Rc::new(Record::empty()),
-    })));
+    let s_a1 = Value::Nature(Nature::Struct(Rc::new(StructDef::standard(
+        origin_a,
+        shape1.clone(),
+        Rc::new(Record::empty()),
+    ))));
+    let s_a1_dup = Value::Nature(Nature::Struct(Rc::new(StructDef::standard(
+        origin_a,
+        shape1.clone(),
+        Rc::new(Record::empty()),
+    ))));
+    let s_a2 = Value::Nature(Nature::Struct(Rc::new(StructDef::standard(
+        origin_a,
+        shape2,
+        Rc::new(Record::empty()),
+    ))));
+    let s_b1 = Value::Nature(Nature::Struct(Rc::new(StructDef::standard(
+        origin_b,
+        shape1,
+        Rc::new(Record::empty()),
+    ))));
 
     assert!(same(&s_a1, &s_a1_dup));
     assert!(!same(&s_a1, &s_a2));

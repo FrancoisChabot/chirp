@@ -1,0 +1,4 @@
+// Constraint on a `_lambda` entry must be a behavioral callable constraint.
+let g = mutual {
+    f : _lambda = fn(x: int) => x,
+};

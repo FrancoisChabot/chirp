@@ -1,0 +1,142 @@
+// Recursive groups (`mutual { ... }`): functions, structs, recursive sets,
+// mutual recursion, sameness by origin & captures, purity, and `rec` as an identifier.
+
+let None = enum { none };
+let none = None.none;
+
+// 1. Single recursive computation: explicit signature, inline result constraint, control body, defaulted accumulator
+let fib = mutual {
+    fib : sig(n: u64 -> >=0) = fn(n: u64) =>
+        if (n <= 1) { n } else { fib(n - 1) + fib(n - 2) },
+}.fib;
+_expect(fib(0) == 0);
+_expect(fib(1) == 1);
+_expect(fib(10) == 55);
+_expect(_is_pure(fib));
+_expect(fib ∈ sig(n: u64 -> >=0));
+
+let fib_inline = mutual {
+    fib = fn(n: u64): >=0 {
+        if (n <= 1) { n } else { fib(n - 1) + fib(n - 2) }
+    },
+}.fib;
+_expect(fib_inline(8) == 21);
+_expect(_is_pure(fib_inline));
+
+let sum_acc = mutual {
+    sum_acc : sig(n: u32 -> int) ∩ sig(n: u32, acc: int -> int) =
+        fn(n: u32, acc: int = 0) =>
+            if (n == 0) { acc } else { sum_acc(n=n - 1, acc=acc + n) },
+}.sum_acc;
+_expect(sum_acc(5) == 15);
+_expect(sum_acc(n=5, acc=10) == 25);
+
+// 2. Unannotated single-entry recursive lambda: single-step nature widening infers `int`
+let sum_unannotated = mutual {
+    sum = fn(n: u32) => if (n == 0) { 0 } else { n + sum(n - 1) },
+}.sum;
+_expect(sum_unannotated(10) == 55);
+_expect(sum_unannotated ∈ sig(n: u32 -> int));
+_expect(_is_pure(sum_unannotated));
+
+// 3. Mutually recursive functions + coinductive purity
+let parity = mutual {
+    is_even : _pure_fn ∩ sig(n: u32 -> bool) = fn(n: u32) =>
+        if (n == 0) { true } else { is_odd(n - 1) },
+    is_odd : _pure_fn ∩ sig(n: u32 -> bool) = fn(n: u32) =>
+        if (n == 0) { false } else { is_even(n - 1) },
+};
+_expect(parity.is_even(6));
+_expect(!parity.is_even(7));
+_expect(parity.is_odd(7));
+_expect(!parity.is_odd(6));
+_expect(_is_pure(parity.is_even));
+_expect(_is_pure(parity.is_odd));
+
+// 4. Parameterized recursive structs with defaults, callbacks, and sameness by origin & captures
+let List(of: _Set) => mutual {
+    Node = struct {
+        head: of,
+        tail: Node ∪ None = none,
+        on_visit: sig(node: Node) = fn(node: Node) => do {},
+    },
+}.Node;
+
+let ListAlt(of: _Set) => mutual {
+    Node = struct {
+        head: of,
+        tail: Node ∪ None = none,
+        on_visit: sig(node: Node) = fn(node: Node) => do {},
+    },
+}.Node;
+
+_expect(List(u8) == List(0..=255));
+_expect(List(u8) != List(char));
+_expect(List(u8) != ListAlt(u8));
+_expect(_natures_in_set(List(u8)) == {List(u8)});
+
+let IntList = List(int);
+let n2 = IntList({ head = 20 });
+let n1 = IntList({ head = 10, tail = n2 });
+_expect(n1 ∈ IntList);
+_expect(n1.head == 10);
+_expect(n1.tail == n2);
+_expect(n2.tail == none);
+
+// 5. Passing unresolved knot to pure explicit-origin helper during Phase 1
+let box_origin = _mint_origin();
+let BoxOf(T: _Set) => _make_struct(
+    shape = _make_shape({ item = T }),
+    origin = box_origin,
+);
+let Tree(of: _Set) => mutual {
+    Node = struct {
+        value: of,
+        boxed_next: BoxOf(Node) ∪ None = none,
+    },
+}.Node;
+_expect(Tree(int) == Tree(int));
+_expect(Tree(int) != Tree(string));
+let IntTree = Tree(int);
+let leaf = IntTree({ value = 1 });
+let root = IntTree({ value = 2, boxed_next = BoxOf(IntTree)({ item = leaf }) });
+_expect(root.value == 2);
+_expect(root.boxed_next.item == leaf);
+
+// 6. Mutual recursion across structs, sets, and computations
+let calc = mutual {
+    Add  = struct { left: Expr, right: Expr },
+    Neg  = struct { inner: Expr },
+    Expr = int ∪ Add ∪ Neg,
+    eval : sig(e: Expr -> int) = fn(e: Expr) => match (e) {
+        int => e,
+        Add => eval(e=e.left) + eval(e=e.right),
+        Neg => -eval(e=e.inner),
+    },
+};
+
+let term = calc.Add({
+    left  = 10,
+    right = calc.Neg({ inner = 3 }),
+});
+_expect(term ∈ calc.Expr);
+_expect(42 ∈ calc.Expr);
+_expect("nope" ∉ calc.Expr);
+_expect(calc.eval(e=term) == 7);
+_expect(_natures_in_set(calc.Expr) == {int, calc.Add, calc.Neg});
+_expect(calc.Add ⊆ calc.Expr);
+_expect(calc.Expr ⊆ calc.Expr);
+
+// 7. Capture by value: mutating outer binding does not affect resolved group
+let mut cap_base: int = 100;
+let adder = mutual {
+    f = fn(n: u32): int => if (n == 0) { cap_base } else { f(n - 1) + 1 },
+}.f;
+cap_base = 999;
+_expect(adder(3) == 103);
+
+// 8. `rec` remains an ordinary user identifier
+let rec = { rec = 42 };
+let use_rec(rec: int) => rec + 1;
+_expect(rec.rec == 42);
+_expect(use_rec(rec.rec) == 43);

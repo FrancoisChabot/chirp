@@ -1,0 +1,4 @@
+// `_struct_nature` entry in `mutual` must not declare a constraint.
+let g = mutual {
+    Node : _nature = struct { x: int },
+};

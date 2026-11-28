@@ -76,7 +76,7 @@
             | <postfix> "(" <arguments> ")"
 <primary> ::= IDENT | "." IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
             | <braced-literal> | <tuple-literal> | <struct-definition> | <enum-definition>
-            | <shape-expression> | <tuple-shape-expression> | <value-block>
+            | <shape-expression> | <tuple-shape-expression> | <mutual-expression> | <value-block>
             | <value-if> | <value-match>
             | <control-lambda-literal> | <signature-expression>
 
@@ -115,3 +115,7 @@
 <tuple-items>            ::= ε | <expressions> <trailing-comma>
 <shape-fields> ::= <shape-field> | <shape-field> "," <shape-fields>
 <shape-field> ::= IDENT ":" <expression>
+
+<mutual-expression> ::= "mutual" "{" <mutual-entries> <trailing-comma> "}"
+<mutual-entries> ::= <mutual-entry> | <mutual-entry> "," <mutual-entries>
+<mutual-entry> ::= IDENT <constraint> "=" <expression>

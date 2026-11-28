@@ -312,3 +312,33 @@ Cover `if` expressions and statements, `for` and `while` loops, and the targets 
 ## Modules and the initial environment
 
 Describe module-level evaluation, public bindings, and the interpreter-provided `_import`. Identify the syntax and operations available before protocol registration.
+
+## Recursive groups
+
+A `mutual { k1 [: C1] = e1, ... }` expression defines a finite, non-empty *recursive group* ([Recursive groups](01_data_model.md#recursive-groups)) and yields a *record* mapping each declared field identifier to its resolved *value* ([Evaluating a recursive group](02_exec_model.md#evaluating-a-recursive-group)).
+
+### Scope and uniqueness rules
+
+- Field identifiers declared in a `mutual { ... }` expression MUST be pairwise distinct.
+- Every declared field identifier is in scope as an *immutable* *binding* throughout all entries of the `mutual { ... }` expression, shadowing any outer *binding* of the same name.
+- Outer *bindings* referenced inside `mutual { ... }` are captured by value when the `mutual` expression is evaluated.
+- A nested `mutual { ... }` expression introduces its own inner scope and may reference knots of an enclosing `mutual { ... }` expression.
+
+```chirp
+let calc = mutual {
+    Add  = struct { left: Expr, right: Expr },
+    Neg  = struct { inner: Expr },
+    Expr = int ∪ Add ∪ Neg,
+    eval : sig(e: Expr -> int) = fn(e: Expr) => match (e) {
+        int => e,
+        Add => eval(e=e.left) + eval(e=e.right),
+        Neg => -eval(e=e.inner),
+    },
+};
+
+let term = calc.Add({
+    left  = 10,
+    right = calc.Neg({ inner = 3 }),
+});
+calc.eval(e=term); // 7
+```

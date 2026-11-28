@@ -124,7 +124,8 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
         | ExprKind::PredicateSet { .. }
         | ExprKind::ShapeExpr { .. }
         | ExprKind::StructDef { .. }
-        | ExprKind::TraitDef(_) => {}
+        | ExprKind::TraitDef(_)
+        | ExprKind::Mutual(_) => {}
         ExprKind::Unary { expr: inner, .. }
         | ExprKind::Member { object: inner, .. }
         | ExprKind::Return { value: Some(inner) }
@@ -1140,8 +1141,10 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             }
                         }
                         Value::Nature(Nature::Struct(sd)) => {
-                            if let Some(fc) = sd.shape.fields.get(field) {
-                                return fc.clone();
+                            if let Some(sh) = sd.try_shape() {
+                                if let Some(fc) = sh.fields.get(field) {
+                                    return fc.clone();
+                                }
                             }
                         }
                         Value::Nature(Nature::Enum(ed)) => {
@@ -1159,8 +1162,10 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 }
             }
             if let Value::Nature(Nature::Struct(sd)) = &obj_r {
-                if let Some(fc) = sd.shape.fields.get(field) {
-                    return fc.clone();
+                if let Some(sh) = sd.try_shape() {
+                    if let Some(fc) = sh.fields.get(field) {
+                        return fc.clone();
+                    }
                 }
             }
             if let Value::Shape(sh) = &obj_r {
@@ -1302,6 +1307,25 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 analyze_predicate_clause(eval, pred, &slot_bindings, env, depth);
             }
             Value::Nature(Nature::Nature)
+        }
+        ExprKind::Mutual(m) => {
+            let mut inner_env = env.clone();
+            for e in &m.entries {
+                inner_env.insert(
+                    e.name.clone(),
+                    LexBinding {
+                        declared: Value::UniversalSet,
+                        refined: Value::UniversalSet,
+                    },
+                );
+            }
+            for e in &m.entries {
+                if let Some(c) = &e.constraint {
+                    let _ = analyze_expr(eval, c, &mut inner_env, depth - 1);
+                }
+                let _ = analyze_expr(eval, &e.value, &mut inner_env, depth - 1);
+            }
+            Value::Nature(Nature::Record)
         }
         ExprKind::TraitDef(td) => {
             let mut inner_env = env.clone();

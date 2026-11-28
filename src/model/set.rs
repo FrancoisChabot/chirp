@@ -1,7 +1,8 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::model::nature::StructDef;
+use crate::model::nature::{RecursiveKey, StructDef};
 use crate::model::same::same;
 use crate::model::value::{Computation, Value};
 
@@ -186,3 +187,27 @@ pub struct DerefSet(pub Value);
 /// Structural/enum label set `.L`.
 #[derive(Debug, Clone)]
 pub struct LabelSet(pub String);
+
+/// Equirecursive set defined by a `_Set` entry of a `mutual { ... }` group.
+#[derive(Debug, Clone)]
+pub struct RecursiveSet {
+    pub key: RecursiveKey,
+    pub target: Rc<RefCell<Option<Value>>>,
+}
+
+impl RecursiveSet {
+    pub fn new(key: RecursiveKey) -> Self {
+        Self {
+            key,
+            target: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    pub fn try_target(&self) -> Option<Value> {
+        self.target.borrow().clone()
+    }
+
+    pub fn resolve(&self, target: Value) {
+        *self.target.borrow_mut() = Some(target);
+    }
+}

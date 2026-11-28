@@ -86,6 +86,12 @@ pub struct Evaluator {
     pub mint_finite_result_def: Option<Rc<StructDef>>,
     /// Active recursion guard for set belonging / belongs_range (paradox protection).
     pub belongs_depth: usize,
+    /// Depth of active pure-only evaluation (e.g., `mutual` Phase 1 formation).
+    pub pure_eval_depth: usize,
+    /// Active `(recursive_set, candidates)` queries in `belongs_range` for cycle detection.
+    pub active_belongs_range: Vec<(Value, Value)>,
+    /// Active inductive/widening assumptions `(knot_key, assumed_result_range)` during `lambda_result_space`.
+    pub active_recursive_ranges: Vec<(crate::model::RecursiveKey, Value)>,
     /// Dynamic test expectations recorded by `05_testing.chirp` directives when `testing_enabled` is set.
     pub expectations: Expectations,
     /// Non-fatal diagnostic warnings collected during execution, deduplicated by `(code, span)`.
@@ -114,6 +120,9 @@ impl Evaluator {
             current_dir: Vec::new(),
             mint_finite_result_def: None,
             belongs_depth: 0,
+            pure_eval_depth: 0,
+            active_belongs_range: Vec::new(),
+            active_recursive_ranges: Vec::new(),
             expectations: Expectations::default(),
             warnings: Vec::new(),
             seen_warnings: HashSet::new(),
@@ -424,11 +433,11 @@ impl Evaluator {
             fields,
             predicate: None,
         });
-        let def = Rc::new(StructDef {
-            origin: OriginId::MINT_FINITE_RESULT,
+        let def = Rc::new(StructDef::standard(
+            OriginId::MINT_FINITE_RESULT,
             shape,
-            defaults: Rc::new(Record::empty()),
-        });
+            Rc::new(Record::empty()),
+        ));
         self.mint_finite_result_def = Some(def.clone());
         def
     }
@@ -504,7 +513,13 @@ impl Evaluator {
                         span,
                     ));
                 };
-                if !crate::model::same::same_shape(comp.param_space(), &base_shape) {
+                let Some(comp_ps) = comp.try_param_space() else {
+                    return Err(self.trap_error(
+                        "cannot inspect unresolved recursive computation in `_make_shape`",
+                        span,
+                    ));
+                };
+                if !crate::model::same::same_shape(&comp_ps, &base_shape) {
                     return Err(self.trap_error(
                         "`_make_shape` `invariant` parameter space must be the same shape as `fields`",
                         span,
@@ -560,13 +575,17 @@ impl Evaluator {
         }
         let origin = match origin {
             Some(oid) => oid,
-            None => self.mint_origin(),
+            None => {
+                if self.pure_eval_depth > 0 {
+                    return Err(self.trap_error(
+                        "cannot mint a fresh origin during pure `mutual` Phase 1 formation",
+                        span,
+                    ));
+                }
+                self.mint_origin()
+            }
         };
-        Ok(Rc::new(StructDef {
-            origin,
-            shape,
-            defaults,
-        }))
+        Ok(Rc::new(StructDef::standard(origin, shape, defaults)))
     }
 
     pub fn make_enum(
@@ -609,7 +628,15 @@ impl Evaluator {
         stab?;
         let origin = match origin {
             Some(oid) => oid,
-            None => self.mint_origin(),
+            None => {
+                if self.pure_eval_depth > 0 {
+                    return Err(self.trap_error(
+                        "cannot mint a fresh origin during pure `mutual` Phase 1 formation",
+                        span,
+                    ));
+                }
+                self.mint_origin()
+            }
         };
         Ok(Rc::new(EnumDef { origin, symbols }))
     }
@@ -630,7 +657,12 @@ impl Evaluator {
                 ));
             }
         };
-        let ps = comp.param_space();
+        let Some(ps) = comp.try_param_space() else {
+            return Err(self.trap_error(
+                "cannot inspect unresolved recursive computation in `_make_trait`",
+                span,
+            ));
+        };
         if ps.fields.len() != 1 || ps.predicate.is_some() {
             return Err(self.trap_error(
                 "`_make_trait` factory must accept a single `_nature` parameter with no whole-record predicate",
@@ -654,7 +686,15 @@ impl Evaluator {
         }
         let origin = match origin {
             Some(oid) => oid,
-            None => self.mint_origin(),
+            None => {
+                if self.pure_eval_depth > 0 {
+                    return Err(self.trap_error(
+                        "cannot mint a fresh origin during pure `mutual` Phase 1 formation",
+                        span,
+                    ));
+                }
+                self.mint_origin()
+            }
         };
         Ok(Rc::new(Trait {
             origin,
@@ -682,9 +722,13 @@ impl Evaluator {
         }
 
         let factory_val = Value::Computation(tr.factory.clone());
-        let param_name = tr
-            .factory
-            .param_space()
+        let factory_ps = tr.factory.try_param_space().ok_or_else(|| {
+            self.trap_error(
+                "cannot resolve trait interface with unresolved recursive factory",
+                span,
+            )
+        })?;
+        let param_name = factory_ps
             .fields
             .keys()
             .next()
@@ -780,6 +824,12 @@ impl Evaluator {
         nat: &Nature,
         span: Option<Span>,
     ) -> Result<(), Signal> {
+        if self.pure_eval_depth > 0 {
+            return Err(self.trap_error(
+                "trait exclusion is not permitted during pure `mutual` Phase 1 formation",
+                span,
+            ));
+        }
         if self.registry.implements(tr, nat) {
             return Err(self.trap_error(
                 format!(
@@ -803,6 +853,12 @@ impl Evaluator {
         impl_val: Value,
         span: Option<Span>,
     ) -> Result<(), Signal> {
+        if self.pure_eval_depth > 0 {
+            return Err(self.trap_error(
+                "trait implementation registration is not permitted during pure `mutual` Phase 1 formation",
+                span,
+            ));
+        }
         if self.registry.is_excluded(tr, nat) {
             return Err(self.trap_error(
                 format!(

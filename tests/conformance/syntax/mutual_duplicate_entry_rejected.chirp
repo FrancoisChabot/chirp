@@ -1,0 +1,5 @@
+// Duplicate entry identifiers in `mutual` are an error.
+let g = mutual {
+    a = int,
+    a = string,
+};

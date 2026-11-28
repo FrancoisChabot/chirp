@@ -1,0 +1,6 @@
+// Constructing an unresolved struct knot during Phase 1 is an error.
+let g = mutual {
+    Node = struct {
+        self_val: Node = Node({}),
+    },
+};

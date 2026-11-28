@@ -1,0 +1,2 @@
+// `mutual` is a reserved keyword and cannot be used as an identifier.
+let mutual = 1;

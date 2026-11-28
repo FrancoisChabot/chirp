@@ -1160,6 +1160,7 @@ impl<'a> Parser<'a> {
             TokenKind::Enum => self.parse_enum_def(),
             TokenKind::Shape => self.parse_shape_expr(),
             TokenKind::Trait => self.parse_trait_def(),
+            TokenKind::Mutual => self.parse_mutual_expr(),
             TokenKind::Do => match self.parse_do()? {
                 ParsedStmt::Expr(expr) => Ok(expr),
                 ParsedStmt::Action { stmt, .. } => match stmt.kind {
@@ -1519,6 +1520,59 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_mutual_expr(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Mutual)?;
+        let origin = self.fresh_origin();
+        self.expect(&TokenKind::LBrace)?;
+        if self.at(&TokenKind::RBrace) {
+            return Err(Trap::error(
+                "`mutual` group must contain at least one entry",
+                Some(start.merge(self.peek().span)),
+            ));
+        }
+        let mut entries = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let (name, name_sp) = self.expect_ident()?;
+            if !seen.insert(name.clone()) {
+                return Err(Trap::error(
+                    format!("duplicate entry `{name}` in `mutual` group"),
+                    Some(name_sp),
+                ));
+            }
+            let constraint = if self.eat(&TokenKind::Colon) {
+                Some(self.parse_expression()?)
+            } else {
+                None
+            };
+            self.expect(&TokenKind::Eq)?;
+            let value = self.parse_expression()?;
+            let entry_span = name_sp.merge(value.span);
+            entries.push(crate::syntax::ast::MutualEntry {
+                span: entry_span,
+                name,
+                constraint,
+                value,
+            });
+            if self.eat(&TokenKind::Comma) {
+                if self.at(&TokenKind::RBrace) {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        let end = self.expect(&TokenKind::RBrace)?;
+        Ok(Expr {
+            span: start.merge(end),
+            kind: ExprKind::Mutual(Box::new(crate::syntax::ast::MutualDef {
+                origin,
+                entries,
+                free_vars: Vec::new(),
+            })),
+        })
+    }
+
     fn parse_trait_def(&mut self) -> Result<Expr, Trap> {
         let start = self.expect(&TokenKind::Trait)?;
         self.expect(&TokenKind::LParen)?;
@@ -1872,6 +1926,12 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
         ExprKind::ShapeExpr { fields, .. } => fields
             .iter()
             .any(|f| expr_has_targeted_value_break(&f.constraint, label)),
+        ExprKind::Mutual(m) => m.entries.iter().any(|e| {
+            e.constraint
+                .as_ref()
+                .is_some_and(|c| expr_has_targeted_value_break(c, label))
+                || expr_has_targeted_value_break(&e.value, label)
+        }),
         ExprKind::DoBlock {
             label: inner_lbl,
             constraint,
@@ -1922,6 +1982,7 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::Shape
             | TokenKind::Fn
             | TokenKind::Sig
+            | TokenKind::Mutual
             | TokenKind::Do
             | TokenKind::If
             | TokenKind::Match
