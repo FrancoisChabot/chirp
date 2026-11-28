@@ -86,6 +86,7 @@ fn stmt_is_pure(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> 
                     expr_is_pure(eval, &a.selector, caps) && stmt_is_pure(eval, &a.body, caps)
                 })
         }
+        StmtKind::Impl { .. } => false,
     }
 }
 
@@ -116,6 +117,10 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
             fields.iter().all(|f| expr_is_pure(eval, &f.constraint, caps))
         }
         ExprKind::StructDef { slots, .. } => slots.iter().all(|s| {
+            expr_is_pure(eval, &s.constraint, caps)
+                && s.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+        }),
+        ExprKind::TraitDef(td) => td.slots.iter().all(|s| {
             expr_is_pure(eval, &s.constraint, caps)
                 && s.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
         }),
@@ -289,6 +294,7 @@ fn stmt_is_terminating(
                         && stmt_is_terminating(eval, &a.body, caps, params)
                 })
         }
+        StmtKind::Impl { .. } => false,
     }
 }
 
@@ -405,6 +411,12 @@ fn expr_is_terminating(
             .iter()
             .all(|f| expr_is_terminating(eval, &f.constraint, caps, params)),
         ExprKind::StructDef { slots, .. } => slots.iter().all(|s| {
+            expr_is_terminating(eval, &s.constraint, caps, params)
+                && s.default
+                    .as_ref()
+                    .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
+        }),
+        ExprKind::TraitDef(td) => td.slots.iter().all(|s| {
             expr_is_terminating(eval, &s.constraint, caps, params)
                 && s.default
                     .as_ref()
@@ -722,6 +734,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::StrCanIndex
         | NativeId::ListCanIndex
         | NativeId::TupleCanIndex
+        | NativeId::TraitCanIndex
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
         | NativeId::BuiltinSetBelongs
@@ -885,6 +898,7 @@ fn stmt_range(
             }
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
+        StmtKind::Impl { .. } => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
     }
 }
 
@@ -916,6 +930,7 @@ fn collect_assigned_vars_stmt(stmt: &Stmt, out: &mut Vec<String>) {
                 collect_assigned_vars_stmt(&a.body, out);
             }
         }
+        StmtKind::Impl { .. } => {}
         _ => {}
     }
 }
@@ -1185,6 +1200,7 @@ fn expr_range(
         ExprKind::ShapeExpr { .. } => Value::Nature(Nature::Shape),
         ExprKind::TupleShapeExpr(_) => Value::Nature(Nature::TupleShape),
         ExprKind::StructDef { .. } | ExprKind::EnumDef { .. } => Value::Nature(Nature::Nature),
+        ExprKind::TraitDef(_) => Value::Nature(Nature::Trait),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
         ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
         ExprKind::DoBlock {
@@ -1853,6 +1869,14 @@ impl ControlFlowValidator {
                 }
                 Ok(())
             }
+            StmtKind::Impl(imp) => {
+                self.validate_expr(&imp.trait_expr)?;
+                self.validate_expr(&imp.target_expr)?;
+                for e in &imp.entries {
+                    self.validate_expr(&e.value)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -1932,6 +1956,18 @@ impl ControlFlowValidator {
                     }
                 }
                 if let Some(p) = predicate {
+                    self.validate_predicate(p)?;
+                }
+                Ok(())
+            }
+            ExprKind::TraitDef(td) => {
+                for s in &td.slots {
+                    self.validate_expr(&s.constraint)?;
+                    if let Some(d) = &s.default {
+                        self.validate_expr(d)?;
+                    }
+                }
+                if let Some(p) = &td.predicate {
                     self.validate_predicate(p)?;
                 }
                 Ok(())
@@ -2262,6 +2298,7 @@ fn collect_lambda_return_ranges(
                 collect_lambda_return_ranges(eval, &arm.body, &mut arm_env, depth - 1, out);
             }
         }
+        StmtKind::Impl { .. } => {}
     }
 }
 
@@ -2412,6 +2449,7 @@ fn collect_stmt_break_ranges(
                 collect_stmt_break_ranges(eval, &arm.body, label, &mut arm_env, depth - 1, out);
             }
         }
+        StmtKind::Impl { .. } => {}
     }
 }
 
@@ -3397,6 +3435,40 @@ fn index_expr_range(
             acc = union_ranges(acc, pos_c.clone());
         }
         return acc;
+    }
+    if let (Value::EnumeratedSet(trs), Value::EnumeratedSet(nats)) = (&obj_r, &idx_r) {
+        if !trs.0.is_empty()
+            && !nats.0.is_empty()
+            && trs.0.iter().all(|v| matches!(v, Value::Trait(_)))
+            && nats.0.iter().all(|v| matches!(v, Value::Nature(_)))
+        {
+            let mut impls = Vec::new();
+            let mut all_found = true;
+            for tr_v in &trs.0 {
+                let Value::Trait(tr) = tr_v else {
+                    all_found = false;
+                    break;
+                };
+                for nat_v in &nats.0 {
+                    let Value::Nature(nat) = nat_v else {
+                        all_found = false;
+                        break;
+                    };
+                    if let Some(sv) = eval.registry.get_implementation(tr, nat) {
+                        impls.push(Value::StructValue(sv));
+                    } else {
+                        all_found = false;
+                        break;
+                    }
+                }
+                if !all_found {
+                    break;
+                }
+            }
+            if all_found {
+                return Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(impls)));
+            }
+        }
     }
     let Some(index_trait) = eval.registry.indexable_trait.clone() else {
         return if matches!(obj_r, Value::Nature(Nature::String)) {

@@ -45,6 +45,13 @@ pub struct Stmt {
 }
 
 #[derive(Debug, Clone)]
+pub struct ImplStmt {
+    pub trait_expr: Expr,
+    pub target_expr: Expr,
+    pub entries: Vec<FieldAssign>,
+}
+
+#[derive(Debug, Clone)]
 pub enum StmtKind {
     Let {
         modifiers: Modifiers,
@@ -81,6 +88,7 @@ pub enum StmtKind {
         subject: Expr,
         arms: Vec<MatchStmtArm>,
     },
+    Impl(Box<ImplStmt>),
 }
 
 #[derive(Debug, Clone)]
@@ -197,6 +205,16 @@ pub struct SignatureParam {
 }
 
 #[derive(Debug, Clone)]
+pub struct TraitDef {
+    pub factory_origin: OriginId,
+    pub struct_origin: OriginId,
+    pub self_param: String,
+    pub slots: Vec<StructSlot>,
+    pub predicate: Option<PredicateClause>,
+    pub free_vars: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
 pub enum ExprKind {
     Ident(String),
     LabelSet(String),
@@ -237,6 +255,7 @@ pub enum ExprKind {
         slots: Vec<StructSlot>,
         predicate: Option<PredicateClause>,
     },
+    TraitDef(Box<TraitDef>),
     EnumDef {
         origin: OriginId,
         symbols: Vec<String>,
@@ -373,6 +392,20 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
+        StmtKind::Impl(imp) => {
+            out.push_str("Impl\n");
+            indent(depth + 1, out);
+            out.push_str("trait:\n");
+            dump_expr(&imp.trait_expr, depth + 2, out);
+            indent(depth + 1, out);
+            out.push_str("for:\n");
+            dump_expr(&imp.target_expr, depth + 2, out);
+            for e in &imp.entries {
+                indent(depth + 1, out);
+                out.push_str(&format!("{}:\n", e.name));
+                dump_expr(&e.value, depth + 2, out);
+            }
+        }
         StmtKind::If {
             cond,
             then_branch,
@@ -492,6 +525,34 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             predicate,
         } => {
             out.push_str(&format!("StructDef(origin={origin:?})\n"));
+            for s in slots {
+                indent(depth + 1, out);
+                out.push_str(&format!("slot {}:\n", s.name));
+                dump_expr(&s.constraint, depth + 2, out);
+                if let Some(d) = &s.default {
+                    indent(depth + 2, out);
+                    out.push_str("default:\n");
+                    dump_expr(d, depth + 3, out);
+                }
+            }
+            if let Some(p) = predicate {
+                indent(depth + 1, out);
+                out.push_str(&format!("predicate(free={:?}):\n", p.free_vars));
+                dump_expr(&p.expr, depth + 2, out);
+            }
+        }
+        ExprKind::TraitDef(td) => {
+            let TraitDef {
+                factory_origin,
+                struct_origin,
+                self_param,
+                slots,
+                predicate,
+                free_vars,
+            } = td.as_ref();
+            out.push_str(&format!(
+                "TraitDef(factory={factory_origin:?}, struct={struct_origin:?}, self={self_param}, free={free_vars:?})\n"
+            ));
             for s in slots {
                 indent(depth + 1, out);
                 out.push_str(&format!("slot {}:\n", s.name));

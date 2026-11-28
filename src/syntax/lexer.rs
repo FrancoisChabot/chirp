@@ -367,6 +367,8 @@ impl<'a> Lexer<'a> {
             "struct" => TokenKind::Struct,
             "enum" => TokenKind::Enum,
             "shape" => TokenKind::Shape,
+            "trait" => TokenKind::Trait,
+            "impl" => TokenKind::Impl,
             "fn" => TokenKind::Fn,
             "sig" => TokenKind::Sig,
             "do" => TokenKind::Do,

@@ -1,0 +1,2 @@
+let Marker = trait(Self) {};
+let x = Marker[int];

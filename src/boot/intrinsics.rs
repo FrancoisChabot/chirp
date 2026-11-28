@@ -877,7 +877,37 @@ pub fn exec_system_register(
                     span,
                 ));
             };
-            eval.registry.indexable_trait = Some(tr);
+            eval.registry.indexable_trait = Some(tr.clone());
+            let iface = eval.resolve_interface(&tr, &Nature::Trait, span)?;
+            let can_fn = native_fn(
+                NativeId::TraitCanIndex,
+                79,
+                &[
+                    ("self", Value::Nature(Nature::Trait)),
+                    ("index", Value::UniversalSet),
+                ],
+                &[],
+            );
+            let index_fn = native_fn(
+                NativeId::TraitIndex,
+                80,
+                &[
+                    ("self", Value::Nature(Nature::Trait)),
+                    ("index", Value::UniversalSet),
+                ],
+                &[],
+            );
+            let mut members = BTreeMap::new();
+            members.insert("can_index".to_string(), can_fn);
+            members.insert("index".to_string(), index_fn);
+            eval.registry.insert_implementation(
+                &tr,
+                &Nature::Trait,
+                Rc::new(StructValue {
+                    def: iface,
+                    members,
+                }),
+            );
             Ok(Completion::NoValue)
         }
         other => Err(eval.trap_error(

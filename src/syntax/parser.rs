@@ -161,6 +161,7 @@ impl<'a> Parser<'a> {
             TokenKind::Let => self.parse_let(),
             TokenKind::While => self.parse_while(),
             TokenKind::For => self.parse_for(),
+            TokenKind::Impl => self.parse_impl_statement(),
             TokenKind::Do => match self.parse_do()? {
                 ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
                     self.continue_expr_from_primary(expr)?,
@@ -1055,17 +1056,33 @@ impl<'a> Parser<'a> {
         Ok(expr)
     }
 
+    fn is_argument_label(kind: &TokenKind) -> bool {
+        matches!(kind, TokenKind::Ident(_) | TokenKind::Trait | TokenKind::Impl)
+    }
+
+    fn expect_argument_label(&mut self) -> Result<(String, Span), Trap> {
+        match self.peek_kind().clone() {
+            TokenKind::Ident(s) => Ok((s, self.bump().span)),
+            TokenKind::Trait => Ok(("trait".to_string(), self.bump().span)),
+            TokenKind::Impl => Ok(("impl".to_string(), self.bump().span)),
+            other => Err(Trap::error(
+                format!("expected identifier, found {}", other.description()),
+                Some(self.peek().span),
+            )),
+        }
+    }
+
     fn parse_arguments(&mut self) -> Result<(CallArgs, Span), Trap> {
         if self.at(&TokenKind::RParen) {
             let end = self.expect(&TokenKind::RParen)?;
             return Ok((CallArgs::Empty, end));
         }
-        if matches!(self.peek_kind(), TokenKind::Ident(_))
+        if Self::is_argument_label(self.peek_kind())
             && matches!(self.peek_n(1).kind, TokenKind::Eq)
         {
             let mut fields = Vec::new();
             while !self.at(&TokenKind::RParen) {
-                let (name, name_sp) = self.expect_ident()?;
+                let (name, name_sp) = self.expect_argument_label()?;
                 self.expect(&TokenKind::Eq)?;
                 let value = self.parse_expression()?;
                 let span = name_sp.merge(value.span);
@@ -1138,6 +1155,7 @@ impl<'a> Parser<'a> {
             TokenKind::Struct => self.parse_struct_def(),
             TokenKind::Enum => self.parse_enum_def(),
             TokenKind::Shape => self.parse_shape_expr(),
+            TokenKind::Trait => self.parse_trait_def(),
             TokenKind::Do => match self.parse_do()? {
                 ParsedStmt::Expr(expr) => Ok(expr),
                 ParsedStmt::Action { stmt, .. } => match stmt.kind {
@@ -1439,9 +1457,9 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_struct_def(&mut self) -> Result<Expr, Trap> {
-        let start = self.expect(&TokenKind::Struct)?;
-        let origin = self.fresh_origin();
+    fn parse_struct_body(
+        &mut self,
+    ) -> Result<(Vec<StructSlot>, Option<PredicateClause>, Span), Trap> {
         self.expect(&TokenKind::LBrace)?;
         let mut slots = Vec::new();
         let mut predicate = None;
@@ -1480,6 +1498,13 @@ impl<'a> Parser<'a> {
         }
 
         let end = self.expect(&TokenKind::RBrace)?;
+        Ok((slots, predicate, end))
+    }
+
+    fn parse_struct_def(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Struct)?;
+        let origin = self.fresh_origin();
+        let (slots, predicate, end) = self.parse_struct_body()?;
         Ok(Expr {
             span: start.merge(end),
             kind: ExprKind::StructDef {
@@ -1487,6 +1512,81 @@ impl<'a> Parser<'a> {
                 slots,
                 predicate,
             },
+        })
+    }
+
+    fn parse_trait_def(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Trait)?;
+        self.expect(&TokenKind::LParen)?;
+        let (self_param, _) = self.expect_ident()?;
+        self.expect(&TokenKind::RParen)?;
+        let factory_origin = self.fresh_origin();
+        let struct_origin = self.fresh_origin();
+        let (slots, predicate, end) = self.parse_struct_body()?;
+        Ok(Expr {
+            span: start.merge(end),
+            kind: ExprKind::TraitDef(Box::new(TraitDef {
+                factory_origin,
+                struct_origin,
+                self_param,
+                slots,
+                predicate,
+                free_vars: Vec::new(),
+            })),
+        })
+    }
+
+    fn parse_impl_statement(&mut self) -> Result<ParsedStmt, Trap> {
+        let start = self.expect(&TokenKind::Impl)?;
+        let trait_expr = self.parse_or()?;
+        self.expect(&TokenKind::For)?;
+        let target_expr = self.parse_or()?;
+        self.expect(&TokenKind::LBrace)?;
+        let mut entries = Vec::new();
+        while !self.at(&TokenKind::RBrace) {
+            let (name, name_sp) = self.expect_ident()?;
+            let value = if self.at(&TokenKind::LParen) {
+                let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
+                let result_constraint = self.parse_opt_result_constraint()?;
+                let origin = self.fresh_origin();
+                let body = if self.eat(&TokenKind::FatArrow) {
+                    self.parse_statement()?.into_stmt()
+                } else {
+                    self.parse_control_body()?.into_stmt()
+                };
+                let fn_span = params_sp.merge(body.span);
+                Expr {
+                    span: fn_span,
+                    kind: ExprKind::Lambda {
+                        origin,
+                        params,
+                        param_predicate,
+                        result_constraint,
+                        body: Box::new(body),
+                        free_vars: Vec::new(),
+                    },
+                }
+            } else {
+                self.expect(&TokenKind::Eq)?;
+                self.parse_expression()?
+            };
+            let span = name_sp.merge(value.span);
+            entries.push(FieldAssign { span, name, value });
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self.expect(&TokenKind::RBrace)?;
+        Ok(ParsedStmt::Action {
+            stmt: Stmt {
+                span: start.merge(end),
+                kind: StmtKind::Impl(Box::new(ImplStmt {
+                    trait_expr,
+                    target_expr,
+                    entries,
+                })),
+            },
+            brace_ended: true,
         })
     }
 
@@ -1692,6 +1792,14 @@ fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
                         || stmt_has_targeted_value_break(&a.body, label)
                 })
         }
+        StmtKind::Impl(imp) => {
+            expr_has_targeted_value_break(&imp.trait_expr, label)
+                || expr_has_targeted_value_break(&imp.target_expr, label)
+                || imp
+                    .entries
+                    .iter()
+                    .any(|e| expr_has_targeted_value_break(&e.value, label))
+        }
     }
 }
 
@@ -1744,6 +1852,12 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
             .as_ref()
             .is_some_and(|d| expr_has_targeted_value_break(d, label)),
         ExprKind::StructDef { slots, .. } => slots.iter().any(|s| {
+            expr_has_targeted_value_break(&s.constraint, label)
+                || s.default
+                    .as_ref()
+                    .is_some_and(|d| expr_has_targeted_value_break(d, label))
+        }),
+        ExprKind::TraitDef(td) => td.slots.iter().any(|s| {
             expr_has_targeted_value_break(&s.constraint, label)
                 || s.default
                     .as_ref()

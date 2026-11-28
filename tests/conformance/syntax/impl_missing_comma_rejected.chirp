@@ -1,0 +1,9 @@
+let Ops = trait(Self) {
+    a: sig(x: Self -> Self),
+    b: sig(x: Self -> Self),
+};
+
+impl Ops for int {
+    a(x: int) { x }
+    b(x: int) { x },
+}

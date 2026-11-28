@@ -1,0 +1,4 @@
+impl _Indexable for _trait {
+    can_index(self: _trait, index) => false,
+    index(self: _trait, index) => 0,
+}

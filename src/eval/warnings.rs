@@ -109,6 +109,13 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
                 collect_assigned_vars_stmt_deep(&a.body, out);
             }
         }
+        StmtKind::Impl(imp) => {
+            collect_assigned_vars_expr_deep(&imp.trait_expr, out);
+            collect_assigned_vars_expr_deep(&imp.target_expr, out);
+            for e in &imp.entries {
+                collect_assigned_vars_expr_deep(&e.value, out);
+            }
+        }
     }
 }
 
@@ -125,7 +132,8 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
         | ExprKind::Signature { .. }
         | ExprKind::PredicateSet { .. }
         | ExprKind::ShapeExpr { .. }
-        | ExprKind::StructDef { .. } => {}
+        | ExprKind::StructDef { .. }
+        | ExprKind::TraitDef(_) => {}
         ExprKind::Unary { expr: inner, .. }
         | ExprKind::Member { object: inner, .. }
         | ExprKind::Return { value: Some(inner) }
@@ -664,6 +672,14 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             false
         }
+        StmtKind::Impl(imp) => {
+            let _ = analyze_expr(eval, &imp.trait_expr, env, depth - 1);
+            let _ = analyze_expr(eval, &imp.target_expr, env, depth - 1);
+            for e in &imp.entries {
+                let _ = analyze_expr(eval, &e.value, env, depth - 1);
+            }
+            false
+        }
         StmtKind::Match { subject, arms } => {
             let _ = analyze_expr(eval, subject, env, depth - 1);
             let subj_var = match &subject.kind {
@@ -1040,6 +1056,31 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 analyze_predicate_clause(eval, pred, &slot_bindings, env, depth);
             }
             Value::Nature(Nature::Nature)
+        }
+        ExprKind::TraitDef(td) => {
+            let mut inner_env = env.clone();
+            inner_env.insert(
+                td.self_param.clone(),
+                LexBinding {
+                    declared: Value::Nature(Nature::Nature),
+                    refined: Value::Nature(Nature::Nature),
+                },
+            );
+            let mut slot_bindings = Vec::with_capacity(td.slots.len());
+            for s in &td.slots {
+                let _ = analyze_expr(eval, &s.constraint, &mut inner_env, depth - 1);
+                let sc = eval_lex_const(eval, &s.constraint, &inner_env)
+                    .filter(|v| sets::is_set(eval, v))
+                    .unwrap_or(Value::UniversalSet);
+                if let Some(def) = &s.default {
+                    let _ = analyze_expr(eval, def, &mut inner_env, depth - 1);
+                }
+                slot_bindings.push((s.name.clone(), sc));
+            }
+            if let Some(pred) = &td.predicate {
+                analyze_predicate_clause(eval, pred, &slot_bindings, &mut inner_env, depth);
+            }
+            Value::Nature(Nature::Trait)
         }
         ExprKind::Lambda {
             params,

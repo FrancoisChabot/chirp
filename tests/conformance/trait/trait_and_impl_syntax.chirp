@@ -1,0 +1,89 @@
+// 1. `trait(Self) { ... }` definitions
+let Marker = trait(Self) {};
+let OtherMarker = trait(Self) {};
+_expect(Marker != OtherMarker);
+_expect(Marker ∈ _Set);
+_expect(Marker ∈ _Indexable);
+_expect(_nature_of(Marker) == _trait);
+
+// Parameterized trait capturing an outer binding by value
+let make_bounded_trait(limit: int) => trait(Self) {
+    max_val: int,
+    zero: Self,
+    | max_val <= limit
+};
+let T1 = make_bounded_trait(10);
+let T2 = make_bounded_trait(10);
+let T3 = make_bounded_trait(20);
+_expect(T1 == T2);
+_expect(T1 != T3);
+
+// 2. `impl T for N { ... }` with empty body, `k = expr`, and callable-slot shorthand
+let Point = struct { x: int, y: int };
+impl Marker for Point {}
+_expect(Point({ x = 1, y = 2 }) ∈ Marker);
+
+let Summarizable = trait(Self) {
+    label: string = "item",
+    summarize: sig(self: Self -> string),
+    combine: sig(left: Self, right: Self -> Self),
+};
+
+impl Summarizable for int {
+    summarize(self: int): string {
+        "int"
+    },
+    combine(left: int, right: int) => left + right,
+}
+
+impl Summarizable for Point {
+    label = "point",
+    summarize(self: Point) => "point",
+    combine(left: Point, right: Point): Point {
+        Point({ x = left.x + right.x, y = left.y + right.y })
+    },
+}
+
+// 3. `T[N]` lookup via `_Indexable` (without sealing `Summarizable`)
+let int_impl = Summarizable[int];
+_expect(int_impl.label == "item");
+_expect(int_impl.summarize(1) == "int");
+_expect(int_impl.combine(left=3, right=4) == 7);
+
+let pt_impl = Summarizable[Point];
+_expect(pt_impl.label == "point");
+let p1 = Point({ x = 1, y = 2 });
+let p2 = Point({ x = 3, y = 4 });
+let p3 = pt_impl.combine(left=p1, right=p2);
+_expect(p3.x == 4);
+_expect(p3.y == 6);
+
+// 4. Generic helper using `T[N]`
+let combine_with(N: _nature, a, b | a ∈ N && b ∈ N && a ∈ Summarizable) {
+    Summarizable[N].combine(left=a, right=b)
+}
+_expect(combine_with(N=int, a=10, b=20) == 30);
+
+// 5. Staging helper registering an implementation
+let register_bounded(N: _nature, z) {
+    impl T1 for N {
+        max_val = 5,
+        zero = z,
+    }
+}
+register_bounded(N=int, z=0);
+_expect(T1[int].zero == 0);
+_expect(T1[int].max_val == 5);
+
+// 6. Idempotent re-registration even after `_seal_trait`
+_seal_trait(Marker);
+impl Marker for Point {}
+
+// 7. Named argument labels `trait=` and `impl=` still work
+let Tagged = trait(Self) { tag: string };
+_implement(
+    trait=Tagged,
+    on=int,
+    impl=_interface_of(Tagged)(int)({ tag = "i" }),
+);
+_expect(Tagged[int].tag == "i");

@@ -590,6 +590,19 @@ pub fn invoke_computation_raw(
     }
 }
 
+pub(crate) fn construct_struct_from_fields(
+    eval: &mut Evaluator,
+    def: &Rc<crate::model::StructDef>,
+    fields: &BTreeMap<String, Value>,
+    span: Option<Span>,
+) -> Result<Rc<StructValue>, Signal> {
+    let completed = record_completion(eval, &def.shape, &def.defaults, fields, span)?;
+    Ok(Rc::new(StructValue {
+        def: def.clone(),
+        members: completed.0,
+    }))
+}
+
 pub fn construct_nature(
     eval: &mut Evaluator,
     nat: &Nature,
@@ -609,11 +622,8 @@ pub fn construct_nature(
         return Err(eval.trap_error("constructor missing `fields` record", span));
     };
 
-    let completed = record_completion(eval, &def.shape, &def.defaults, &fields_rec.0, span)?;
-    Ok(Value::StructValue(Rc::new(StructValue {
-        def: def.clone(),
-        members: completed.0,
-    })))
+    let sv = construct_struct_from_fields(eval, def, &fields_rec.0, span)?;
+    Ok(Value::StructValue(sv))
 }
 
 /// Core native dispatch (populated with full `__chirp_boot` intrinsics in Phase 5).
@@ -875,6 +885,41 @@ fn invoke_native(
                 ));
             };
             Ok(Completion::Value(item.clone()))
+        }
+        NativeId::TraitCanIndex => {
+            let (Some(Value::Trait(tr)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `trait.can_index`", span));
+            };
+            let ok = if let Value::Nature(nat) = idx {
+                let has_impl = eval.get_trait_implementation(tr, nat, span)?.is_some();
+                if !has_impl && !eval.registry.is_pair_absence_permanent(tr, nat) {
+                    eval.stability.record_open_absence(tr);
+                }
+                has_impl
+            } else {
+                false
+            };
+            Ok(Completion::Value(Value::Bool(ok)))
+        }
+        NativeId::TraitIndex => {
+            let (Some(Value::Trait(tr)), Some(idx_val)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `trait.index`", span));
+            };
+            let Value::Nature(nat) = idx_val else {
+                return Err(eval.trap_error(
+                    format!("trait index must be a `_nature`, got {}", idx_val.nature()),
+                    span,
+                ));
+            };
+            let Some(sv) = eval.get_trait_implementation(tr, nat, span)? else {
+                return Err(eval.trap_error(
+                    format!("nature {nat} does not implement trait@{}", tr.factory.origin()),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::StructValue(sv)))
         }
         NativeId::SetsRangeBounds => {
             let r = rec.0.get("range").unwrap();

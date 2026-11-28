@@ -79,6 +79,13 @@ impl FreeVarCollector {
                 self.visit_stmt(body);
                 self.pop_scope();
             }
+            StmtKind::Impl(imp) => {
+                self.visit_expr(&mut imp.trait_expr);
+                self.visit_expr(&mut imp.target_expr);
+                for entry in &mut imp.entries {
+                    self.visit_expr(&mut entry.value);
+                }
+            }
             StmtKind::For {
                 var, source, body, ..
             } => {
@@ -202,6 +209,33 @@ impl FreeVarCollector {
                 }
                 if let Some(p) = predicate {
                     self.visit_predicate_clause(&names, p);
+                }
+            }
+            ExprKind::TraitDef(td) => {
+                let saved_scopes = std::mem::take(&mut self.scopes);
+                let mut trait_scope = BTreeSet::new();
+                trait_scope.insert(td.self_param.clone());
+                self.scopes.push(trait_scope);
+                self.free.push(BTreeSet::new());
+
+                let mut names = Vec::with_capacity(td.slots.len());
+                for s in &mut td.slots {
+                    self.visit_expr(&mut s.constraint);
+                    if let Some(d) = &mut s.default {
+                        self.visit_expr(d);
+                    }
+                    names.push(s.name.clone());
+                }
+                if let Some(p) = &mut td.predicate {
+                    self.visit_predicate_clause(&names, p);
+                }
+
+                let captured = self.free.pop().unwrap_or_default();
+                self.scopes = saved_scopes;
+
+                td.free_vars = captured.iter().cloned().collect();
+                for name in captured {
+                    self.record_ref(&name);
                 }
             }
             ExprKind::EnumDef { .. } => {}

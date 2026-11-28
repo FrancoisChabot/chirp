@@ -304,7 +304,72 @@ impl Evaluator {
                     Some(stmt.span),
                 ))
             }
+            StmtKind::Impl(imp) => self.eval_impl_stmt(imp, stmt.span),
         }
+    }
+
+    fn eval_impl_stmt(&mut self, imp: &ast::ImplStmt, span: Span) -> EvalResult {
+        let tr_val = self.eval_value(&imp.trait_expr)?;
+        let Value::Trait(tr) = tr_val else {
+            return Err(self.trap_error(
+                format!("`impl` trait must be a trait, got {}", tr_val.nature()),
+                Some(imp.trait_expr.span),
+            ));
+        };
+        let nat_val = self.eval_value(&imp.target_expr)?;
+        let Value::Nature(nat) = nat_val else {
+            return Err(self.trap_error(
+                format!("`impl` target must be a nature, got {}", nat_val.nature()),
+                Some(imp.target_expr.span),
+            ));
+        };
+        let iface = self.resolve_interface(&tr, &nat, Some(span))?;
+        let mut fields = BTreeMap::new();
+        for entry in &imp.entries {
+            let val = self.eval_value(&entry.value)?;
+            if fields.insert(entry.name.clone(), val).is_some() {
+                return Err(self.trap_error(
+                    format!("duplicate field `{}` in `impl` block", entry.name),
+                    Some(entry.span),
+                ));
+            }
+        }
+        let sv = call::construct_struct_from_fields(self, &iface, &fields, Some(span))?;
+        self.implement_trait(&tr, &nat, Value::StructValue(sv), Some(span))?;
+        Ok(Completion::NoValue)
+    }
+
+    fn eval_trait_def_expr(&mut self, td: &ast::TraitDef, span: Span) -> EvalResult {
+        let captures = self.capture_vars(&td.free_vars, span)?;
+        let mut field_map = BTreeMap::new();
+        field_map.insert(td.self_param.clone(), Value::Nature(Nature::Nature));
+        let param_space = Rc::new(Shape {
+            fields: field_map,
+            predicate: None,
+        });
+        let body = Rc::new(Stmt {
+            span,
+            kind: StmtKind::Expr(Expr {
+                span,
+                kind: ExprKind::StructDef {
+                    origin: td.struct_origin,
+                    slots: td.slots.clone(),
+                    predicate: td.predicate.clone(),
+                },
+            }),
+        });
+        let comp = Rc::new(crate::model::Computation::UserLambda {
+            origin: td.factory_origin,
+            param_space,
+            param_defaults: Rc::new(Record(BTreeMap::new())),
+            param_names: vec![td.self_param.clone()],
+            captures,
+            result_constraint: None,
+            body,
+        });
+        Ok(Completion::Value(Value::Trait(Rc::new(
+            crate::model::Trait { factory: comp },
+        ))))
     }
 
     /// Evaluates a lambda body statement, preserving its Completion (Value or NoValue).
@@ -573,6 +638,7 @@ impl Evaluator {
                 slots,
                 predicate,
             } => self.eval_struct_def_expr(*origin, slots, predicate.as_ref()),
+            ExprKind::TraitDef(td) => self.eval_trait_def_expr(td, expr.span),
             ExprKind::EnumDef { origin, symbols } => {
                 let mut set = BTreeSet::new();
                 for sym in symbols {

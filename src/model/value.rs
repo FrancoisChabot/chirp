@@ -74,6 +74,8 @@ pub enum NativeId {
     ListIndex,
     TupleCanIndex,
     TupleIndex,
+    TraitCanIndex,
+    TraitIndex,
     SetsRangeBounds,
 
     IoPrint,
@@ -162,6 +164,8 @@ impl NativeId {
             | NativeId::ListIndex
             | NativeId::TupleCanIndex
             | NativeId::TupleIndex
+            | NativeId::TraitCanIndex
+            | NativeId::TraitIndex
             | NativeId::SetsRangeBounds
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange => true,
@@ -258,6 +262,8 @@ impl NativeId {
             NativeId::ListIndex => "list.index",
             NativeId::TupleCanIndex => "tuple.can_index",
             NativeId::TupleIndex => "tuple.index",
+            NativeId::TraitCanIndex => "trait.can_index",
+            NativeId::TraitIndex => "trait.index",
             NativeId::SetsRangeBounds => "sets.range_bounds",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
