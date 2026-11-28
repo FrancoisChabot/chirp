@@ -44,8 +44,7 @@ impl Evaluator {
                 };
                 let val = self.eval_value(init)?;
                 let final_constraint = if let Some(c) = explicit_constraint {
-                    let is_transient =
-                        self.stability.mode() == StabilityMode::TransientPredicate;
+                    let is_transient = self.stability.mode() == StabilityMode::TransientPredicate;
                     if !is_transient {
                         self.stability.push(StabilityMode::Strict);
                     }
@@ -86,12 +85,9 @@ impl Evaluator {
                 Ok(Completion::NoValue)
             }
             StmtKind::Assign { target, value } => {
-                let constraint = self
-                    .env
-                    .find_mut_constraint(target, Some(stmt.span))?;
+                let constraint = self.env.find_mut_constraint(target, Some(stmt.span))?;
                 let val = self.eval_value(value)?;
-                let is_transient =
-                    self.stability.mode() == StabilityMode::TransientPredicate;
+                let is_transient = self.stability.mode() == StabilityMode::TransientPredicate;
                 if !is_transient {
                     self.stability.push(StabilityMode::Strict);
                 }
@@ -115,8 +111,7 @@ impl Evaluator {
                         Some(value.span),
                     ));
                 }
-                self.env
-                    .update_mut_value(target, val, Some(stmt.span))?;
+                self.env.update_mut_value(target, val, Some(stmt.span))?;
                 Ok(Completion::NoValue)
             }
             StmtKind::Expr(expr) => {
@@ -142,7 +137,9 @@ impl Evaluator {
                 })();
                 self.env.pop_block();
                 match res {
-                    Err(Signal::Break(b)) if b.label.as_deref() == label.as_deref() && label.is_some() => {
+                    Err(Signal::Break(b))
+                        if b.label.as_deref() == label.as_deref() && label.is_some() =>
+                    {
                         Ok(Completion::NoValue)
                     }
                     other => other,
@@ -367,12 +364,8 @@ impl Evaluator {
             result_constraint: None,
             body,
         });
-        Ok(Completion::Value(Value::Trait(Rc::new(
-            crate::model::Trait {
-                origin: td.trait_origin,
-                factory: comp,
-            },
-        ))))
+        let tr = self.make_trait(Value::Computation(comp), Some(td.trait_origin), Some(span))?;
+        Ok(Completion::Value(Value::Trait(tr)))
     }
 
     /// Evaluates a lambda body statement, preserving its Completion (Value or NoValue).
@@ -391,9 +384,9 @@ impl Evaluator {
                 })?;
                 Ok(Completion::Value(b.value.clone()))
             }
-            ExprKind::LabelSet(name) => {
-                Ok(Completion::Value(Value::LabelSet(Rc::new(LabelSet(name.clone())))))
-            }
+            ExprKind::LabelSet(name) => Ok(Completion::Value(Value::LabelSet(Rc::new(LabelSet(
+                name.clone(),
+            ))))),
             ExprKind::IntLit(digits) => {
                 let n = ChirpInt::from_decimal_str(digits)
                     .map_err(|e| self.trap_error(e, Some(expr.span)))?;
@@ -463,7 +456,8 @@ impl Evaluator {
             ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right, expr.span),
             ExprKind::Member { object, field } => {
                 let obj = self.eval_value(object)?;
-                self.eval_member(&obj, field, expr.span).map(Completion::Value)
+                self.eval_member(&obj, field, expr.span)
+                    .map(Completion::Value)
             }
             ExprKind::Index { object, index } => {
                 let obj = self.eval_value(object)?;
@@ -552,10 +546,9 @@ impl Evaluator {
                     ));
                 };
                 let Some(idx) = idx_int.to_usize_checked() else {
-                    return Err(self.trap_error(
-                        format!("index {idx_int} out of bounds"),
-                        Some(index.span),
-                    ));
+                    return Err(
+                        self.trap_error(format!("index {idx_int} out of bounds"), Some(index.span))
+                    );
                 };
                 match &obj {
                     Value::List(items) | Value::Tuple(items) => items
@@ -564,7 +557,10 @@ impl Evaluator {
                         .map(Completion::Value)
                         .ok_or_else(|| {
                             self.trap_error(
-                                format!("index {idx} out of bounds for sequence of length {}", items.len()),
+                                format!(
+                                    "index {idx} out of bounds for sequence of length {}",
+                                    items.len()
+                                ),
                                 Some(expr.span),
                             )
                         }),
@@ -573,7 +569,10 @@ impl Evaluator {
                         .map(|cp| Completion::Value(Value::Char(cp)))
                         .ok_or_else(|| {
                             self.trap_error(
-                                format!("index {idx} out of bounds for string of length {}", s.len()),
+                                format!(
+                                    "index {idx} out of bounds for string of length {}",
+                                    s.len()
+                                ),
                                 Some(expr.span),
                             )
                         }),
@@ -748,13 +747,7 @@ impl Evaluator {
         sets::belongs(self, subject, &set_val, Some(span))
     }
 
-    fn eval_binary(
-        &mut self,
-        op: BinaryOp,
-        left: &Expr,
-        right: &Expr,
-        span: Span,
-    ) -> EvalResult {
+    fn eval_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, span: Span) -> EvalResult {
         // Short-circuit boolean operators first (with registry-stability absence isolation).
         if op == BinaryOp::And {
             let cur_mode = self.stability.mode();
@@ -836,22 +829,18 @@ impl Evaluator {
                     Some(span),
                 )?)))
             }
-            BinaryOp::SubsetEq => {
-                Ok(Completion::Value(Value::Bool(sets::subset(
-                    self,
-                    &lv,
-                    &rv,
-                    Some(span),
-                )?)))
-            }
-            BinaryOp::Subset => {
-                Ok(Completion::Value(Value::Bool(sets::proper_subset(
-                    self,
-                    &lv,
-                    &rv,
-                    Some(span),
-                )?)))
-            }
+            BinaryOp::SubsetEq => Ok(Completion::Value(Value::Bool(sets::subset(
+                self,
+                &lv,
+                &rv,
+                Some(span),
+            )?))),
+            BinaryOp::Subset => Ok(Completion::Value(Value::Bool(sets::proper_subset(
+                self,
+                &lv,
+                &rv,
+                Some(span),
+            )?))),
             BinaryOp::Union => {
                 sets::require_set(self, &lv, Some(left.span))?;
                 sets::require_set(self, &rv, Some(right.span))?;
@@ -912,9 +901,9 @@ impl Evaluator {
                         BinaryOp::Div => a.div(b).ok_or_else(|| {
                             self.trap_error("integer division by zero", Some(span))
                         })?,
-                        BinaryOp::Mod => a.rem(b).ok_or_else(|| {
-                            self.trap_error("integer modulo by zero", Some(span))
-                        })?,
+                        BinaryOp::Mod => a
+                            .rem(b)
+                            .ok_or_else(|| self.trap_error("integer modulo by zero", Some(span)))?,
                         _ => unreachable!(),
                     };
                     Ok(Completion::Value(Value::Int(out)))
@@ -932,13 +921,7 @@ impl Evaluator {
         }
     }
 
-    fn eval_add_sub(
-        &mut self,
-        is_add: bool,
-        lv: Value,
-        rv: Value,
-        span: Span,
-    ) -> EvalResult {
+    fn eval_add_sub(&mut self, is_add: bool, lv: Value, rv: Value, span: Span) -> EvalResult {
         let trait_opt = if is_add {
             self.registry.add_trait.clone()
         } else {
@@ -1179,8 +1162,7 @@ impl Evaluator {
                     ));
                 }
                 Completion::Value(v) => {
-                    let is_transient =
-                        self.stability.mode() == StabilityMode::TransientPredicate;
+                    let is_transient = self.stability.mode() == StabilityMode::TransientPredicate;
                     if !is_transient {
                         self.stability.push(StabilityMode::Strict);
                     }
@@ -1218,7 +1200,8 @@ impl Evaluator {
             let obj_val = self.eval_value(object)?;
             if field == "belongs_range" {
                 if let Value::StructValue(sv) = &obj_val {
-                    if sv.members.contains_key("belongs") && sv.members.contains_key("belongs_range")
+                    if sv.members.contains_key("belongs")
+                        && sv.members.contains_key("belongs_range")
                     {
                         set_impl_for_br = Some(sv.clone());
                     }
@@ -1384,10 +1367,7 @@ impl Evaluator {
         let mut set = BTreeSet::new();
         for sym in symbols {
             if !set.insert(sym.clone()) {
-                return Err(self.trap_error(
-                    format!("duplicate enum symbol `{sym}`"),
-                    Some(span),
-                ));
+                return Err(self.trap_error(format!("duplicate enum symbol `{sym}`"), Some(span)));
             }
         }
         Ok(Completion::Value(Value::Nature(Nature::Enum(Rc::new(
@@ -1597,30 +1577,55 @@ impl Evaluator {
             kinds.push(kind);
         }
 
-        // 1. Capture outer bindings by value and mint unresolved knots.
+        // 1. Capture outer bindings by value and mint unresolved knots backed by a shared
+        //    `MutualGroup`. Internal knots in the `mutual` frame hold `GroupRef::Weak` so
+        //    captured back-references do not form strong reference cycles; external handles
+        //    yielded in Step 5 are upgraded to `GroupRef::Strong`.
         let captures = Rc::new(self.capture_vars(free_vars, span)?);
+        let group = Rc::new(crate::model::MutualGroup::default());
         let mut knots = Vec::with_capacity(entries.len());
         let mut knot_values = Vec::with_capacity(entries.len());
 
-        for (entry, &kind) in entries.iter().zip(kinds.iter()) {
+        for (index, (entry, &kind)) in entries.iter().zip(kinds.iter()).enumerate() {
             let key = crate::model::RecursiveKey {
                 group_origin: origin,
                 field: entry.name.clone(),
                 captures: captures.clone(),
             };
+            let weak_ref = crate::model::GroupRef::Weak(Rc::downgrade(&group));
             match kind {
                 EntryKind::StructNature => {
-                    let def = Rc::new(StructDef::new_recursive(key));
+                    group
+                        .entries
+                        .borrow_mut()
+                        .push(crate::model::MutualEntrySlot::Struct {
+                            body: None,
+                            validating: false,
+                        });
+                    let def = Rc::new(StructDef::new_recursive(key, weak_ref, index));
                     knot_values.push(Value::Nature(Nature::Struct(def.clone())));
                     knots.push(KnotHandle::Struct(def));
                 }
                 EntryKind::Lambda => {
-                    let comp = Rc::new(crate::model::Computation::new_recursive_knot(key));
+                    group
+                        .entries
+                        .borrow_mut()
+                        .push(crate::model::MutualEntrySlot::Computation {
+                            target: None,
+                            declared_constraint: None,
+                        });
+                    let comp = Rc::new(crate::model::Computation::new_recursive_knot(
+                        key, weak_ref, index,
+                    ));
                     knot_values.push(Value::Computation(comp.clone()));
                     knots.push(KnotHandle::Lambda(comp));
                 }
                 EntryKind::Set => {
-                    let rs = Rc::new(crate::model::RecursiveSet::new(key));
+                    group
+                        .entries
+                        .borrow_mut()
+                        .push(crate::model::MutualEntrySlot::Set { target: None });
+                    let rs = Rc::new(crate::model::RecursiveSet::new(key, weak_ref, index));
                     knot_values.push(Value::RecursiveSet(rs.clone()));
                     knots.push(KnotHandle::Set(rs));
                 }
@@ -1675,8 +1680,8 @@ impl Evaluator {
                             else {
                                 unreachable!()
                             };
-                            let (shape, defaults) = self
-                                .eval_struct_descriptor_unvalidated(slots, predicate.as_ref())?;
+                            let (shape, defaults) =
+                                self.eval_struct_descriptor_unvalidated(slots, predicate.as_ref())?;
                             descs.push(Phase1Desc::Struct(shape, defaults));
                         }
                         EntryKind::Set => {
@@ -1844,10 +1849,10 @@ impl Evaluator {
                 }
             }
 
-            // 5. Yield record mapping each entry identifier to its resolved knot value.
+            // 5. Yield record mapping each entry identifier to its strongly-rooted knot value.
             let mut out = BTreeMap::new();
             for (entry, kval) in entries.iter().zip(knot_values.into_iter()) {
-                out.insert(entry.name.clone(), kval);
+                out.insert(entry.name.clone(), crate::model::upgrade_value_knots(&kval));
             }
             Ok(Value::Record(Rc::new(Record(out))))
         })();

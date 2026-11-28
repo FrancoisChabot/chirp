@@ -31,7 +31,10 @@ impl BelongsRange {
     pub fn from_value(eval: &Evaluator, v: &Value, span: Option<Span>) -> Result<Self, Signal> {
         let Value::EnumeratedSet(es) = v else {
             return Err(eval.trap_error(
-                format!("`belongs_range` must yield an enumerated set, got {}", v.nature()),
+                format!(
+                    "`belongs_range` must yield an enumerated set, got {}",
+                    v.nature()
+                ),
                 span,
             ));
         };
@@ -62,8 +65,7 @@ impl BelongsRange {
 }
 
 pub fn is_universal_or_nature(eval: &Evaluator, v: &Value) -> bool {
-    matches!(v, Value::UniversalSet | Value::Nature(Nature::Nature))
-        || is_universal_value(eval, v)
+    matches!(v, Value::UniversalSet | Value::Nature(Nature::Nature)) || is_universal_value(eval, v)
 }
 
 pub fn is_universal_value(_eval: &Evaluator, v: &Value) -> bool {
@@ -154,10 +156,7 @@ fn belongs_inner(
                         return match res {
                             Completion::Value(Value::Bool(b)) => Ok(b),
                             Completion::Value(v) => Err(eval.trap_error(
-                                format!(
-                                    "`_Set.belongs` must return a bool, got {}",
-                                    v.nature()
-                                ),
+                                format!("`_Set.belongs` must return a bool, got {}", v.nature()),
                                 span,
                             )),
                             Completion::NoValue => Err(eval.trap_error(
@@ -223,7 +222,10 @@ fn belongs_deref_set(
         .members
         .get("can_deref")
         .ok_or_else(|| {
-            eval.trap_error("`_Dereferenceable` implementation missing `can_deref`", span)
+            eval.trap_error(
+                "`_Dereferenceable` implementation missing `can_deref`",
+                span,
+            )
         })?
         .clone();
     let mut args = BTreeMap::new();
@@ -294,14 +296,13 @@ fn belongs_shape(
 
     // In CurrentRegistry mode, if a shape has a whole-record predicate, its field constraints
     // and predicate invocation run under TransientPredicate.
-    let pushed_transient = if sh.predicate.is_some()
-        && eval.stability.mode() == StabilityMode::CurrentRegistry
-    {
-        eval.stability.push(StabilityMode::TransientPredicate);
-        true
-    } else {
-        false
-    };
+    let pushed_transient =
+        if sh.predicate.is_some() && eval.stability.mode() == StabilityMode::CurrentRegistry {
+            eval.stability.push(StabilityMode::TransientPredicate);
+            true
+        } else {
+            false
+        };
 
     let outcome = (|| -> Result<bool, Signal> {
         // Step 3: test declared fields in canonical lexicographical order (`BTreeMap`).
@@ -325,10 +326,9 @@ fn belongs_shape(
                     format!("shape predicate must yield a bool, got {}", other.nature()),
                     span,
                 )),
-                Completion::NoValue => Err(eval.trap_error(
-                    "shape predicate completed without yielding a bool",
-                    span,
-                )),
+                Completion::NoValue => {
+                    Err(eval.trap_error("shape predicate completed without yielding a bool", span))
+                }
             }
         } else {
             Ok(true)
@@ -478,10 +478,7 @@ fn belongs_struct_input(
         )
     })?;
     if def.is_validating() {
-        return Err(eval.trap_error(
-            "cyclic validation of recursive struct-definition",
-            span,
-        ));
+        return Err(eval.trap_error("cyclic validation of recursive struct-definition", span));
     }
     let Value::Record(rec) = candidate else {
         return Ok(false);
@@ -503,7 +500,12 @@ fn belongs_struct_input(
             return Ok(false);
         }
     }
-    belongs_shape(eval, &Value::Record(Rc::new(Record(completed))), &shape, span)
+    belongs_shape(
+        eval,
+        &Value::Record(Rc::new(Record(completed))),
+        &shape,
+        span,
+    )
 }
 
 /// Built-in and user-defined `_Orderable` comparison (`int`, `char`, and `_Orderable` trait dispatch).
@@ -597,10 +599,9 @@ fn invoke_orderable_le(
             format!("`_Orderable.le` must return a bool, got {}", other.nature()),
             span,
         )),
-        Completion::NoValue => Err(eval.trap_error(
-            "`_Orderable.le` completed without returning a bool",
-            span,
-        )),
+        Completion::NoValue => {
+            Err(eval.trap_error("`_Orderable.le` completed without returning a bool", span))
+        }
     }
 }
 
@@ -640,7 +641,9 @@ fn natures_in_set_inner(
         ])))),
         Value::EnumeratedSet(es) => {
             let nats: Vec<Value> = es.0.iter().map(|v| Value::Nature(v.nature())).collect();
-            Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(nats))))
+            Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                nats,
+            ))))
         }
         Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(rs.bound_nature()),
@@ -648,7 +651,9 @@ fn natures_in_set_inner(
         Value::TupleShape(ts) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(Nature::Tuple(ts.0.len())),
         ])))),
-        Value::PredicateSet(ps) => natures_in_set_inner(eval, ps.domain(), budget - 1, span, visited),
+        Value::PredicateSet(ps) => {
+            natures_in_set_inner(eval, ps.domain(), budget - 1, span, visited)
+        }
         Value::RecursiveSet(rs) => {
             let target = rs.try_target().ok_or_else(|| {
                 eval.trap_error(
@@ -684,12 +689,8 @@ fn natures_in_set_inner(
                 let nb = natures_in_set_inner(eval, b, budget - 1, span, visited)?;
                 match (na, nb) {
                     (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) => {
-                        let kept: Vec<Value> = sa
-                            .0
-                            .iter()
-                            .filter(|x| sb.contains(x))
-                            .cloned()
-                            .collect();
+                        let kept: Vec<Value> =
+                            sa.0.iter().filter(|x| sb.contains(x)).cloned().collect();
                         Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(kept))))
                     }
                     (e @ Value::EnumeratedSet(_), _) => Ok(e),
@@ -707,7 +708,9 @@ fn natures_in_set_inner(
                     .into_iter()
                     .map(Value::Nature)
                     .collect();
-                Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(nats))))
+                Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                    nats,
+                ))))
             } else {
                 Ok(Value::Nature(Nature::Nature))
             }
@@ -1168,8 +1171,10 @@ fn belongs_range_deref_set(
     if !deref_targets.is_empty() {
         let mut combined_target = deref_targets[0].clone();
         for t in &deref_targets[1..] {
-            combined_target =
-                Value::ComposedSet(Rc::new(ComposedSet::Intersection(combined_target, t.clone())));
+            combined_target = Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                combined_target,
+                t.clone(),
+            )));
         }
         let br = belongs_range(eval, target_set, &combined_target, budget - 1, span)?;
         if br != BelongsRange::Unknown {
@@ -1346,7 +1351,11 @@ pub enum SetIter {
 }
 
 impl SetIter {
-    pub fn next_item(&mut self, eval: &mut Evaluator, span: Option<Span>) -> Result<Option<Value>, Signal> {
+    pub fn next_item(
+        &mut self,
+        eval: &mut Evaluator,
+        span: Option<Span>,
+    ) -> Result<Option<Value>, Signal> {
         match self {
             SetIter::Vec { items, idx } => {
                 if *idx < items.len() {
@@ -1509,10 +1518,9 @@ pub fn make_set_iter(
                     idx: 0,
                 }),
             },
-            other => Err(eval.trap_error(
-                format!("range of nature {other} is not enumerable"),
-                span,
-            )),
+            other => {
+                Err(eval.trap_error(format!("range of nature {other} is not enumerable"), span))
+            }
         },
         Value::PredicateSet(ps) => {
             let inner = make_set_iter(eval, ps.domain(), span)?;
@@ -1632,10 +1640,7 @@ pub fn subset(
 
     match try_subset(eval, a, b, budget, span)? {
         Some(ans) => Ok(ans),
-        None => Err(eval.trap_error(
-            format!("cannot establish whether `{a} ⊆ {b}`"),
-            span,
-        )),
+        None => Err(eval.trap_error(format!("cannot establish whether `{a} ⊆ {b}`"), span)),
     }
 }
 
@@ -1660,7 +1665,10 @@ pub fn proper_subset(
 
     let budget = eval.config.proof_budget;
     if budget == 0 {
-        return Err(eval.trap_error("cannot establish proper subset relation (proof budget is 0)", span));
+        return Err(eval.trap_error(
+            "cannot establish proper subset relation (proof budget is 0)",
+            span,
+        ));
     }
 
     let is_sub = subset(eval, a, b, span)?;
@@ -1674,10 +1682,7 @@ pub fn proper_subset(
             if let Some(has_witness) = has_difference_witness(eval, b, a, budget, span)? {
                 Ok(has_witness)
             } else {
-                Err(eval.trap_error(
-                    format!("cannot establish whether `{a} ⊂ {b}`"),
-                    span,
-                ))
+                Err(eval.trap_error(format!("cannot establish whether `{a} ⊂ {b}`"), span))
             }
         }
     }
@@ -1939,27 +1944,61 @@ pub fn try_subset(
         }
     }
 
-    // RecursiveSet unwrapping
-    if let Value::RecursiveSet(rs) = a {
-        let target = rs.try_target().ok_or_else(|| {
-            eval.trap_error(
-                "cannot inspect unresolved recursive set during Phase 1",
-                span,
-            )
-        })?;
-        if let Some(ans) = try_subset(eval, &target, b, budget - 1, span)? {
-            return Ok(Some(ans));
+    // RecursiveSet unwrapping (with cycle detection and inconclusive-pair memoization)
+    if matches!(a, Value::RecursiveSet(_)) || matches!(b, Value::RecursiveSet(_)) {
+        if eval
+            .active_subset
+            .iter()
+            .any(|(sa, sb)| same(sa, a) && same(sb, b))
+        {
+            return Ok(None);
         }
-    }
-    if let Value::RecursiveSet(rs) = b {
-        let target = rs.try_target().ok_or_else(|| {
-            eval.trap_error(
-                "cannot inspect unresolved recursive set during Phase 1",
-                span,
-            )
-        })?;
-        if let Some(ans) = try_subset(eval, a, &target, budget - 1, span)? {
-            return Ok(Some(ans));
+        if eval
+            .failed_subset
+            .iter()
+            .any(|(sa, sb, prev_budget)| *prev_budget >= budget && same(sa, a) && same(sb, b))
+        {
+            return Ok(None);
+        }
+        let is_outermost = eval.active_subset.is_empty();
+        eval.active_subset.push((a.clone(), b.clone()));
+        let unwrap_res = (|| -> Result<Option<bool>, Signal> {
+            if let Value::RecursiveSet(rs) = a {
+                let target = rs.try_target().ok_or_else(|| {
+                    eval.trap_error(
+                        "cannot inspect unresolved recursive set during Phase 1",
+                        span,
+                    )
+                })?;
+                if let Some(ans) = try_subset(eval, &target, b, budget - 1, span)? {
+                    return Ok(Some(ans));
+                }
+            }
+            if let Value::RecursiveSet(rs) = b {
+                let target = rs.try_target().ok_or_else(|| {
+                    eval.trap_error(
+                        "cannot inspect unresolved recursive set during Phase 1",
+                        span,
+                    )
+                })?;
+                if let Some(ans) = try_subset(eval, a, &target, budget - 1, span)? {
+                    return Ok(Some(ans));
+                }
+            }
+            Ok(None)
+        })();
+        eval.active_subset.pop();
+        if is_outermost {
+            eval.failed_subset.clear();
+        }
+        match unwrap_res {
+            Ok(Some(ans)) => return Ok(Some(ans)),
+            Ok(None) => {
+                if !is_outermost {
+                    eval.failed_subset.push((a.clone(), b.clone(), budget));
+                }
+            }
+            Err(e) => return Err(e),
         }
     }
 
@@ -2129,8 +2168,7 @@ fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
     }
     if let Value::DerefSet(ds) = set {
         if let Some(deref_trait) = &eval.registry.dereferenceable_trait {
-            if eval.registry.is_trait_sealed(deref_trait)
-                && is_set_belongs_terminating(eval, &ds.0)
+            if eval.registry.is_trait_sealed(deref_trait) && is_set_belongs_terminating(eval, &ds.0)
             {
                 return eval
                     .registry
@@ -2229,11 +2267,7 @@ fn is_possibly_empty_nature(n: &Nature) -> bool {
     }
 }
 
-fn is_known_non_empty(
-    eval: &mut Evaluator,
-    s: &Value,
-    span: Option<Span>,
-) -> Result<bool, Signal> {
+fn is_known_non_empty(eval: &mut Evaluator, s: &Value, span: Option<Span>) -> Result<bool, Signal> {
     match s {
         Value::EnumeratedSet(es) => Ok(!es.0.is_empty()),
         Value::Nature(n) => Ok(!is_possibly_empty_nature(n)),
@@ -2293,13 +2327,21 @@ fn int_normalized_bounds(rs: &RangeSet) -> Option<(Option<ChirpInt>, Option<Chir
         let Value::Int(i) = &b.value else {
             unreachable!()
         };
-        if b.inclusive { i.clone() } else { i.add(&one) }
+        if b.inclusive {
+            i.clone()
+        } else {
+            i.add(&one)
+        }
     });
     let hi = rs.upper.as_ref().map(|b| {
         let Value::Int(i) = &b.value else {
             unreachable!()
         };
-        if b.inclusive { i.clone() } else { i.sub(&one) }
+        if b.inclusive {
+            i.clone()
+        } else {
+            i.sub(&one)
+        }
     });
     Some((lo, hi))
 }
@@ -2634,15 +2676,14 @@ fn small_range_len(rs: &RangeSet, max: usize) -> Option<usize> {
 }
 
 /// Checks if `c` is a sound subset of `{true, false}` (for boolean expressions like `if`/`while`).
-pub fn check_is_bool(
-    eval: &mut Evaluator,
-    v: &Value,
-    span: Option<Span>,
-) -> Result<bool, Signal> {
+pub fn check_is_bool(eval: &mut Evaluator, v: &Value, span: Option<Span>) -> Result<bool, Signal> {
     match v {
         Value::Bool(b) => Ok(*b),
         other => Err(eval.trap_error(
-            format!("expected boolean (`true` or `false`), got {}", other.nature()),
+            format!(
+                "expected boolean (`true` or `false`), got {}",
+                other.nature()
+            ),
             span,
         )),
     }

@@ -66,21 +66,21 @@ The existing rules for block tails and statement terminators apply, with the fol
 
 ## 2. Core language & grammar integration
 
-### Introduction ([00_introduction.md](../00_introduction.md))
+### Introduction ([00_introduction.md](../spec/00_introduction.md))
 
 - Update the working-draft grammar note to state that only *arrow bodies* (not conditional branches) extend as far right as their delimiter allows, since every conditional branch ends in `}`.
 
-### Core language ([03_core_language.md](../03_core_language.md))
+### Core language ([03_core_language.md](../spec/03_core_language.md))
 
-- Update [Statements, expressions, and blocks](../03_core_language.md#statements-expressions-and-blocks) to cover direct `{ ... }` *control bodies* alongside `do { ... }` blocks and the updated brace-ended statement terminator rules.
-- Update [Lambdas, calls, and signatures](../03_core_language.md#lambdas-calls-and-signatures): a named function declaration `let [pub] [final] name(params) body` expands to the declaration `let [pub] [final] name = fn(params) body` at the declaration site, except that a named function declaration with a *control body* MAY omit its trailing semicolon in a statement list.
-- Update [Conditional evaluation and iteration](../03_core_language.md#conditional-evaluation-and-iteration) to reference *control body* for `if`, `else`, `while`, and `for`, and *arrow body* for `match` arms.
+- Update [Statements, expressions, and blocks](../spec/03_core_language.md#statements-expressions-and-blocks) to cover direct `{ ... }` *control bodies* alongside `do { ... }` blocks and the updated brace-ended statement terminator rules.
+- Update [Lambdas, calls, and signatures](../spec/03_core_language.md#lambdas-calls-and-signatures): a named function declaration `let [pub] [final] name(params) body` expands to the declaration `let [pub] [final] name = fn(params) body` at the declaration site, except that a named function declaration with a *control body* MAY omit its trailing semicolon in a statement list.
+- Update [Conditional evaluation and iteration](../spec/03_core_language.md#conditional-evaluation-and-iteration) to reference *control body* for `if`, `else`, `while`, and `for`, and *arrow body* for `match` arms.
 
-### Lexical structure ([appendix_a_lexical.md](../appendix_a_lexical.md))
+### Lexical structure ([appendix_a_lexical.md](../spec/appendix_a_lexical.md))
 
 - Describe `=>` as introducing an *arrow body* (for functions, lambdas, and `match` arms).
 
-### Grammar ([appendix_b_grammar.bnf](../appendix_b_grammar.bnf))
+### Grammar ([appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf))
 
 Add the shared *arrow body*, *control body*, and *function body* productions:
 
@@ -143,15 +143,15 @@ Remove `<brace-ended-body>` and `<brace-ended-expression>`, and replace `<action
 
 ### Interactions with other proposals
 
-- **[Inline result constraints](../03_core_language.md#lambdas-calls-and-signatures):** Already adopted in Chapters 1–3, Chapter 5, and Appendix B (`<opt-result-constraint>` after `<parameter-list>` in `<named-function>`, `<brace-ended-named-function>`, `<control-lambda-literal>`, and `<arrow-lambda-literal>`). With `<arrow-lambda-literal>` lifted to `<expression>` (and `<jump-expr>` at `<expression>` when [early_exits_and_constrained_blocks.md](early_exits_and_constrained_blocks.md) is adopted), `<result-constraint-expr>` (matching `<block-constraint-expr>`) is simply `<disjunction>`—excluding unparenthesized `<arrow-lambda-literal>`s and `<jump-expr>`s anywhere inside it—so `: R` parses unambiguously before `{`, `=>`, `if`, `while`, `for`, `match`, and `do`.
-- **[Early exits and constrained blocks](early_exits_and_constrained_blocks.md):**
+- **[Inline result constraints](../spec/03_core_language.md#lambdas-calls-and-signatures):** Already adopted in Chapters 1–3, Chapter 5, and Appendix B (`<opt-result-constraint>` after `<parameter-list>` in `<named-function>`, `<brace-ended-named-function>`, `<control-lambda-literal>`, and `<arrow-lambda-literal>`). With `<arrow-lambda-literal>` lifted to `<expression>` (and `<jump-expr>` at `<expression>` when [early_exits_and_constrained_blocks.md](../spec/03_core_language.md#statements-expressions-and-blocks) is adopted), `<result-constraint-expr>` (matching `<block-constraint-expr>`) is simply `<disjunction>`—excluding unparenthesized `<arrow-lambda-literal>`s and `<jump-expr>`s anywhere inside it—so `: R` parses unambiguously before `{`, `=>`, `if`, `while`, `for`, `match`, and `do`.
+- **[Early exits and constrained blocks](../spec/03_core_language.md#statements-expressions-and-blocks):**
   - Direct `{ ... }` bodies cannot carry `#label` or `: R`; use `do #lbl [: R] { ... }` directly as a *control body* when a label or block constraint is needed.
   - When `<value-braced-block>` and `<statement-braced-block>` unify into `<braced-block> ::= "{" <entries> <opt-tail-expr> "}"` (matching `<do-block>`), a `<braced-block>` without a tail expression is permitted in value contexts (for example, `let x = if (c) { return 0; } else { 42 };`).
   - The `<brace-ended-if>` rule carries over unchanged: an `if ... else ...` counts as a `<brace-ended-statement>` **only when both branches are unambiguous statement bodies** (tail-less `<braced-block>`s, unambiguous statement `<do-block>`s, loops, statement `match`es, or nested `<brace-ended-if>`s). An `if ... else ...` with at least one non-statement branch (such as `if (c) { return 0; } else { 42 }` or `if (c) { 1 } else { 2 }`) is therefore not a `<brace-ended-statement>`: it MUST be followed by `;` as a non-tail entry, and unambiguously serves as the tail expression in `{ if (c) { return 0; } else { 42 } }` and `{ if (c) { 1 } else { 2 } }`.
   - When a trailing `if ... else ...` (or `<do-block>`) at the end of a `<braced-block>` or `<do-block>` qualifies as an unambiguous `<brace-ended-statement>` (for example, `do { if (c) { foo(); } else { bar(); } }`), it parses as a `<brace-ended-statement>` in `<entries>` with an empty `<opt-tail-expr>` rather than as `<opt-tail-expr>`, preserving the enclosing block's status as an unambiguous statement block.
   - Direct `{ ... }` bodies are transparent to unlabeled `break` and `continue` (just like unlabeled `do { ... }` blocks), and loop exit resolution stays within the current lambda or module.
 - **[Label sets and `match`](label_sets_and_match.md):** `match` arms continue to use `<arrow-*-body>` directly after the label-set selector.
-- **[Recursion via `rec { ... }`](recursion.md):** A `_lambda` entry in `rec { ... }` matches any `<lambda-literal>` (`fn(...) <fn-body>`), including control-bodied lambdas such as `fn(e: Expr): int { ... }` and `fn(e: Expr): int match (e) { ... }`. Because this proposal removes `<brace-ended-expression>`, `recursion.md` only needs to add `<rec-expression>` to `<primary>`.
+- **[Recursion via `rec { ... }`](../spec/03_core_language.md#recursive-groups):** A `_lambda` entry in `rec { ... }` matches any `<lambda-literal>` (`fn(...) <fn-body>`), including control-bodied lambdas such as `fn(e: Expr): int { ... }` and `fn(e: Expr): int match (e) { ... }`. Because this proposal removes `<brace-ended-expression>`, `recursion.md` only needs to add `<rec-expression>` to `<primary>`.
 
 ---
 

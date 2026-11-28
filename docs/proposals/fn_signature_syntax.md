@@ -3,7 +3,7 @@ STATUS: Draft
 # Proposal: Unifying Signature Syntax Under `fn((...))`
 
 > [!Note]
-> This proposal makes no changes to the data model ([01_data_model.md](../01_data_model.md#signatures)) or execution model ([02_exec_model.md](../02_exec_model.md)). It replaces the `sig(...)` surface form with `fn((...) [-> R])` and removes `sig` from the reserved word list.
+> This proposal makes no changes to the data model ([01_data_model.md](../spec/01_data_model.md#signatures)) or execution model ([02_exec_model.md](../spec/02_exec_model.md)). It replaces the `sig(...)` surface form with `fn((...) [-> R])` and removes `sig` from the reserved word list.
 
 ## Motivation
 
@@ -19,7 +19,7 @@ Replace `sig(...)` with `fn((...) [-> R])`:
 - **Procedure *signature* (no *result constraint*):** `fn((params [| p]))` replaces `sig(params [| p])`.
 - **Zero-parameter forms:** `fn(() -> R)` and `fn(())`.
 
-Evaluation and *signature* construction semantics are unchanged from [Lambdas, calls, and signatures](../03_core_language.md#lambdas-calls-and-signatures):
+Evaluation and *signature* construction semantics are unchanged from [Lambdas, calls, and signatures](../spec/03_core_language.md#lambdas-calls-and-signatures):
 
 1. Each parameter *constraint* expression evaluates once in declaration order in the surrounding scope and MUST yield a *set*. Parameter identifiers MUST be pairwise distinct and MUST omit defaults.
 2. An optional `| p` *whole-record predicate* requires at least one parameter and follows the usual *shape* capture and definition-site rules, with parameter names in scope within `p`.
@@ -54,11 +54,11 @@ let f: fn((x: int) -> int) = sig;
 
 ## Lexical and grammar changes
 
-### Lexical structure ([appendix_a_lexical.md](../appendix_a_lexical.md))
+### Lexical structure ([appendix_a_lexical.md](../spec/appendix_a_lexical.md))
 
 Remove `sig` from the reserved word table. The "Nature, shape, lambda, and signature forms" row becomes `struct`, `enum`, `shape`, `fn`. `sig` becomes an ordinary `IDENT`.
 
-### Grammar ([appendix_b_grammar.bnf](../appendix_b_grammar.bnf))
+### Grammar ([appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf))
 
 Update `<signature-expression>` to:
 
@@ -70,9 +70,9 @@ Update `<signature-expression>` to:
 
 ## Interactions and migration
 
-- **[scalar_match_arms.md](scalar_match_arms.md):** Matching a procedure *signature* by exact *sameness* with `fn((x: int)) -> body` parses unambiguously because the outer `)` closes `<signature-expression>` before `-> body`.
+- **[scalar_match_arms.md](../spec/03_core_language.md#conditional-evaluation-and-iteration):** Matching a procedure *signature* by exact *sameness* with `fn((x: int)) -> body` parses unambiguously because the outer `)` closes `<signature-expression>` before `-> body`.
 - **[dependent_result_constraints.md](dependent_result_constraints.md):** Any future parameter-dependent result *constraint* syntax can build directly on `fn((params) -> R)`.
-- **Migration:** Existing `sig(...)` occurrences in [00_fundamental.chirp](../../../lib/chirp/boot/00_fundamental.chirp) (including `let pub final _signature = _nature_of(fn(()));` and the core trait interfaces), specification documents, examples, and conformance tests update mechanically to `fn((...))`.
+- **Migration:** Existing `sig(...)` occurrences in [00_fundamental.chirp](../../lib/chirp/boot/00_fundamental.chirp) (including `let pub final _signature = _nature_of(fn(()));` and the core trait interfaces), specification documents, examples, and conformance tests update mechanically to `fn((...))`.
 
 ## Implementation testing
 

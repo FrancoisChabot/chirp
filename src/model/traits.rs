@@ -36,7 +36,10 @@ impl TraitRegistry {
     }
 
     pub fn is_trait_sealed(&self, t: &Rc<Trait>) -> bool {
-        self.frozen || self.sealed_traits.contains(&SameKey(Value::Trait(t.clone())))
+        self.frozen
+            || self
+                .sealed_traits
+                .contains(&SameKey(Value::Trait(t.clone())))
     }
 
     pub fn seal_trait(&mut self, t: &Rc<Trait>) {

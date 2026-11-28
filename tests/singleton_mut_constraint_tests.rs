@@ -97,7 +97,9 @@ fn positive_fixtures_literals_enum_and_flow_refinement() {
     );
     assert!(ok, "{out}\n{jsonl}");
     assert_eq!(
-        jsonl.matches("\"code\": \"singleton-mut-constraint\"").count(),
+        jsonl
+            .matches("\"code\": \"singleton-mut-constraint\"")
+            .count(),
         2,
         "{jsonl}"
     );
@@ -269,8 +271,13 @@ fn repeated_evaluation_of_single_site_deduplicates_warning() {
         "#,
     );
     assert!(ok, "{out}\n{jsonl}");
-    let count = jsonl.matches("\"code\": \"singleton-mut-constraint\"").count();
-    assert_eq!(count, 1, "expected exactly 1 warning, got {count}:\n{jsonl}");
+    let count = jsonl
+        .matches("\"code\": \"singleton-mut-constraint\"")
+        .count();
+    assert_eq!(
+        count, 1,
+        "expected exactly 1 warning, got {count}:\n{jsonl}"
+    );
 
     let (ok_loop, jsonl_loop, out_loop) = run_cli_test_and_report(
         "dedup_loop",

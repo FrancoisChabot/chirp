@@ -1,14 +1,15 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
 use crate::model::bigint::ChirpInt;
 use crate::model::codepoint::{ChirpString, CodePoint};
-use crate::model::nature::{EnumDef, FiniteNature, Nature, RecursiveKey, StructDef};
+use crate::model::nature::{
+    EnumDef, FiniteNature, GroupRef, MutualEntrySlot, Nature, RecursiveKey, StructDef,
+};
 use crate::model::set::{
-    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeSet, Record, RecursiveSet,
-    Shape, Signature, StructInputSet, TupleShape,
+    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeSet, Record,
+    RecursiveSet, Shape, Signature, StructInputSet, TupleShape,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -324,49 +325,73 @@ pub enum Computation {
     },
     RecursiveKnot {
         key: RecursiveKey,
-        target: Rc<RefCell<Option<Rc<Computation>>>>,
-        declared_constraint: Rc<RefCell<Option<Value>>>,
+        group: GroupRef,
+        index: usize,
     },
 }
 
 impl Computation {
-    pub fn new_recursive_knot(key: RecursiveKey) -> Self {
-        Self::RecursiveKnot {
-            key,
-            target: Rc::new(RefCell::new(None)),
-            declared_constraint: Rc::new(RefCell::new(None)),
-        }
+    pub fn new_recursive_knot(key: RecursiveKey, group: GroupRef, index: usize) -> Self {
+        Self::RecursiveKnot { key, group, index }
     }
 
     pub fn resolve_knot(&self, resolved: Rc<Computation>) {
-        if let Computation::RecursiveKnot { target, .. } = self {
-            *target.borrow_mut() = Some(resolved);
+        if let Computation::RecursiveKnot { group, index, .. } = self {
+            if let Some(g) = group.upgrade() {
+                if let Some(MutualEntrySlot::Computation { target, .. }) =
+                    g.entries.borrow_mut().get_mut(*index)
+                {
+                    *target = Some(resolved);
+                }
+            }
         }
     }
 
     pub fn set_declared_constraint(&self, constraint: Option<Value>) {
-        if let Computation::RecursiveKnot {
-            declared_constraint,
-            ..
-        } = self
-        {
-            *declared_constraint.borrow_mut() = constraint;
+        if let Computation::RecursiveKnot { group, index, .. } = self {
+            if let Some(g) = group.upgrade() {
+                if let Some(MutualEntrySlot::Computation {
+                    declared_constraint,
+                    ..
+                }) = g.entries.borrow_mut().get_mut(*index)
+                {
+                    *declared_constraint = constraint;
+                }
+            }
         }
     }
 
     pub fn declared_constraint(&self) -> Option<Value> {
         match self {
-            Computation::RecursiveKnot {
-                declared_constraint,
-                ..
-            } => declared_constraint.borrow().clone(),
+            Computation::RecursiveKnot { group, index, .. } => {
+                let g = group.upgrade()?;
+                let entries = g.entries.borrow();
+                let MutualEntrySlot::Computation {
+                    declared_constraint: Some(dc),
+                    ..
+                } = entries.get(*index)?
+                else {
+                    return None;
+                };
+                Some(upgrade_value_knots(dc))
+            }
             _ => None,
         }
     }
 
     pub fn try_target(&self) -> Option<Rc<Computation>> {
         match self {
-            Computation::RecursiveKnot { target, .. } => target.borrow().clone(),
+            Computation::RecursiveKnot { group, index, .. } => {
+                let g = group.upgrade()?;
+                let entries = g.entries.borrow();
+                let MutualEntrySlot::Computation {
+                    target: Some(t), ..
+                } = entries.get(*index)?
+                else {
+                    return None;
+                };
+                Some(t.clone())
+            }
             _ => None,
         }
     }
@@ -384,23 +409,23 @@ impl Computation {
         match self {
             Computation::UserLambda { param_space, .. }
             | Computation::PredicateLambda { param_space, .. }
-            | Computation::Native { param_space, .. } => Some(param_space.clone()),
-            Computation::RecursiveKnot { target, .. } => target
-                .borrow()
-                .as_ref()
-                .and_then(|t| t.try_param_space()),
+            | Computation::Native { param_space, .. } => Some(upgrade_shape_knots(param_space)),
+            Computation::RecursiveKnot { .. } => {
+                self.try_target().and_then(|t| t.try_param_space())
+            }
         }
     }
 
     pub fn try_param_defaults(&self) -> Option<Rc<Record>> {
         match self {
             Computation::UserLambda { param_defaults, .. }
-            | Computation::Native { param_defaults, .. } => Some(param_defaults.clone()),
+            | Computation::Native { param_defaults, .. } => {
+                Some(upgrade_record_knots(param_defaults))
+            }
             Computation::PredicateLambda { .. } => Some(Rc::new(Record::empty())),
-            Computation::RecursiveKnot { target, .. } => target
-                .borrow()
-                .as_ref()
-                .and_then(|t| t.try_param_defaults()),
+            Computation::RecursiveKnot { .. } => {
+                self.try_target().and_then(|t| t.try_param_defaults())
+            }
         }
     }
 
@@ -408,12 +433,403 @@ impl Computation {
         match self {
             Computation::UserLambda {
                 result_constraint, ..
-            } => result_constraint.as_deref().cloned(),
+            } => result_constraint.as_deref().map(upgrade_value_knots),
             Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
-            Computation::RecursiveKnot { target, .. } => target
-                .borrow()
-                .as_ref()
-                .and_then(|t| t.result_constraint()),
+            Computation::RecursiveKnot { .. } => {
+                self.try_target().and_then(|t| t.result_constraint())
+            }
+        }
+    }
+}
+
+/// Upgrades any `GroupRef::Weak` handles reachable from `val` (without recursing into
+/// `MutualGroup` bodies) into `GroupRef::Strong` handles so values escaping a `mutual`
+/// group keep their owning group alive. Allocates nothing when no weak handles are present.
+pub fn upgrade_value_knots(val: &Value) -> Value {
+    try_upgrade_value(val).unwrap_or_else(|| val.clone())
+}
+
+pub fn upgrade_shape_knots(shape: &Rc<Shape>) -> Rc<Shape> {
+    try_upgrade_shape(shape).unwrap_or_else(|| shape.clone())
+}
+
+pub fn upgrade_record_knots(rec: &Rc<Record>) -> Rc<Record> {
+    try_upgrade_record(rec).unwrap_or_else(|| rec.clone())
+}
+
+fn try_upgrade_recursive_key(key: &RecursiveKey) -> Option<RecursiveKey> {
+    let mut changed = false;
+    let mut out = Vec::with_capacity(key.captures.len());
+    for (k, v) in key.captures.iter() {
+        if let Some(uv) = try_upgrade_value(v) {
+            changed = true;
+            out.push((k.clone(), uv));
+        } else {
+            out.push((k.clone(), v.clone()));
+        }
+    }
+    changed.then(|| RecursiveKey {
+        group_origin: key.group_origin,
+        field: key.field.clone(),
+        captures: Rc::new(out),
+    })
+}
+
+fn try_upgrade_struct_def(def: &Rc<StructDef>) -> Option<Rc<StructDef>> {
+    match def.as_ref() {
+        StructDef::Standard {
+            origin,
+            shape,
+            defaults,
+        } => {
+            let us = try_upgrade_shape(shape);
+            let ud = try_upgrade_record(defaults);
+            if us.is_none() && ud.is_none() {
+                return None;
+            }
+            Some(Rc::new(StructDef::Standard {
+                origin: *origin,
+                shape: us.unwrap_or_else(|| shape.clone()),
+                defaults: ud.unwrap_or_else(|| defaults.clone()),
+            }))
+        }
+        StructDef::Recursive { key, group, index } => {
+            let uk = try_upgrade_recursive_key(key);
+            let ug = if group.is_weak() {
+                group.to_strong()
+            } else {
+                None
+            };
+            if uk.is_none() && ug.is_none() {
+                return None;
+            }
+            Some(Rc::new(StructDef::Recursive {
+                key: uk.unwrap_or_else(|| key.clone()),
+                group: ug.unwrap_or_else(|| group.clone()),
+                index: *index,
+            }))
+        }
+    }
+}
+
+fn try_upgrade_record(rec: &Rc<Record>) -> Option<Rc<Record>> {
+    let mut changed = false;
+    let mut out = BTreeMap::new();
+    for (k, v) in &rec.0 {
+        if let Some(uv) = try_upgrade_value(v) {
+            changed = true;
+            out.insert(k.clone(), uv);
+        } else {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    changed.then(|| Rc::new(Record(out)))
+}
+
+fn try_upgrade_shape(shape: &Rc<Shape>) -> Option<Rc<Shape>> {
+    let mut changed = false;
+    let mut fields = BTreeMap::new();
+    for (k, v) in &shape.fields {
+        if let Some(uv) = try_upgrade_value(v) {
+            changed = true;
+            fields.insert(k.clone(), uv);
+        } else {
+            fields.insert(k.clone(), v.clone());
+        }
+    }
+    let pred = match &shape.predicate {
+        Some(p) => {
+            if let Some(up) = try_upgrade_computation(p) {
+                changed = true;
+                Some(up)
+            } else {
+                Some(p.clone())
+            }
+        }
+        None => None,
+    };
+    changed.then(|| {
+        Rc::new(Shape {
+            fields,
+            predicate: pred,
+        })
+    })
+}
+
+fn try_upgrade_captures(caps: &[(String, Value)]) -> Option<Vec<(String, Value)>> {
+    let mut changed = false;
+    let mut out = Vec::with_capacity(caps.len());
+    for (k, v) in caps {
+        if let Some(uv) = try_upgrade_value(v) {
+            changed = true;
+            out.push((k.clone(), uv));
+        } else {
+            out.push((k.clone(), v.clone()));
+        }
+    }
+    changed.then_some(out)
+}
+
+fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
+    match comp.as_ref() {
+        Computation::RecursiveKnot { key, group, index } => {
+            let uk = try_upgrade_recursive_key(key);
+            let ug = if group.is_weak() {
+                group.to_strong()
+            } else {
+                None
+            };
+            if uk.is_none() && ug.is_none() {
+                return None;
+            }
+            Some(Rc::new(Computation::RecursiveKnot {
+                key: uk.unwrap_or_else(|| key.clone()),
+                group: ug.unwrap_or_else(|| group.clone()),
+                index: *index,
+            }))
+        }
+        Computation::UserLambda {
+            origin,
+            param_space,
+            param_defaults,
+            param_names,
+            captures,
+            result_constraint,
+            body,
+        } => {
+            let ups = try_upgrade_shape(param_space);
+            let upd = try_upgrade_record(param_defaults);
+            let ucaps = try_upgrade_captures(captures);
+            let urc = result_constraint.as_deref().and_then(try_upgrade_value);
+            if ups.is_none() && upd.is_none() && ucaps.is_none() && urc.is_none() {
+                return None;
+            }
+            Some(Rc::new(Computation::UserLambda {
+                origin: *origin,
+                param_space: ups.unwrap_or_else(|| param_space.clone()),
+                param_defaults: upd.unwrap_or_else(|| param_defaults.clone()),
+                param_names: param_names.clone(),
+                captures: ucaps.unwrap_or_else(|| captures.clone()),
+                result_constraint: urc.map(Box::new).or_else(|| result_constraint.clone()),
+                body: body.clone(),
+            }))
+        }
+        Computation::PredicateLambda {
+            origin,
+            param_space,
+            captures,
+            expr,
+        } => {
+            let ups = try_upgrade_shape(param_space);
+            let ucaps = try_upgrade_captures(captures);
+            if ups.is_none() && ucaps.is_none() {
+                return None;
+            }
+            Some(Rc::new(Computation::PredicateLambda {
+                origin: *origin,
+                param_space: ups.unwrap_or_else(|| param_space.clone()),
+                captures: ucaps.unwrap_or_else(|| captures.clone()),
+                expr: expr.clone(),
+            }))
+        }
+        Computation::Native {
+            id,
+            origin,
+            param_space,
+            param_defaults,
+            captures,
+        } => {
+            let ups = try_upgrade_shape(param_space);
+            let upd = try_upgrade_record(param_defaults);
+            let mut caps_changed = false;
+            let mut new_caps = Vec::with_capacity(captures.len());
+            for v in captures {
+                if let Some(uv) = try_upgrade_value(v) {
+                    caps_changed = true;
+                    new_caps.push(uv);
+                } else {
+                    new_caps.push(v.clone());
+                }
+            }
+            if ups.is_none() && upd.is_none() && !caps_changed {
+                return None;
+            }
+            Some(Rc::new(Computation::Native {
+                id: *id,
+                origin: *origin,
+                param_space: ups.unwrap_or_else(|| param_space.clone()),
+                param_defaults: upd.unwrap_or_else(|| param_defaults.clone()),
+                captures: new_caps,
+            }))
+        }
+    }
+}
+
+fn try_upgrade_slice(items: &[Value]) -> Option<Rc<[Value]>> {
+    let mut changed = false;
+    let mut out = Vec::with_capacity(items.len());
+    for v in items {
+        if let Some(uv) = try_upgrade_value(v) {
+            changed = true;
+            out.push(uv);
+        } else {
+            out.push(v.clone());
+        }
+    }
+    changed.then(|| Rc::from(out))
+}
+
+fn try_upgrade_value(val: &Value) -> Option<Value> {
+    match val {
+        Value::Bool(_)
+        | Value::Int(_)
+        | Value::Char(_)
+        | Value::String(_)
+        | Value::EnumValue(_)
+        | Value::FiniteValue(_)
+        | Value::Origin(_)
+        | Value::LabelSet(_)
+        | Value::UniversalSet => None,
+        Value::Nature(Nature::Struct(def)) => {
+            try_upgrade_struct_def(def).map(|d| Value::Nature(Nature::Struct(d)))
+        }
+        Value::Nature(_) => None,
+        Value::Record(r) => try_upgrade_record(r).map(Value::Record),
+        Value::List(items) => try_upgrade_slice(items).map(Value::List),
+        Value::Tuple(items) => try_upgrade_slice(items).map(Value::Tuple),
+        Value::StructValue(sv) => {
+            let udef = try_upgrade_struct_def(&sv.def);
+            let mut changed = udef.is_some();
+            let mut members = BTreeMap::new();
+            for (k, v) in &sv.members {
+                if let Some(uv) = try_upgrade_value(v) {
+                    changed = true;
+                    members.insert(k.clone(), uv);
+                } else {
+                    members.insert(k.clone(), v.clone());
+                }
+            }
+            changed.then(|| {
+                Value::StructValue(Rc::new(StructValue {
+                    def: udef.unwrap_or_else(|| sv.def.clone()),
+                    members,
+                }))
+            })
+        }
+        Value::Trait(tr) => try_upgrade_computation(&tr.factory).map(|f| {
+            Value::Trait(Rc::new(Trait {
+                origin: tr.origin,
+                factory: f,
+            }))
+        }),
+        Value::Computation(c) => try_upgrade_computation(c).map(Value::Computation),
+        Value::EnumeratedSet(es) => {
+            let mut changed = false;
+            let mut out = Vec::with_capacity(es.0.len());
+            for v in &es.0 {
+                if let Some(uv) = try_upgrade_value(v) {
+                    changed = true;
+                    out.push(uv);
+                } else {
+                    out.push(v.clone());
+                }
+            }
+            changed.then(|| Value::EnumeratedSet(Rc::new(EnumeratedSet(out))))
+        }
+        Value::Shape(sh) => try_upgrade_shape(sh).map(Value::Shape),
+        Value::TupleShape(ts) => {
+            let mut changed = false;
+            let mut out = Vec::with_capacity(ts.0.len());
+            for v in &ts.0 {
+                if let Some(uv) = try_upgrade_value(v) {
+                    changed = true;
+                    out.push(uv);
+                } else {
+                    out.push(v.clone());
+                }
+            }
+            changed.then(|| Value::TupleShape(Rc::new(TupleShape(out))))
+        }
+        Value::Signature(sig) => {
+            let ui = try_upgrade_shape(&sig.input);
+            let ur = sig.result.as_ref().and_then(try_upgrade_value);
+            if ui.is_none() && ur.is_none() {
+                return None;
+            }
+            Some(Value::Signature(Rc::new(Signature {
+                input: ui.unwrap_or_else(|| sig.input.clone()),
+                result: ur.or_else(|| sig.result.clone()),
+            })))
+        }
+        Value::PredicateSet(ps) => try_upgrade_shape(&ps.shape)
+            .map(|s| Value::PredicateSet(Rc::new(PredicateSet { shape: s }))),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => {
+                let ua = try_upgrade_value(a);
+                let ub = try_upgrade_value(b);
+                if ua.is_none() && ub.is_none() {
+                    return None;
+                }
+                Some(Value::ComposedSet(Rc::new(ComposedSet::Union(
+                    ua.unwrap_or_else(|| a.clone()),
+                    ub.unwrap_or_else(|| b.clone()),
+                ))))
+            }
+            ComposedSet::Intersection(a, b) => {
+                let ua = try_upgrade_value(a);
+                let ub = try_upgrade_value(b);
+                if ua.is_none() && ub.is_none() {
+                    return None;
+                }
+                Some(Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                    ua.unwrap_or_else(|| a.clone()),
+                    ub.unwrap_or_else(|| b.clone()),
+                ))))
+            }
+            ComposedSet::Complement(a) => try_upgrade_value(a)
+                .map(|ua| Value::ComposedSet(Rc::new(ComposedSet::Complement(ua)))),
+        },
+        Value::RangeSet(rs) => {
+            let ul = rs.lower.as_ref().and_then(|b| {
+                try_upgrade_value(&b.value).map(|v| RangeBound {
+                    value: v,
+                    inclusive: b.inclusive,
+                })
+            });
+            let uu = rs.upper.as_ref().and_then(|b| {
+                try_upgrade_value(&b.value).map(|v| RangeBound {
+                    value: v,
+                    inclusive: b.inclusive,
+                })
+            });
+            if ul.is_none() && uu.is_none() {
+                return None;
+            }
+            Some(Value::RangeSet(Rc::new(RangeSet {
+                lower: ul.or_else(|| rs.lower.clone()),
+                upper: uu.or_else(|| rs.upper.clone()),
+            })))
+        }
+        Value::StructInputSet(sis) => try_upgrade_struct_def(&sis.0)
+            .map(|d| Value::StructInputSet(Rc::new(StructInputSet(d)))),
+        Value::DerefSet(ds) => {
+            try_upgrade_value(&ds.0).map(|v| Value::DerefSet(Rc::new(DerefSet(v))))
+        }
+        Value::RecursiveSet(rs) => {
+            let uk = try_upgrade_recursive_key(&rs.key);
+            let ug = if rs.group.is_weak() {
+                rs.group.to_strong()
+            } else {
+                None
+            };
+            if uk.is_none() && ug.is_none() {
+                return None;
+            }
+            Some(Value::RecursiveSet(Rc::new(RecursiveSet {
+                key: uk.unwrap_or_else(|| rs.key.clone()),
+                group: ug.unwrap_or_else(|| rs.group.clone()),
+                index: rs.index,
+            })))
         }
     }
 }

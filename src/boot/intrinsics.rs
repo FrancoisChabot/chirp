@@ -56,7 +56,11 @@ fn predicate_set(id: NativeId, origin_num: u32) -> Value {
     let ps = shape_fields(&[("v", Value::UniversalSet)]);
     let shape = Rc::new(Shape {
         fields: ps.fields.clone(),
-        predicate: Some(native_comp(id, OriginId::Builtin(origin_num), &[("v", Value::UniversalSet)])),
+        predicate: Some(native_comp(
+            id,
+            OriginId::Builtin(origin_num),
+            &[("v", Value::UniversalSet)],
+        )),
     });
     Value::PredicateSet(Rc::new(PredicateSet { shape }))
 }
@@ -434,12 +438,18 @@ pub fn resolve_boot_intrinsic(
         ),
         "values.empty_record" => Value::Record(Rc::new(Record::empty())),
         "natures.nature_of" => native_fn(NativeId::NaturesNatureOf, 12, &[("v", u.clone())], &[]),
-        "natures.mint_finite" => {
-            native_fn(NativeId::NaturesMintFinite, 13, &[("count", i.clone())], &[])
-        }
-        "natures.is_struct_nature" => {
-            native_fn(NativeId::NaturesIsStructNature, 14, &[("v", nat.clone())], &[])
-        }
+        "natures.mint_finite" => native_fn(
+            NativeId::NaturesMintFinite,
+            13,
+            &[("count", i.clone())],
+            &[],
+        ),
+        "natures.is_struct_nature" => native_fn(
+            NativeId::NaturesIsStructNature,
+            14,
+            &[("v", nat.clone())],
+            &[],
+        ),
         "natures.list" => Value::Nature(Nature::List),
         "natures.origin" => Value::Nature(Nature::Origin),
         "origins.mint" => native_fn(NativeId::OriginsMint, 81, &[], &[]),
@@ -519,7 +529,11 @@ pub fn resolve_boot_intrinsic(
         "traits.implement" => native_fn(
             NativeId::TraitsImplement,
             20,
-            &[("trait", tr.clone()), ("on", nat.clone()), ("impl", u.clone())],
+            &[
+                ("trait", tr.clone()),
+                ("on", nat.clone()),
+                ("impl", u.clone()),
+            ],
             &[],
         ),
         "traits.seal" => native_fn(NativeId::TraitsSeal, 21, &[("trait", tr.clone())], &[]),
@@ -608,10 +622,7 @@ pub fn resolve_boot_intrinsic(
         "compute.make_signature" => native_fn(
             NativeId::ComputeMakeSignature,
             47,
-            &[
-                ("input", Value::Nature(Nature::Shape)),
-                ("result", set_c),
-            ],
+            &[("input", Value::Nature(Nature::Shape)), ("result", set_c)],
             &[],
         ),
         "compute.make_procedure_signature" => native_fn(
@@ -633,12 +644,7 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "sets.is_set" => native_fn(NativeId::SetsIsSet, 38, &[("v", u.clone())], &[]),
-        "sets.range_bounds" => native_fn(
-            NativeId::SetsRangeBounds,
-            77,
-            &[("range", set_c)],
-            &[],
-        ),
+        "sets.range_bounds" => native_fn(NativeId::SetsRangeBounds, 77, &[("range", set_c)], &[]),
         "math.int_le" => native_fn(
             NativeId::MathIntLe,
             42,
@@ -709,19 +715,13 @@ pub fn resolve_boot_intrinsic(
         "list.can_index" => native_fn(
             NativeId::ListCanIndex,
             75,
-            &[
-                ("self", Value::Nature(Nature::List)),
-                ("index", u.clone()),
-            ],
+            &[("self", Value::Nature(Nature::List)), ("index", u.clone())],
             &[],
         ),
         "list.index" => native_fn(
             NativeId::ListIndex,
             76,
-            &[
-                ("self", Value::Nature(Nature::List)),
-                ("index", u.clone()),
-            ],
+            &[("self", Value::Nature(Nature::List)), ("index", u.clone())],
             &[],
         ),
         "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
@@ -770,10 +770,9 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         other => {
-            return Err(eval.trap_error(
-                format!("unknown `__chirp_boot` intrinsic `{other}`"),
-                span,
-            ));
+            return Err(
+                eval.trap_error(format!("unknown `__chirp_boot` intrinsic `{other}`"), span)
+            );
         }
     };
     Ok(val)
@@ -851,7 +850,10 @@ fn import_chirp_module(
     }
 
     let src = fs::read_to_string(&path).map_err(|e| {
-        eval.trap_error(format!("failed to read module `{}`: {e}", path.display()), span)
+        eval.trap_error(
+            format!("failed to read module `{}`: {e}", path.display()),
+            span,
+        )
     })?;
 
     let fid = eval
@@ -941,10 +943,7 @@ pub fn exec_system_register(
         "traits.indexable" => {
             let Value::Trait(tr) = value else {
                 return Err(eval.trap_error(
-                    format!(
-                        "`traits.indexable` must be a trait, got {}",
-                        value.nature()
-                    ),
+                    format!("`traits.indexable` must be a trait, got {}", value.nature()),
                     span,
                 ));
             };
@@ -981,17 +980,17 @@ pub fn exec_system_register(
             );
             Ok(Completion::NoValue)
         }
-        other => Err(eval.trap_error(
-            format!("unknown `system.register` key `{other}`"),
-            span,
-        )),
+        other => Err(eval.trap_error(format!("unknown `system.register` key `{other}`"), span)),
     }
 }
 
 pub fn exec_mint_finite(eval: &mut Evaluator, count_val: &Value, span: Option<Span>) -> EvalResult {
     let Value::Int(ci) = count_val else {
         return Err(eval.trap_error(
-            format!("`_mint_finite` expects an `int`, got {}", count_val.nature()),
+            format!(
+                "`_mint_finite` expects an `int`, got {}",
+                count_val.nature()
+            ),
             span,
         ));
     };
@@ -1006,10 +1005,9 @@ pub fn exec_mint_finite(eval: &mut Evaluator, count_val: &Value, span: Option<Sp
     let mut members = BTreeMap::new();
     members.insert("nature".to_string(), Value::Nature(Nature::Finite(nat)));
     members.insert("values".to_string(), Value::List(Rc::from(vals)));
-    Ok(Completion::Value(Value::StructValue(Rc::new(StructValue {
-        def,
-        members,
-    }))))
+    Ok(Completion::Value(Value::StructValue(Rc::new(
+        StructValue { def, members },
+    ))))
 }
 
 pub fn exec_builtin_set_belongs(
@@ -1048,11 +1046,7 @@ pub fn exec_is_range_producer(eval: &mut Evaluator, rec: &Record) -> EvalResult 
     ))))
 }
 
-pub fn exec_param_space(
-    eval: &mut Evaluator,
-    rec: &Record,
-    span: Option<Span>,
-) -> EvalResult {
+pub fn exec_param_space(eval: &mut Evaluator, rec: &Record, span: Option<Span>) -> EvalResult {
     let self_val = rec.0.values().next().unwrap();
     if let Some(callable_trait) = eval.registry.callable_trait.clone() {
         let nat = self_val.nature();
@@ -1084,7 +1078,10 @@ pub fn exec_param_space(
             call::construction_args_shape(eval, n, span)?,
         )))),
         other => Err(eval.trap_error(
-            format!("value of nature {} has no callable parameter space", other.nature()),
+            format!(
+                "value of nature {} has no callable parameter space",
+                other.nature()
+            ),
             span,
         )),
     }
@@ -1096,7 +1093,9 @@ pub fn exec_io_input(eval: &mut Evaluator, span: Option<Span>) -> EvalResult {
         .borrow_mut()
         .input()
         .map_err(|e| eval.trap_error(e, span))?;
-    Ok(Completion::Value(Value::String(ChirpString::from_str(&line))))
+    Ok(Completion::Value(Value::String(ChirpString::from_str(
+        &line,
+    ))))
 }
 
 #[allow(dead_code)]

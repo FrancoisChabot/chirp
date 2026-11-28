@@ -3,11 +3,11 @@ STATUS: Draft
 # Proposal: Dynamic Value-Ranges and Runtime Proofs
 
 > [!Note]
-> This draft proposes additions to [Bindings and constraints](../02_exec_model.md#bindings-and-constraints), [Establishing facts](../02_exec_model.md#establishing-facts), and [Declarations and scope](../03_core_language.md#declarations-and-scope).
+> This draft proposes additions to [Bindings and constraints](../spec/02_exec_model.md#bindings-and-constraints), [Establishing facts](../spec/02_exec_model.md#establishing-facts), and [Declarations and scope](../spec/03_core_language.md#declarations-and-scope).
 
 ## Inferring a mutable binding's constraint
 
-For `let mut x = expr;`, derive the initializer's *value-range* from the flow-refined constraints at the declaration, before evaluating `expr`. Use that set as the *binding*'s constraint for its entire lifetime. Evaluate `expr` once in a value context and apply the ordinary initialization and [registry stability](../02_exec_model.md#registry-stability-of-constraints) rules to the yielded value. Reassignments use the same binding constraint.
+For `let mut x = expr;`, derive the initializer's *value-range* from the flow-refined constraints at the declaration, before evaluating `expr`. Use that set as the *binding*'s constraint for its entire lifetime. Evaluate `expr` once in a value context and apply the ordinary initialization and [registry stability](../spec/02_exec_model.md#registry-stability-of-constraints) rules to the yielded value. Reassignments use the same binding constraint.
 
 `_value_range(expr)` denotes the inference operation in this draft. It is specification notation. Deriving the range MUST preserve the initializer's prescribed evaluation, including side effects and abrupt outcomes. In particular, deriving a range MUST NOT invoke the initializer or its callees to sample their results.
 
@@ -21,7 +21,7 @@ The inference rules use lexical constraints and facts established by control flo
 - An `if` with two value branches takes the union of their ranges in source order. Two enumerated ranges combine into one enumerated set. If the condition's range under these rules is `{true}` or `{false}`, use only the corresponding branch's range.
 - Use `_any` where the inference rules do not supply a range. Additional analysis MAY derive tighter bounds for diagnostics or optimization. It MUST preserve the inferred binding constraint and the outcomes of checks against it.
 
-During staging, a refinement must still hold where it is used. Discard a refinement if an intervening registry change may invalidate it and the inference rules cannot re-establish it. The inferred range must bound normal results in each reachable return registry state under [Effectful invocations and captures across registry states](../02_exec_model.md#effectful-invocations-and-captures-across-registry-states). Use `_any` when the specified rules cannot supply such a bound.
+During staging, a refinement must still hold where it is used. Discard a refinement if an intervening registry change may invalidate it and the inference rules cannot re-establish it. The inferred range must bound normal results in each reachable return registry state under [Effectful invocations and captures across registry states](../spec/02_exec_model.md#effectful-invocations-and-captures-across-registry-states). Use `_any` when the specified rules cannot supply such a bound.
 
 ```chirp
 let start(): int => 0;
@@ -39,7 +39,7 @@ let copy(x: int) {
 
 ## Minimum runtime proofs
 
-The same range and constraint facts can support runtime proofs. A conservative Boolean range of `{true, false}` leaves the answer undecided. Extend the existing minimum in [Establishing facts](../02_exec_model.md#establishing-facts) with these cases:
+The same range and constraint facts can support runtime proofs. A conservative Boolean range of `{true, false}` leaves the answer undecided. Extend the existing minimum in [Establishing facts](../spec/02_exec_model.md#establishing-facts) with these cases:
 
 - For `⊆`, `⊂`, and coextensiveness, decide comparisons where each operand is `int`, a built-in integer range (including one-sided and empty ranges), or an enumerated set of integers. Use integer bounds and finite entries to decide the relation. The answer is independent of the optional proof budget. For example, `_coextensive(left={1, 2, 3}, right=1..=3)` yields `true`.
 - For signature belonging, recognize a lambda with the same parameter names, no whole-record predicate on either parameter shape, and parameter constraints that the minimum set comparison rules establish include the corresponding signature constraints. The single-field call rule is satisfied by the matching field names. With a result constraint on the signature, an explicit lambda result constraint that the minimum rules establish is a subset of the signature's result constraint suffices if that inclusion holds in every reachable return registry state. For example, `(fn(x: int): int => x) ∈ sig(x: 0..=10 -> int)` yields `true`.

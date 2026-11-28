@@ -1,0 +1,37 @@
+// Explicit `return expr;` in statement bodies is recognized as value-producing.
+let group = mutual {
+    f = fn(): int {
+        return 1;
+    },
+    g = fn(flag: bool): int {
+        if (flag) {
+            return 10;
+        } else {
+            return 20;
+        }
+    },
+    h = fn(n: int): int {
+        if (n == 0) {
+            return 0;
+        }
+        return h(n - 1) + 1;
+    },
+};
+
+_expect(group.f() == 1);
+_expect(group.g(true) == 10);
+_expect(group.g(false) == 20);
+_expect(group.h(5) == 5);
+
+let ordinary = fn(): int {
+    return 1;
+};
+_expect(ordinary ∈ sig(-> int));
+
+let maybe_bare = fn(flag: bool) {
+    if (flag) {
+        return;
+    }
+    return 1;
+};
+_expect(!(maybe_bare ∈ sig(-> int)));

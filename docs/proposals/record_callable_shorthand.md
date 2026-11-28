@@ -3,16 +3,16 @@ STATUS: Draft
 # Proposal: Callable-Slot Shorthand in Record Literals
 
 > [!Note]
-> This is a placeholder proposal recording a follow-up deferred from [Trait Definition, Implementation Syntax, and Implementation Lookup](trait_syntax_and_lookup.md).
+> This is a placeholder proposal recording a follow-up deferred from [Trait Definition, Implementation Syntax, and Implementation Lookup](../spec/01_data_model.md#traits).
 
 ## Problem
 
-[trait_syntax_and_lookup.md](trait_syntax_and_lookup.md) introduces `name(params) [: R] body` shorthand for callable slots inside `impl T for N { ... }` blocks, desugaring to `name = fn(params) [: R] body`. Ordinary *record* literals (`{ ... }`) currently only accept `IDENT "=" <expression>` entries, creating an asymmetry between `impl` entries and *record* literals.
+[trait_syntax_and_lookup.md](../spec/01_data_model.md#traits) introduces `name(params) [: R] body` shorthand for callable slots inside `impl T for N { ... }` blocks, desugaring to `name = fn(params) [: R] body`. Ordinary *record* literals (`{ ... }`) currently only accept `IDENT "=" <expression>` entries, creating an asymmetry between `impl` entries and *record* literals.
 
 ## Goals
 
 - Allow `name(params) [: R] body` entries inside ordinary *record* literals (e.g., `{ add(a: int, b: int) => a + b }`), matching `impl` blocks symmetrically.
-- Keep *record* literal evaluation order, capture semantics, and comma separation consistent with [02_exec_model.md](../02_exec_model.md) and [03_core_language.md](../03_core_language.md).
+- Keep *record* literal evaluation order, capture semantics, and comma separation consistent with [02_exec_model.md](../spec/02_exec_model.md) and [03_core_language.md](../spec/03_core_language.md).
 
 ## Open questions
 

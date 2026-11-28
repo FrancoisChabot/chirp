@@ -224,5 +224,8 @@ fn repeated_evaluation_of_single_site_deduplicates_warning() {
     );
     assert!(ok, "{out}\n{jsonl}");
     let count = jsonl.matches("\"code\": \"disjoint-natures\"").count();
-    assert_eq!(count, 1, "expected exactly 1 warning, got {count}:\n{jsonl}");
+    assert_eq!(
+        count, 1,
+        "expected exactly 1 warning, got {count}:\n{jsonl}"
+    );
 }

@@ -5,11 +5,7 @@ use crate::syntax::token::{Token, TokenKind};
 
 /// Lexes a UTF-8 Chirp source string into a token stream ending with `TokenKind::Eof`.
 pub fn lex(file: FileId, src: &str) -> Result<Vec<Token>, Trap> {
-    let mut lexer = Lexer {
-        file,
-        src,
-        pos: 0,
-    };
+    let mut lexer = Lexer { file, src, pos: 0 };
     lexer.lex_all()
 }
 

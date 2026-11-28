@@ -35,7 +35,13 @@ impl ParsedStmt {
     }
 
     fn is_brace_ended_action(&self) -> bool {
-        matches!(self, ParsedStmt::Action { brace_ended: true, .. })
+        matches!(
+            self,
+            ParsedStmt::Action {
+                brace_ended: true,
+                ..
+            }
+        )
     }
 
     fn span(&self) -> Span {
@@ -163,21 +169,21 @@ impl<'a> Parser<'a> {
             TokenKind::For => self.parse_for(),
             TokenKind::Impl => self.parse_impl_statement(),
             TokenKind::Do => match self.parse_do()? {
-                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
-                    self.continue_expr_from_primary(expr)?,
-                )),
+                ParsedStmt::Expr(expr) => {
+                    Ok(ParsedStmt::Expr(self.continue_expr_from_primary(expr)?))
+                }
                 action @ ParsedStmt::Action { .. } => Ok(action),
             },
             TokenKind::If => match self.parse_if()? {
-                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
-                    self.continue_expr_from_primary(expr)?,
-                )),
+                ParsedStmt::Expr(expr) => {
+                    Ok(ParsedStmt::Expr(self.continue_expr_from_primary(expr)?))
+                }
                 action @ ParsedStmt::Action { .. } => Ok(action),
             },
             TokenKind::Match => match self.parse_match()? {
-                ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(
-                    self.continue_expr_from_primary(expr)?,
-                )),
+                ParsedStmt::Expr(expr) => {
+                    Ok(ParsedStmt::Expr(self.continue_expr_from_primary(expr)?))
+                }
                 action @ ParsedStmt::Action { .. } => Ok(action),
             },
             TokenKind::Ident(_) if matches!(self.peek_n(1).kind, TokenKind::Eq) => {
@@ -521,19 +527,18 @@ impl<'a> Parser<'a> {
         let else_parsed = self.parse_control_body()?;
         let span = start.merge(else_parsed.span());
         match (then_parsed, else_parsed) {
-            (ParsedStmt::Expr(then_expr), ParsedStmt::Expr(else_expr)) => Ok(ParsedStmt::Expr(
-                Expr {
+            (ParsedStmt::Expr(then_expr), ParsedStmt::Expr(else_expr)) => {
+                Ok(ParsedStmt::Expr(Expr {
                     span,
                     kind: ExprKind::IfExpr {
                         cond: Box::new(cond),
                         then_expr: Box::new(then_expr),
                         else_expr: Box::new(else_expr),
                     },
-                },
-            )),
+                }))
+            }
             (then_p, else_p) => {
-                let brace_ended =
-                    then_p.is_brace_ended_action() && else_p.is_brace_ended_action();
+                let brace_ended = then_p.is_brace_ended_action() && else_p.is_brace_ended_action();
                 Ok(ParsedStmt::Action {
                     stmt: Stmt {
                         span,
@@ -1081,8 +1086,7 @@ impl<'a> Parser<'a> {
             let end = self.expect(&TokenKind::RParen)?;
             return Ok((CallArgs::Empty, end));
         }
-        if Self::is_argument_label(self.peek_kind())
-            && matches!(self.peek_n(1).kind, TokenKind::Eq)
+        if Self::is_argument_label(self.peek_kind()) && matches!(self.peek_n(1).kind, TokenKind::Eq)
         {
             let mut fields = Vec::new();
             while !self.at(&TokenKind::RParen) {
@@ -1790,7 +1794,9 @@ fn stmt_into_value_expr(stmt: Stmt) -> Result<Expr, Span> {
 }
 
 fn stmts_have_targeted_value_break(stmts: &[Stmt], label: &str) -> bool {
-    stmts.iter().any(|s| stmt_has_targeted_value_break(s, label))
+    stmts
+        .iter()
+        .any(|s| stmt_has_targeted_value_break(s, label))
 }
 
 fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
@@ -1883,7 +1889,8 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
         | ExprKind::Signature { .. } => false,
         ExprKind::Unary { expr: inner, .. } => expr_has_targeted_value_break(inner, label),
         ExprKind::Binary { left, right, .. } => {
-            expr_has_targeted_value_break(left, label) || expr_has_targeted_value_break(right, label)
+            expr_has_targeted_value_break(left, label)
+                || expr_has_targeted_value_break(right, label)
         }
         ExprKind::Member { object, .. } => expr_has_targeted_value_break(object, label),
         ExprKind::Index { object, index } => {

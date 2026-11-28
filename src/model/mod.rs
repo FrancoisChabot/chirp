@@ -8,11 +8,16 @@ pub mod value;
 
 pub use bigint::{BigInt, ChirpInt};
 pub use codepoint::{ChirpString, CodePoint};
-pub use nature::{EnumDef, FiniteNature, MintId, Nature, RecursiveKey, StructDef};
+pub use nature::{
+    EnumDef, FiniteNature, GroupRef, MintId, MutualEntrySlot, MutualGroup, Nature, RecursiveKey,
+    StructDef,
+};
 pub use same::{same, same_hash, same_nature, SameKey};
 pub use set::{
     ComposedSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeKind, RangeSet, Record,
     RecursiveSet, Shape, Signature, TupleShape,
 };
 pub use traits::{FrozenWorld, TraitRegistry};
-pub use value::{Computation, EnumValue, FiniteValue, NativeId, StructValue, Trait, Value};
+pub use value::{
+    upgrade_value_knots, Computation, EnumValue, FiniteValue, NativeId, StructValue, Trait, Value,
+};

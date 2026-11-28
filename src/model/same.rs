@@ -59,10 +59,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::Origin(x), Value::Origin(y)) => x == y,
         (Value::EnumeratedSet(x), Value::EnumeratedSet(y)) => {
             // EnumeratedSet is deduplicated under `same` at construction time.
-            x.0.len() == y.0.len()
-                && x.0
-                    .iter()
-                    .all(|ea| y.0.iter().any(|eb| same(ea, eb)))
+            x.0.len() == y.0.len() && x.0.iter().all(|ea| y.0.iter().any(|eb| same(ea, eb)))
         }
         (Value::Shape(x), Value::Shape(y)) => same_shape(x, y),
         (Value::TupleShape(x), Value::TupleShape(y)) => {

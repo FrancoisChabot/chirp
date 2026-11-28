@@ -1,0 +1,23 @@
+// Escaping a mutually recursive peer or recursive struct value keeps the group alive.
+let g = do {
+    let get_g = mutual {
+        get_g = fn() => peer,
+        peer = fn(x: int) => if (x == 0) { 0 } else { peer(x - 1) + 1 },
+    }.get_g;
+    get_g()
+};
+_expect(g(5) == 5);
+
+let node_val = do {
+    let Node = mutual {
+        Node = struct {
+            val: int,
+            next: Node ∪ {0} = 0,
+        },
+    }.Node;
+    Node({ val = 1, next = Node({ val = 2, next = 0 }) })
+};
+_expect(node_val.val == 1);
+_expect(node_val.next.val == 2);
+let NodeNat = _nature_of(node_val);
+_expect(NodeNat({ val = 3, next = node_val }).val == 3);

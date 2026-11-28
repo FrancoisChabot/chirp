@@ -17,7 +17,9 @@ pub fn is_pure(eval: &Evaluator, v: &Value) -> bool {
         Value::Nature(_) => true,
         other => {
             if let Some(callable_trait) = &eval.registry.callable_trait {
-                if let Some(impl_sv) = eval.registry.get_implementation(callable_trait, &other.nature())
+                if let Some(impl_sv) = eval
+                    .registry
+                    .get_implementation(callable_trait, &other.nature())
                 {
                     if let Some(invoke_fn) = impl_sv.members.get("invoke") {
                         return is_pure(eval, invoke_fn);
@@ -41,14 +43,14 @@ fn is_comp_pure_inner(
 ) -> bool {
     match comp {
         Computation::Native { id, .. } => id.is_pure(),
-        Computation::RecursiveKnot { key, target, .. } => {
+        Computation::RecursiveKnot { key, .. } => {
             if visited
                 .iter()
                 .any(|k| crate::model::same::same_recursive_key(k, key))
             {
                 return true;
             }
-            let Some(resolved) = target.borrow().clone() else {
+            let Some(resolved) = comp.try_target() else {
                 return false;
             };
             visited.push(key.clone());
@@ -110,9 +112,9 @@ fn stmt_is_pure(
             expr_is_pure(eval, value, caps, params, visited)
         }
         StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params, visited),
-        StmtKind::Block { entries, .. } => {
-            entries.iter().all(|s| stmt_is_pure(eval, s, caps, params, visited))
-        }
+        StmtKind::Block { entries, .. } => entries
+            .iter()
+            .all(|s| stmt_is_pure(eval, s, caps, params, visited)),
         StmtKind::While { cond, body, .. } => {
             expr_is_pure(eval, cond, caps, params, visited)
                 && stmt_is_pure(eval, body, caps, params, visited)
@@ -189,11 +191,9 @@ fn expr_is_pure(
         }
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)
-        | ExprKind::TupleShapeExpr(items) => {
-            items
-                .iter()
-                .all(|e| expr_is_pure(eval, e, caps, params, visited))
-        }
+        | ExprKind::TupleShapeExpr(items) => items
+            .iter()
+            .all(|e| expr_is_pure(eval, e, caps, params, visited)),
         ExprKind::RecordLit(fields) => fields
             .iter()
             .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
@@ -708,13 +708,9 @@ fn classify_value_producer_inner(
         Value::Computation(comp) => match comp.as_ref() {
             Computation::Native { id, .. } => Some(id.is_value_producer()),
             Computation::PredicateLambda { .. } => Some(true),
-            Computation::RecursiveKnot {
-                key,
-                target,
-                declared_constraint,
-            } => {
-                if let Some(dc) = declared_constraint.borrow().as_ref() {
-                    if constraint_implies_value_producer(dc) {
+            Computation::RecursiveKnot { key, .. } => {
+                if let Some(dc) = comp.declared_constraint() {
+                    if constraint_implies_value_producer(&dc) {
                         return Some(true);
                     }
                 }
@@ -724,7 +720,7 @@ fn classify_value_producer_inner(
                 {
                     return Some(true);
                 }
-                let resolved = target.borrow().clone()?;
+                let resolved = comp.try_target()?;
                 visited.push(key.clone());
                 let res =
                     classify_value_producer_inner(eval, &Value::Computation(resolved), visited);
@@ -740,7 +736,9 @@ fn classify_value_producer_inner(
         Value::Nature(_) => Some(true),
         other => {
             if let Some(callable_trait) = &eval.registry.callable_trait {
-                if let Some(impl_sv) = eval.registry.get_implementation(callable_trait, &other.nature())
+                if let Some(impl_sv) = eval
+                    .registry
+                    .get_implementation(callable_trait, &other.nature())
                 {
                     if let Some(invoke_fn) = impl_sv.members.get("invoke") {
                         return classify_value_producer_inner(eval, invoke_fn, visited);
@@ -756,6 +754,320 @@ pub fn is_value_producer(eval: &Evaluator, v: &Value) -> bool {
     classify_value_producer(eval, v) == Some(true)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReturnFlow {
+    /// Every path exits the enclosing lambda via `return expr;` (with no bare `return;`).
+    AlwaysReturnsValue,
+    /// Contains a reachable bare `return;` (exits the enclosing lambda with `NoValue`).
+    MayBareReturn,
+    /// May complete normally without executing `return` (and has no bare `return;`).
+    MayFallThrough,
+    /// Always exits via `break`/`continue` (not `return`), with no bare `return;`.
+    AlwaysOtherExit,
+}
+
+fn combine_return_branches(a: ReturnFlow, b: ReturnFlow) -> ReturnFlow {
+    match (a, b) {
+        (ReturnFlow::MayBareReturn, _) | (_, ReturnFlow::MayBareReturn) => {
+            ReturnFlow::MayBareReturn
+        }
+        (ReturnFlow::AlwaysReturnsValue, ReturnFlow::AlwaysReturnsValue) => {
+            ReturnFlow::AlwaysReturnsValue
+        }
+        (ReturnFlow::MayFallThrough, _) | (_, ReturnFlow::MayFallThrough) => {
+            ReturnFlow::MayFallThrough
+        }
+        _ => ReturnFlow::AlwaysOtherExit,
+    }
+}
+
+fn stmt_contains_bare_return(stmt: &Stmt) -> bool {
+    match &stmt.kind {
+        StmtKind::Let {
+            constraint, init, ..
+        } => {
+            constraint.as_ref().is_some_and(expr_contains_bare_return)
+                || expr_contains_bare_return(init)
+        }
+        StmtKind::Assign { value, .. } | StmtKind::Expr(value) => expr_contains_bare_return(value),
+        StmtKind::Block { entries, .. } => entries.iter().any(stmt_contains_bare_return),
+        StmtKind::While { cond, body, .. } => {
+            expr_contains_bare_return(cond) || stmt_contains_bare_return(body)
+        }
+        StmtKind::For { source, body, .. } => {
+            expr_contains_bare_return(source) || stmt_contains_bare_return(body)
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            expr_contains_bare_return(cond)
+                || stmt_contains_bare_return(then_branch)
+                || else_branch
+                    .as_deref()
+                    .is_some_and(stmt_contains_bare_return)
+        }
+        StmtKind::Match { subject, arms } => {
+            expr_contains_bare_return(subject)
+                || arms.iter().any(|a| {
+                    expr_contains_bare_return(&a.selector) || stmt_contains_bare_return(&a.body)
+                })
+        }
+        StmtKind::Impl(imp) => {
+            expr_contains_bare_return(&imp.trait_expr)
+                || expr_contains_bare_return(&imp.target_expr)
+                || imp
+                    .entries
+                    .iter()
+                    .any(|e| expr_contains_bare_return(&e.value))
+        }
+    }
+}
+
+fn expr_contains_bare_return(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Return { value: None } => true,
+        ExprKind::Return { value: Some(v) } => expr_contains_bare_return(v),
+        ExprKind::Break { value, .. } => value.as_deref().is_some_and(expr_contains_bare_return),
+        ExprKind::Continue { .. }
+        | ExprKind::Ident(_)
+        | ExprKind::LabelSet(_)
+        | ExprKind::IntLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::StringLit(_)
+        | ExprKind::EnumDef { .. } => false,
+        ExprKind::Unary { expr: inner, .. } => expr_contains_bare_return(inner),
+        ExprKind::Binary { left, right, .. } => {
+            expr_contains_bare_return(left) || expr_contains_bare_return(right)
+        }
+        ExprKind::Member { object, .. } => expr_contains_bare_return(object),
+        ExprKind::Index { object, index } => {
+            expr_contains_bare_return(object) || expr_contains_bare_return(index)
+        }
+        ExprKind::EnumeratedSet(items)
+        | ExprKind::TupleLit(items)
+        | ExprKind::TupleShapeExpr(items) => items.iter().any(expr_contains_bare_return),
+        ExprKind::RecordLit(fields) => fields.iter().any(|f| expr_contains_bare_return(&f.value)),
+        ExprKind::PredicateSet { domain, .. } => {
+            domain.as_deref().is_some_and(expr_contains_bare_return)
+        }
+        ExprKind::ShapeExpr { fields, .. } => fields
+            .iter()
+            .any(|f| expr_contains_bare_return(&f.constraint)),
+        ExprKind::StructDef { slots, .. } => slots.iter().any(|s| {
+            expr_contains_bare_return(&s.constraint)
+                || s.default.as_ref().is_some_and(expr_contains_bare_return)
+        }),
+        ExprKind::TraitDef(_) => false,
+        ExprKind::Mutual(m) => m.entries.iter().any(|e| {
+            e.constraint.as_ref().is_some_and(expr_contains_bare_return)
+                || expr_contains_bare_return(&e.value)
+        }),
+        ExprKind::Lambda {
+            params,
+            result_constraint,
+            ..
+        } => {
+            params.iter().any(|p| {
+                p.constraint.as_ref().is_some_and(expr_contains_bare_return)
+                    || p.default.as_ref().is_some_and(expr_contains_bare_return)
+            }) || result_constraint
+                .as_deref()
+                .is_some_and(expr_contains_bare_return)
+        }
+        ExprKind::Signature { params, result, .. } => {
+            params
+                .iter()
+                .any(|p| p.constraint.as_ref().is_some_and(expr_contains_bare_return))
+                || result.as_deref().is_some_and(expr_contains_bare_return)
+        }
+        ExprKind::Call { callee, args } => {
+            expr_contains_bare_return(callee)
+                || match args {
+                    CallArgs::Empty => false,
+                    CallArgs::Single(e) => expr_contains_bare_return(e),
+                    CallArgs::Named(fields) => {
+                        fields.iter().any(|f| expr_contains_bare_return(&f.value))
+                    }
+                }
+        }
+        ExprKind::DoBlock { entries, tail, .. } => {
+            entries.iter().any(stmt_contains_bare_return)
+                || tail.as_deref().is_some_and(expr_contains_bare_return)
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_contains_bare_return(cond)
+                || expr_contains_bare_return(then_expr)
+                || expr_contains_bare_return(else_expr)
+        }
+        ExprKind::MatchExpr { subject, arms } => {
+            expr_contains_bare_return(subject)
+                || arms.iter().any(|a| {
+                    expr_contains_bare_return(&a.selector) || expr_contains_bare_return(&a.body)
+                })
+        }
+    }
+}
+
+fn stmt_return_flow(stmt: &Stmt) -> ReturnFlow {
+    match &stmt.kind {
+        StmtKind::Expr(e) => expr_return_flow(e),
+        StmtKind::Let {
+            constraint, init, ..
+        } => {
+            if let Some(c) = constraint {
+                match expr_return_flow(c) {
+                    ReturnFlow::MayFallThrough => {}
+                    other => return other,
+                }
+            }
+            expr_return_flow(init)
+        }
+        StmtKind::Assign { value, .. } => expr_return_flow(value),
+        StmtKind::Block { entries, .. } => {
+            for s in entries {
+                match stmt_return_flow(s) {
+                    ReturnFlow::MayFallThrough => {}
+                    other => return other,
+                }
+            }
+            ReturnFlow::MayFallThrough
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            match expr_return_flow(cond) {
+                ReturnFlow::MayFallThrough => {}
+                other => return other,
+            }
+            let then_flow = stmt_return_flow(then_branch);
+            let else_flow = else_branch
+                .as_deref()
+                .map_or(ReturnFlow::MayFallThrough, stmt_return_flow);
+            combine_return_branches(then_flow, else_flow)
+        }
+        StmtKind::Match { subject, arms } => {
+            match expr_return_flow(subject) {
+                ReturnFlow::MayFallThrough => {}
+                other => return other,
+            }
+            if arms.iter().any(|a| expr_contains_bare_return(&a.selector)) {
+                return ReturnFlow::MayBareReturn;
+            }
+            let mut iter = arms.iter();
+            let Some(first) = iter.next() else {
+                return ReturnFlow::MayFallThrough;
+            };
+            let mut acc = stmt_return_flow(&first.body);
+            for arm in iter {
+                acc = combine_return_branches(acc, stmt_return_flow(&arm.body));
+            }
+            acc
+        }
+        StmtKind::While { cond, body, .. } => {
+            if expr_contains_bare_return(cond) || stmt_contains_bare_return(body) {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::MayFallThrough
+            }
+        }
+        StmtKind::For { source, body, .. } => {
+            if expr_contains_bare_return(source) || stmt_contains_bare_return(body) {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::MayFallThrough
+            }
+        }
+        StmtKind::Impl(imp) => {
+            if expr_contains_bare_return(&imp.trait_expr)
+                || expr_contains_bare_return(&imp.target_expr)
+                || imp
+                    .entries
+                    .iter()
+                    .any(|e| expr_contains_bare_return(&e.value))
+            {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::MayFallThrough
+            }
+        }
+    }
+}
+
+fn expr_return_flow(expr: &Expr) -> ReturnFlow {
+    match &expr.kind {
+        ExprKind::Return { value: Some(v) } => {
+            if expr_contains_bare_return(v) {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::AlwaysReturnsValue
+            }
+        }
+        ExprKind::Return { value: None } => ReturnFlow::MayBareReturn,
+        ExprKind::Break { value, .. } => {
+            if value.as_deref().is_some_and(expr_contains_bare_return) {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::AlwaysOtherExit
+            }
+        }
+        ExprKind::Continue { .. } => ReturnFlow::AlwaysOtherExit,
+        ExprKind::DoBlock { entries, tail, .. } => {
+            for s in entries {
+                match stmt_return_flow(s) {
+                    ReturnFlow::MayFallThrough => {}
+                    other => return other,
+                }
+            }
+            tail.as_deref()
+                .map_or(ReturnFlow::MayFallThrough, expr_return_flow)
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            match expr_return_flow(cond) {
+                ReturnFlow::MayFallThrough => {}
+                other => return other,
+            }
+            combine_return_branches(expr_return_flow(then_expr), expr_return_flow(else_expr))
+        }
+        ExprKind::MatchExpr { subject, arms } => {
+            match expr_return_flow(subject) {
+                ReturnFlow::MayFallThrough => {}
+                other => return other,
+            }
+            if arms.iter().any(|a| expr_contains_bare_return(&a.selector)) {
+                return ReturnFlow::MayBareReturn;
+            }
+            let mut iter = arms.iter();
+            let Some(first) = iter.next() else {
+                return ReturnFlow::MayFallThrough;
+            };
+            let mut acc = expr_return_flow(&first.body);
+            for arm in iter {
+                acc = combine_return_branches(acc, expr_return_flow(&arm.body));
+            }
+            acc
+        }
+        _ => {
+            if expr_contains_bare_return(expr) {
+                ReturnFlow::MayBareReturn
+            } else {
+                ReturnFlow::MayFallThrough
+            }
+        }
+    }
+}
+
 fn classify_stmt_value_producer(
     eval: &Evaluator,
     stmt: &Stmt,
@@ -764,7 +1076,11 @@ fn classify_stmt_value_producer(
 ) -> Option<bool> {
     match &stmt.kind {
         StmtKind::Expr(e) => classify_expr_value_producer(eval, e, caps, visited),
-        _ => Some(false),
+        _ => match stmt_return_flow(stmt) {
+            ReturnFlow::AlwaysReturnsValue => Some(true),
+            ReturnFlow::MayBareReturn | ReturnFlow::MayFallThrough => Some(false),
+            ReturnFlow::AlwaysOtherExit => None,
+        },
     }
 }
 
@@ -774,6 +1090,11 @@ fn classify_expr_value_producer(
     caps: &HashMap<&str, &Value>,
     visited: &mut Vec<crate::model::RecursiveKey>,
 ) -> Option<bool> {
+    match expr_return_flow(expr) {
+        ReturnFlow::AlwaysReturnsValue => return Some(true),
+        ReturnFlow::MayBareReturn => return Some(false),
+        ReturnFlow::MayFallThrough | ReturnFlow::AlwaysOtherExit => {}
+    }
     match &expr.kind {
         ExprKind::DoBlock {
             tail: Some(tail), ..
@@ -876,15 +1197,14 @@ pub fn lambda_result_space(
             }
             _ => Ok(native_result_space(eval, *id)),
         },
-        Computation::PredicateLambda { .. } => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(
-            vec![Value::Bool(true), Value::Bool(false)],
-        )))),
-        Computation::RecursiveKnot {
-            key,
-            target,
-            declared_constraint,
-        } => {
-            let resolved = target.borrow().clone().ok_or_else(|| {
+        Computation::PredicateLambda { .. } => {
+            Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                Value::Bool(true),
+                Value::Bool(false),
+            ]))))
+        }
+        Computation::RecursiveKnot { key, .. } => {
+            let resolved = comp.try_target().ok_or_else(|| {
                 eval.trap_error(
                     "cannot query `result_space` of unresolved recursive computation during Phase 1",
                     span,
@@ -898,8 +1218,8 @@ pub fn lambda_result_space(
             {
                 return Ok(assumed.clone());
             }
-            if let Some(dc) = declared_constraint.borrow().as_ref() {
-                if let Some(bound) = extract_constraint_result_bound(dc) {
+            if let Some(dc) = comp.declared_constraint() {
+                if let Some(bound) = extract_constraint_result_bound(&dc) {
                     return Ok(bound);
                 }
             }
@@ -916,9 +1236,8 @@ pub fn lambda_result_space(
                     let mut iter = nats.0.iter().cloned();
                     let mut candidate = iter.next().unwrap();
                     for next_nat in iter {
-                        candidate = Value::ComposedSet(Rc::new(ComposedSet::Union(
-                            candidate, next_nat,
-                        )));
+                        candidate =
+                            Value::ComposedSet(Rc::new(ComposedSet::Union(candidate, next_nat)));
                     }
                     eval.active_recursive_ranges
                         .push((key.clone(), candidate.clone()));
@@ -1095,7 +1414,9 @@ fn extract_field_constraint_from_set(params: &Value, field: &str) -> Option<Valu
                     _ => return None,
                 }
             }
-            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vals))))
+            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                vals,
+            ))))
         }
         _ => None,
     }
@@ -1217,11 +1538,7 @@ fn collect_assigned_vars_stmt(stmt: &Stmt, out: &mut Vec<String>) {
     }
 }
 
-fn eval_static_const(
-    eval: &Evaluator,
-    expr: &Expr,
-    env: &HashMap<String, Value>,
-) -> Option<Value> {
+fn eval_static_const(eval: &Evaluator, expr: &Expr, env: &HashMap<String, Value>) -> Option<Value> {
     match &expr.kind {
         ExprKind::Ident(n) => {
             if let Some(Value::EnumeratedSet(es)) = env.get(n) {
@@ -1272,11 +1589,7 @@ fn eval_static_const(
             Some(Value::ComposedSet(Rc::new(ComposedSet::Complement(single))))
         }
         ExprKind::Unary {
-            op:
-                op @ (UnaryOp::CmpLt
-                | UnaryOp::CmpLe
-                | UnaryOp::CmpGt
-                | UnaryOp::CmpGe),
+            op: op @ (UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe),
             expr: inner,
         } => {
             let v = eval_static_const(eval, inner, env)?;
@@ -1301,7 +1614,13 @@ fn eval_static_const(
             let r = eval_static_const(eval, right, env)?;
             if same_nature(&l.nature(), &r.nature()) && sets::is_orderable_nature(eval, &l.nature())
             {
-                let kind = if matches!(expr.kind, ExprKind::Binary { op: BinaryOp::RangeClosed, .. }) {
+                let kind = if matches!(
+                    expr.kind,
+                    ExprKind::Binary {
+                        op: BinaryOp::RangeClosed,
+                        ..
+                    }
+                ) {
                     RangeKind::Closed
                 } else {
                     RangeKind::HalfOpen
@@ -1336,7 +1655,9 @@ fn eval_static_const(
             for item in items {
                 vals.push(eval_static_const(eval, item, env)?);
             }
-            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vals))))
+            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(
+                vals,
+            ))))
         }
         _ => None,
     }
@@ -1355,9 +1676,11 @@ fn expr_range(
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits)
             .map(|n| Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(n)]))))
             .unwrap_or(Value::Nature(Nature::Int)),
-        ExprKind::LabelSet(name) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-            Value::LabelSet(Rc::new(LabelSet(name.clone()))),
-        ]))),
+        ExprKind::LabelSet(name) => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::LabelSet(Rc::new(
+                LabelSet(name.clone()),
+            ))])))
+        }
         ExprKind::CharLit(c) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Char(
             crate::model::CodePoint::from_char(*c),
         )]))),
@@ -1366,22 +1689,25 @@ fn expr_range(
                 crate::model::ChirpString::from_str(s),
             )])))
         }
-        ExprKind::Ident(name) => env
-            .get(name)
-            .cloned()
-            .or_else(|| eval.env.globals.get(name).map(|b| {
-                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![b.value.clone()])))
-            }))
-            .unwrap_or(Value::UniversalSet),
+        ExprKind::Ident(name) => {
+            env.get(name)
+                .cloned()
+                .or_else(|| {
+                    eval.env.globals.get(name).map(|b| {
+                        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![b.value.clone()])))
+                    })
+                })
+                .unwrap_or(Value::UniversalSet)
+        }
         ExprKind::Unary { op, expr: inner } => match op {
             UnaryOp::Neg => {
                 let r = expr_range(eval, inner, env, depth - 1);
                 if let Value::EnumeratedSet(es) = &r {
                     if es.0.len() == 1 {
                         if let Value::Int(i) = &es.0[0] {
-                            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                Value::Int(i.neg()),
-                            ])));
+                            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(
+                                i.neg(),
+                            )])));
                         }
                     }
                 }
@@ -1462,9 +1788,9 @@ fn expr_range(
                 }
                 return Value::Nature(Nature::EnumeratedSet);
             }
-            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::EnumeratedSet(
-                Rc::new(EnumeratedSet::from_values(singletons)),
-            )])))
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::EnumeratedSet(Rc::new(
+                EnumeratedSet::from_values(singletons),
+            ))])))
         }
         ExprKind::RecordLit(_) => Value::Nature(Nature::Record),
         ExprKind::TupleLit(items) => {
@@ -1607,7 +1933,8 @@ fn expr_range(
                 if let Some(callee_val) = eval_static_const(eval, callee, env) {
                     match &callee_val {
                         Value::Computation(c) => {
-                            if let Ok(r) = lambda_result_space(eval, c, &Value::UniversalSet, None) {
+                            if let Ok(r) = lambda_result_space(eval, c, &Value::UniversalSet, None)
+                            {
                                 return r;
                             }
                         }
@@ -1626,14 +1953,14 @@ fn expr_range(
                         Value::Record(r) => {
                             if let Some(fv) = r.0.get(field) {
                                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                    fv.clone(),
+                                    fv.clone()
                                 ])));
                             }
                         }
                         Value::StructValue(sv) => {
                             if let Some(fv) = sv.members.get(field) {
                                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                    fv.clone(),
+                                    fv.clone()
                                 ])));
                             }
                         }
@@ -1730,13 +2057,21 @@ fn extract_int_bounds(set: &Value) -> IntBounds {
                 let Value::Int(i) = &b.value else {
                     unreachable!()
                 };
-                if b.inclusive { i.clone() } else { i.add(&one) }
+                if b.inclusive {
+                    i.clone()
+                } else {
+                    i.add(&one)
+                }
             });
             let hi = rs.upper.as_ref().map(|b| {
                 let Value::Int(i) = &b.value else {
                     unreachable!()
                 };
-                if b.inclusive { i.clone() } else { i.sub(&one) }
+                if b.inclusive {
+                    i.clone()
+                } else {
+                    i.sub(&one)
+                }
             });
             if let (Some(l), Some(u)) = (&lo, &hi) {
                 if l > u {
@@ -1752,14 +2087,18 @@ fn extract_int_bounds(set: &Value) -> IntBounds {
                 let mut bb = extract_int_bounds(b);
                 if matches!(bb, IntBounds::NotInt) {
                     if let Some(rs) = as_complement_range(b) {
-                        if matches!(rs.bound_nature(), Nature::Int) && !matches!(ba, IntBounds::NotInt) {
+                        if matches!(rs.bound_nature(), Nature::Int)
+                            && !matches!(ba, IntBounds::NotInt)
+                        {
                             bb = complement_int_range_bounds(rs);
                         }
                     }
                 }
                 if matches!(ba, IntBounds::NotInt) {
                     if let Some(rs) = as_complement_range(a) {
-                        if matches!(rs.bound_nature(), Nature::Int) && !matches!(bb, IntBounds::NotInt) {
+                        if matches!(rs.bound_nature(), Nature::Int)
+                            && !matches!(bb, IntBounds::NotInt)
+                        {
                             ba = complement_int_range_bounds(rs);
                         }
                     }
@@ -2550,7 +2889,9 @@ fn refine_after_conditional_jump(
     } = &stmt.kind
     {
         let then_div = stmt_always_diverges(then_branch);
-        let else_div = else_branch.as_ref().is_some_and(|e| stmt_always_diverges(e));
+        let else_div = else_branch
+            .as_ref()
+            .is_some_and(|e| stmt_always_diverges(e));
         if then_div && !else_div {
             refine_condition(eval, cond, false, env);
         } else if !then_div && else_div {
@@ -2844,7 +3185,9 @@ pub(crate) fn callable_value_result_space(
         Value::Nature(n) => Value::Nature(n.clone()),
         other => {
             if let Some(callable_trait) = eval.registry.callable_trait.clone() {
-                if let Some(impl_sv) = eval.registry.get_implementation(&callable_trait, &other.nature())
+                if let Some(impl_sv) = eval
+                    .registry
+                    .get_implementation(&callable_trait, &other.nature())
                 {
                     if let Some(rs_fn) = impl_sv.members.get("result_space").cloned() {
                         let mut args = BTreeMap::new();
@@ -2958,12 +3301,7 @@ pub(crate) fn intersect_constraints(a: Value, b: Value) -> Value {
     Value::ComposedSet(Rc::new(ComposedSet::Intersection(a, b)))
 }
 
-fn refine_int_bound(
-    env: &mut HashMap<String, Value>,
-    var: &str,
-    op: BinaryOp,
-    bound: &ChirpInt,
-) {
+fn refine_int_bound(env: &mut HashMap<String, Value>, var: &str, op: BinaryOp, bound: &ChirpInt) {
     let Some(prev) = env.get(var).cloned() else {
         return;
     };
@@ -3002,12 +3340,7 @@ fn refine_int_bound(
     }
 }
 
-fn refine_condition(
-    eval: &Evaluator,
-    cond: &Expr,
-    branch: bool,
-    env: &mut HashMap<String, Value>,
-) {
+fn refine_condition(eval: &Evaluator, cond: &Expr, branch: bool, env: &mut HashMap<String, Value>) {
     match &cond.kind {
         ExprKind::Unary {
             op: UnaryOp::Not,
@@ -3108,7 +3441,10 @@ fn extract_single_int_cmp(
     let ExprKind::Binary { op, left, right } = &expr.kind else {
         return None;
     };
-    if !matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge) {
+    if !matches!(
+        op,
+        BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+    ) {
         return None;
     }
     let ExprKind::Ident(var) = &left.kind else {
@@ -3176,7 +3512,8 @@ pub fn check_signature_belongs(
 ) -> Result<bool, Signal> {
     // 1. Candidate must implement `_Callable` (or be Computation/Nature pre-bootstrap).
     let is_callable = if let Some(callable_trait) = &eval.registry.callable_trait {
-        eval.registry.implements(callable_trait, &candidate.nature())
+        eval.registry
+            .implements(callable_trait, &candidate.nature())
     } else {
         matches!(candidate, Value::Computation(_) | Value::Nature(_))
     };
@@ -3213,7 +3550,13 @@ pub fn check_signature_belongs(
     // Every completed record from `cs.input` + `cand_pd` must belong to `cand_ps`.
     for (k, cs_field_c) in &cs.input.fields {
         let cand_field_c = &cand_ps.fields[k];
-        match sets::try_subset(eval, cs_field_c, cand_field_c, eval.config.proof_budget, span)? {
+        match sets::try_subset(
+            eval,
+            cs_field_c,
+            cand_field_c,
+            eval.config.proof_budget,
+            span,
+        )? {
             Some(true) => {}
             Some(false) => return Ok(false),
             None => {
@@ -3283,8 +3626,12 @@ pub fn check_signature_belongs(
             let mut args = BTreeMap::new();
             args.insert("self".to_string(), other.clone());
             args.insert("params".to_string(), completed_shape);
-            match call::invoke_value_direct(eval, rs_fn, Value::Record(Rc::new(Record(args))), span)?
-            {
+            match call::invoke_value_direct(
+                eval,
+                rs_fn,
+                Value::Record(Rc::new(Record(args))),
+                span,
+            )? {
                 crate::eval::Completion::Value(v) => v,
                 crate::eval::Completion::NoValue => {
                     return Err(eval.trap_error(
@@ -3309,7 +3656,13 @@ pub fn check_signature_belongs(
     }
 
     // Check `reported ⊆ res_constraint` in entry state.
-    match sets::try_subset(eval, &reported, res_constraint, eval.config.proof_budget, span)? {
+    match sets::try_subset(
+        eval,
+        &reported,
+        res_constraint,
+        eval.config.proof_budget,
+        span,
+    )? {
         Some(true) => {
             if is_pure(eval, candidate)
                 || matches!(candidate, Value::Nature(_))
@@ -3428,7 +3781,10 @@ fn predicate_implies(
                                 {
                                     let self_c = input.fields.get(arg1);
                                     if *id2 == NativeId::ComputeLambdaParamSpace
-                                        && matches!(self_c, Some(Value::Nature(Nature::Computation)))
+                                        && matches!(
+                                            self_c,
+                                            Some(Value::Nature(Nature::Computation))
+                                        )
                                     {
                                         return true;
                                     }
@@ -3466,7 +3822,10 @@ fn collect_guaranteed_registrations(
     let Computation::UserLambda { body, captures, .. } = comp else {
         return Vec::new();
     };
-    let cap_map: HashMap<&str, Value> = captures.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let cap_map: HashMap<&str, Value> = captures
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
     let mut env = cap_map;
     let mut out = Vec::new();
     collect_stmt_registrations(eval, body, &mut env, &mut out);
@@ -3551,11 +3910,7 @@ fn collect_expr_registrations(
     }
 }
 
-fn resolve_static_val(
-    eval: &Evaluator,
-    expr: &Expr,
-    env: &HashMap<&str, Value>,
-) -> Option<Value> {
+fn resolve_static_val(eval: &Evaluator, expr: &Expr, env: &HashMap<&str, Value>) -> Option<Value> {
     match &expr.kind {
         ExprKind::Ident(n) => env
             .get(n.as_str())
@@ -3648,7 +4003,8 @@ fn deref_expr_range(
                         open_unknown = true;
                         break;
                     };
-                    let part = if let Some(impl_sv) = eval.registry.get_implementation(&deref_trait, nat)
+                    let part = if let Some(impl_sv) =
+                        eval.registry.get_implementation(&deref_trait, nat)
                     {
                         if let Some(deref_fn) = impl_sv.members.get("deref").cloned() {
                             let self_narrowed = if ns.0.len() == 1 {

@@ -6,20 +6,20 @@ STATUS: Needs revision
 > This proposal is informational as a standalone design document; its sections are written in normative specification style to show how they integrate into Chapters 2–3, Chapter 5, and Appendices A–B once adopted.
 >
 > **Summary of approach:**
-> - **Pure value-semantics path assignment (`state.line = n`, Layer 2 & 3):** Extends assignment targets from bare identifiers to member paths rooted at a *mutable* *binding*, desugaring to bottom-up immutable *record*/*struct-value* reconstruction and rebinding—matching the existing note in [02_exec_model.md](../02_exec_model.md#bindings-and-constraints).
+> - **Pure value-semantics path assignment (`state.line = n`, Layer 2 & 3):** Extends assignment targets from bare identifiers to member paths rooted at a *mutable* *binding*, desugaring to bottom-up immutable *record*/*struct-value* reconstruction and rebinding—matching the existing note in [02_exec_model.md](../spec/02_exec_model.md#bindings-and-constraints).
 > - **Compound assignment (`cur += 1`, `state.line += 1`, Layer 3):** Sugar for reading, applying a binary operator, and reassigning a mutable target while evaluating the path once.
 > - **Functional record/struct update (`{ ..base, field = val }`, Layer 3):** Produces a new *record* from an existing *record* or *struct-value* with selected fields overridden, usable directly inside *struct* constructors (`Cursor({ ..cur, pos = clamped })`).
 > - **Record, struct, and enum destructuring in `let` (`let { item, next } = step;`, Layer 3):** Binds named fields, members, or enum symbols from a *record*, *struct-value*, or *enum-definition* without introducing reference mutability or new keywords.
 
 ---
 
-## 1. Data model impact ([01_data_model.md](../01_data_model.md))
+## 1. Data model impact ([01_data_model.md](../spec/01_data_model.md))
 
 This proposal makes **no changes** to the data model. All *values* remain immutable, *bindings* remain non-*values*, and no aliasing or reference lifetimes are introduced.
 
 ---
 
-## 2. Execution model additions ([02_exec_model.md](../02_exec_model.md))
+## 2. Execution model additions ([02_exec_model.md](../spec/02_exec_model.md))
 
 ### Path assignment on mutable bindings
 
@@ -32,7 +32,7 @@ Let `x.f1.f2...fk = rhs` be a path assignment with `k ≥ 1` member projections 
 3. Evaluate `rhs` in a value context, yielding `new_k`.
 4. Reconstruct bottom-up from `i = k` down to `1`, forming `new_{i-1}` from `v_{i-1}` with field/member `f_i` replaced by `new_i`:
    - If `v_{i-1}` is a *record*, `new_{i-1}` is the *record* with the exact same keys as `v_{i-1}`, retaining all other field *values* and mapping `f_i` to `new_i`.
-   - If `v_{i-1}` is a *struct-value* of *struct-definition* `S`, construct `new_{i-1}` via `S`'s [construction rules](../01_data_model.md#construction) on the exact-field *record* of `v_{i-1}`'s members with `f_i` replaced by `new_i` (checking `f_i`'s slot *constraint*, `S`'s *whole-record predicate* if present, and [registry stability](../02_exec_model.md#registry-stability-of-constraints) when the *trait registry* is open).
+   - If `v_{i-1}` is a *struct-value* of *struct-definition* `S`, construct `new_{i-1}` via `S`'s [construction rules](../spec/01_data_model.md#construction) on the exact-field *record* of `v_{i-1}`'s members with `f_i` replaced by `new_i` (checking `f_i`'s slot *constraint*, `S`'s *whole-record predicate* if present, and [registry stability](../spec/02_exec_model.md#registry-stability-of-constraints) when the *trait registry* is open).
 5. Reassign `x` to `new_0`, checking that `new_0` *belongs* to `x`'s *constraint* (and establishing registry stability when open).
 6. **Atomicity on failure:** If any evaluation, slot check, *invariant* check, or binding constraint check fails with an **error**, **panic**, or divergence, `x` MUST NOT be observed with a partially updated value.
 
@@ -52,9 +52,9 @@ For a compound assignment `<lvalue> <op>= <rhs>` (where `<op>` is one of `+`, `-
 
 ---
 
-## 3. Core language & grammar additions ([03_core_language.md](../03_core_language.md), [appendix_a_lexical.md](../appendix_a_lexical.md), [appendix_b_grammar.bnf](../appendix_b_grammar.bnf))
+## 3. Core language & grammar additions ([03_core_language.md](../spec/03_core_language.md), [appendix_a_lexical.md](../spec/appendix_a_lexical.md), [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf))
 
-### Lexical additions ([appendix_a_lexical.md](../appendix_a_lexical.md))
+### Lexical additions ([appendix_a_lexical.md](../spec/appendix_a_lexical.md))
 
 Add compound assignment tokens to the operator table:
 
@@ -64,7 +64,7 @@ Add compound assignment tokens to the operator table:
 
 ### Path and compound assignment grammar
 
-Update `<action>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L6):
+Update `<action>` in [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf#L6):
 
 ```bnf
 <lvalue> ::= IDENT | <lvalue> "." IDENT
@@ -79,7 +79,7 @@ Update `<action>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L6):
 
 ### Functional record update (`{ ..base, ... }`)
 
-Extend `<braced-literal>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L74):
+Extend `<braced-literal>` in [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf#L74):
 
 ```bnf
 <braced-literal> ::= "{" "}"
@@ -105,7 +105,7 @@ Semantics of `{ ..base, k1 = e1, ..., kn = en }`:
 
 ### Record, struct, and enum destructuring in `let`
 
-Extend `<declaration>` in [appendix_b_grammar.bnf](../appendix_b_grammar.bnf#L28):
+Extend `<declaration>` in [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf#L28):
 
 ```bnf
 <declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
@@ -137,7 +137,7 @@ Semantics of `let <destructure-modifiers> { item_1, ..., item_n } = expr;`:
 
 ---
 
-## 4. Static analysis additions ([05_static_analysis.md](../05_static_analysis.md))
+## 4. Static analysis additions ([05_static_analysis.md](../spec/05_static_analysis.md))
 
 - **Path assignment:** Static Chirp MUST establish that `x` is mutable, every prefix along `x.f1...fk` is guaranteed to be a *record* or *struct-value* containing the next field/member, every reconstructed *struct-definition* along the path cannot fail construction (slot constraints and invariants), and the reconstructed root value's constraint is a *subset* of `x`'s declared constraint. Flow-sensitive refinements on `x` are updated to reflect the new field/member value while preserving unaffected member refinements.
 - **Functional record update:** If `base`'s constraint is a *struct-definition* `S` or *shape* `H`, the resulting record's constraint carries every unmodified field constraint from `S`/`H` together with the new expressions' constraints for overridden keys. Any whole-record invariant of `S` is NOT assumed to carry over automatically until validated by re-constructing `S` (or re-establishing the invariant).

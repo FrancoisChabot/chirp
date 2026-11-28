@@ -22,7 +22,10 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
     let mut files = Vec::new();
     let entries = fs::read_dir(boot_dir).map_err(|e| {
         Trap::error(
-            format!("failed to read bootstrap directory {}: {e}", boot_dir.display()),
+            format!(
+                "failed to read bootstrap directory {}: {e}",
+                boot_dir.display()
+            ),
             None,
         )
     })?;

@@ -107,7 +107,10 @@ fn builtin_set_natures_have_registered_set_implementations() {
         _print(_natures_in_set(.red) == _nature);
         "#,
     );
-    assert_eq!(out, "true\nfalse\n{true}\n{true}\n{false}\n{true}\n{false}\nfalse\nfalse\ntrue\n");
+    assert_eq!(
+        out,
+        "true\nfalse\n{true}\n{true}\n{false}\n{true}\n{false}\nfalse\nfalse\ntrue\n"
+    );
 }
 
 #[test]
@@ -268,7 +271,11 @@ fn user_module_import_and_cycle_detection() {
     engine.run_file(&dir.join("main.chirp")).unwrap();
     assert_eq!(io.borrow().stdout, "49\n");
 
-    let mut engine2 = Engine::new(EngineConfig::default(), Rc::new(RefCell::new(CapturedIo::new()))).unwrap();
+    let mut engine2 = Engine::new(
+        EngineConfig::default(),
+        Rc::new(RefCell::new(CapturedIo::new())),
+    )
+    .unwrap();
     let trap = engine2.run_file(&dir.join("a.chirp")).unwrap_err();
     assert_eq!(trap.kind, TrapKind::Error);
     assert!(trap.message.contains("cyclic"));
@@ -600,13 +607,14 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
     }
 
     // `_expect(false)` raises `TrapKind::ExpectationFailure` (distinct from `Error` and `Panic`)
-    let mut engine_fail =
-        Engine::new(test_cfg, Rc::new(RefCell::new(CapturedIo::new()))).unwrap();
+    let mut engine_fail = Engine::new(test_cfg, Rc::new(RefCell::new(CapturedIo::new()))).unwrap();
     let trap = engine_fail
         .eval_source("<test-fail>", "_expect(true); _expect(false);")
         .unwrap_err();
     assert_eq!(trap.kind, TrapKind::ExpectationFailure);
-    assert!(trap.render(engine_fail.sources()).starts_with("expectation failed:"));
+    assert!(trap
+        .render(engine_fail.sources())
+        .starts_with("expectation failed:"));
     assert_eq!(engine_fail.expectations().expectation_checks, 2);
 }
 

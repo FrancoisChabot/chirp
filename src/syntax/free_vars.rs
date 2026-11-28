@@ -1,8 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::syntax::ast::{
-    CallArgs, Expr, ExprKind, Module, PredicateClause, Stmt, StmtKind,
-};
+use crate::syntax::ast::{CallArgs, Expr, ExprKind, Module, PredicateClause, Stmt, StmtKind};
 
 /// Populates sorted, deduplicated `free_vars` on every `Lambda` and `PredicateClause` in `module`.
 pub fn resolve_free_vars(module: &mut Module) {

@@ -33,7 +33,10 @@ fn parses_bootstrap_files() {
         let path = root.join(file);
         let src = fs::read_to_string(&path).expect("read boot file");
         let module = parse_src(&src);
-        assert!(!module.entries.is_empty(), "{file} should produce statements");
+        assert!(
+            !module.entries.is_empty(),
+            "{file} should produce statements"
+        );
         let dumped = dump_ast(&module);
         assert!(dumped.contains("Module(id=0)"));
     }
@@ -281,9 +284,15 @@ fn computes_free_variables_for_lambdas_and_predicates() {
             ExprKind::Lambda {
                 free_vars, body, ..
             } => {
-                assert_eq!(free_vars, &vec!["global_var".to_string(), "int".to_string()]);
+                assert_eq!(
+                    free_vars,
+                    &vec!["global_var".to_string(), "int".to_string()]
+                );
                 if let StmtKind::Expr(e) = &body.kind {
-                    if let ExprKind::DoBlock { tail: Some(tail), .. } = &e.kind {
+                    if let ExprKind::DoBlock {
+                        tail: Some(tail), ..
+                    } = &e.kind
+                    {
                         if let ExprKind::Lambda { free_vars, .. } = &tail.kind {
                             assert_eq!(
                                 free_vars,
@@ -471,7 +480,11 @@ fn format_text_canonicalizes_transient_operators_losslessly() {
     assert_eq!(format_text(fid2, &formatted).unwrap(), formatted);
 
     // Token-stream equivalence
-    let orig_kinds: Vec<_> = lex(fid, input).unwrap().into_iter().map(|t| t.kind).collect();
+    let orig_kinds: Vec<_> = lex(fid, input)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.kind)
+        .collect();
     let fmt_kinds: Vec<_> = lex(fid2, &formatted)
         .unwrap()
         .into_iter()
@@ -936,7 +949,9 @@ fn tuples_and_positional_shapes() {
     }
     match &m.entries[8].kind {
         StmtKind::Let { init, .. } => {
-            assert!(matches!(&init.kind, ExprKind::Index { index, .. } if matches!(index.kind, ExprKind::TupleLit(ref v) if v.len() == 2)));
+            assert!(
+                matches!(&init.kind, ExprKind::Index { index, .. } if matches!(index.kind, ExprKind::TupleLit(ref v) if v.len() == 2))
+            );
         }
         other => panic!("expected Index(a, [1, 2]), got {other:?}"),
     }

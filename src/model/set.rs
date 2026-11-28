@@ -1,10 +1,9 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::model::nature::{RecursiveKey, StructDef};
+use crate::model::nature::{GroupRef, MutualEntrySlot, RecursiveKey, StructDef};
 use crate::model::same::same;
-use crate::model::value::{Computation, Value};
+use crate::model::value::{upgrade_value_knots, Computation, Value};
 
 /// A finite unordered collection of named field values.
 #[derive(Debug, Clone)]
@@ -192,22 +191,31 @@ pub struct LabelSet(pub String);
 #[derive(Debug, Clone)]
 pub struct RecursiveSet {
     pub key: RecursiveKey,
-    pub target: Rc<RefCell<Option<Value>>>,
+    pub group: GroupRef,
+    pub index: usize,
 }
 
 impl RecursiveSet {
-    pub fn new(key: RecursiveKey) -> Self {
-        Self {
-            key,
-            target: Rc::new(RefCell::new(None)),
-        }
+    pub fn new(key: RecursiveKey, group: GroupRef, index: usize) -> Self {
+        Self { key, group, index }
     }
 
     pub fn try_target(&self) -> Option<Value> {
-        self.target.borrow().clone()
+        let g = self.group.upgrade()?;
+        let entries = g.entries.borrow();
+        let MutualEntrySlot::Set { target: Some(t) } = entries.get(self.index)? else {
+            return None;
+        };
+        Some(upgrade_value_knots(t))
     }
 
     pub fn resolve(&self, target: Value) {
-        *self.target.borrow_mut() = Some(target);
+        if let Some(g) = self.group.upgrade() {
+            if let Some(MutualEntrySlot::Set { target: slot }) =
+                g.entries.borrow_mut().get_mut(self.index)
+            {
+                *slot = Some(target);
+            }
+        }
     }
 }

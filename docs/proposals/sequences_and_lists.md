@@ -7,16 +7,16 @@ STATUS: Draft
 
 ## Problem
 
-[Tuples and positional constraints](tuples.md) specifies fixed-arity positional sequences, but Dynamic Chirp currently has no specified variable-length sequence *nature*, *constraint* constructor, or construction/update primitives:
+[Tuples and positional constraints](../spec/01_data_model.md#built-in-natures) specifies fixed-arity positional sequences, but Dynamic Chirp currently has no specified variable-length sequence *nature*, *constraint* constructor, or construction/update primitives:
 
-- [00_fundamental.chirp](../../../lib/chirp/boot/00_fundamental.chirp) and [04_bootstrapped_environment.md](../04_bootstrapped_environment.md#dereference-indexing-and-standard-string-iterators) reference an undocumented `_list` *nature* (`natures.list`) with an `_Indexable` *implementation*, and `_mint_finite` comments mention `nature[]`, yet `_list` has no literal syntax, construction primitive, or specification in [01_data_model.md](../01_data_model.md) or [03_core_language.md](../03_core_language.md).
-- [examples/with_proposals/lexer.chirp](../../../examples/with_proposals/lexer.chirp) assumes a `std/vec` module (`vec.Vec(Token)`, `vec.empty(Token)`, `vec.push(tokens, item=...)`) that cannot currently be implemented in Chirp without a built-in variable-length sequence primitive.
+- [00_fundamental.chirp](../../lib/chirp/boot/00_fundamental.chirp) and [04_bootstrapped_environment.md](../spec/04_bootstrapped_environment.md#dereference-indexing-and-standard-string-iterators) reference an undocumented `_list` *nature* (`natures.list`) with an `_Indexable` *implementation*, and `_mint_finite` comments mention `nature[]`, yet `_list` has no literal syntax, construction primitive, or specification in [01_data_model.md](../spec/01_data_model.md) or [03_core_language.md](../spec/03_core_language.md).
+- [examples/with_proposals/lexer.chirp](../../examples/with_proposals/lexer.chirp) assumes a `std/vec` module (`vec.Vec(Token)`, `vec.empty(Token)`, `vec.push(tokens, item=...)`) that cannot currently be implemented in Chirp without a built-in variable-length sequence primitive.
 
 ## Goals
 
-- Specify a built-in variable-length sequence *nature* (or family of *natures*) with well-defined *sameness*, indexing (`_Indexable`), enumeration (`_Enumerable`), and value semantics consistent with immutable *values* ([Values](../01_data_model.md#values)).
+- Specify a built-in variable-length sequence *nature* (or family of *natures*) with well-defined *sameness*, indexing (`_Indexable`), enumeration (`_Enumerable`), and value semantics consistent with immutable *values* ([Values](../spec/01_data_model.md#values)).
 - Provide a clean *constraint* form (such as homogeneous element *constraints* `Vec(T)` or sequence *shapes*) usable in *struct* slots, parameter *constraints*, and `match` arms.
-- Integrate cleanly with [Value-Oriented State Updates](value_updates_and_destructuring.md) and [Tuples](tuples.md) so building and updating sequences (like token streams or AST child lists) does not require awkward boilerplate.
+- Integrate cleanly with [Value-Oriented State Updates](value_updates_and_destructuring.md) and [Tuples](../spec/01_data_model.md#built-in-natures) so building and updating sequences (like token streams or AST child lists) does not require awkward boilerplate.
 
 ## Open questions
 

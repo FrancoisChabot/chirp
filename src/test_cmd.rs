@@ -65,14 +65,19 @@ fn parse_test_args(args: impl Iterator<Item = String>) -> Result<TestArgs, Strin
     Ok(out)
 }
 
-fn collect_chirp_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn collect_chirp_files(
+    path: &Path,
+    suite_root: Option<&Path>,
+    out: &mut Vec<(PathBuf, Option<PathBuf>)>,
+) -> Result<(), String> {
     if path.is_file() {
-        out.push(path.to_path_buf());
+        out.push((path.to_path_buf(), suite_root.map(Path::to_path_buf)));
         return Ok(());
     }
     if !path.is_dir() {
         return Err(format!("test path does not exist: {}", path.display()));
     }
+    let root = suite_root.unwrap_or(path);
     let mut entries = fs::read_dir(path)
         .map_err(|e| format!("could not read directory {}: {e}", path.display()))?
         .collect::<Result<Vec<_>, _>>()
@@ -86,12 +91,54 @@ fn collect_chirp_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String
             if name == "fixtures" {
                 continue;
             }
-            collect_chirp_files(&child, out)?;
+            collect_chirp_files(&child, Some(root), out)?;
         } else if child.extension().and_then(|s| s.to_str()) == Some("chirp") {
-            out.push(child);
+            out.push((child, Some(root.to_path_buf())));
         }
     }
     Ok(())
+}
+
+fn expected_verdict(file_path: &Path, suite_root: Option<&Path>) -> (&'static str, i32) {
+    let rel = match suite_root {
+        Some(root) => file_path.strip_prefix(root).unwrap_or(file_path),
+        None => file_path,
+    };
+    let mut dir_parts: Vec<&str> = Vec::new();
+    if let Some(root) = suite_root {
+        if let Some(root_name) = root.file_name().and_then(|s| s.to_str()) {
+            if matches!(
+                root_name,
+                "syntax" | "expectation_failure" | "panic" | "error"
+            ) {
+                dir_parts.push(root_name);
+            }
+        }
+    }
+    if let Some(parent) = rel.parent() {
+        for comp in parent.components() {
+            if let std::path::Component::Normal(os) = comp {
+                if let Some(s) = os.to_str() {
+                    dir_parts.push(s);
+                }
+            }
+        }
+    }
+    let filename = rel.file_name().and_then(|s| s.to_str()).unwrap_or("");
+
+    if dir_parts.contains(&"syntax") {
+        return ("syntax_failure", 1);
+    }
+    if dir_parts.contains(&"expectation_failure") {
+        return ("expectation_failure", 1);
+    }
+    if dir_parts.contains(&"panic") || filename.ends_with("_panic.chirp") {
+        return ("panic", 101);
+    }
+    if dir_parts.contains(&"error") || filename.ends_with("_error.chirp") {
+        return ("error", 1);
+    }
+    ("success", 0)
 }
 
 // --- Minimal RFC 8259 JSON parser for run-report validation ---
@@ -429,7 +476,9 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
                 let warnings_arr = obj
                     .get("expected_warnings")
                     .and_then(|v| v.as_array())
-                    .ok_or_else(|| "expectations event missing expected_warnings array".to_string())?;
+                    .ok_or_else(|| {
+                        "expectations event missing expected_warnings array".to_string()
+                    })?;
                 for item in warnings_arr {
                     let code = item
                         .as_str()
@@ -470,13 +519,17 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
 fn run_single_test(
     chirp_bin: &Path,
     file_path: &Path,
+    suite_root: Option<&Path>,
     boot_dir: Option<&Path>,
     report_path: &Path,
 ) -> (bool, String, bool) {
     if let Err(e) = fs::write(report_path, b"") {
         return (
             false,
-            format!("Could not prepare report file {}: {e}", report_path.display()),
+            format!(
+                "Could not prepare report file {}: {e}",
+                report_path.display()
+            ),
             false,
         );
     }
@@ -500,7 +553,8 @@ fn run_single_test(
         Err(e) => return (false, e, false),
     };
 
-    let expected_exit = report.expected_exit.unwrap_or(0) as i32;
+    let (expected_outcome, default_exit) = expected_verdict(file_path, suite_root);
+    let expected_exit = report.expected_exit.map(i32::from).unwrap_or(default_exit);
     let actual_exit = output.status.code().unwrap_or(-1);
     let actual_stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let actual_stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -519,9 +573,9 @@ fn run_single_test(
         }
     }
 
-    if actual_outcome != "success" {
+    if actual_outcome != expected_outcome {
         failures.push(format!(
-            "Run outcome mismatch: expected 'success', got '{actual_outcome}'"
+            "Run outcome mismatch: expected '{expected_outcome}', got '{actual_outcome}'"
         ));
         if !actual_stderr.is_empty() && !stderr_attached {
             failures.push(format!("Stderr output:\n{}", actual_stderr.trim_end()));
@@ -549,9 +603,7 @@ fn run_single_test(
         if let Some(idx) = available_warnings.iter().position(|c| c == expected_code) {
             available_warnings.remove(idx);
         } else {
-            failures.push(format!(
-                "Missing expected warning: {expected_code:?}"
-            ));
+            failures.push(format!("Missing expected warning: {expected_code:?}"));
         }
     }
 
@@ -574,16 +626,16 @@ pub fn run_test_cmd(args: impl Iterator<Item = String>) {
 
     let mut test_files = Vec::new();
     for path in &cli.paths {
-        if let Err(msg) = collect_chirp_files(path, &mut test_files) {
+        if let Err(msg) = collect_chirp_files(path, None, &mut test_files) {
             eprintln!("error: {msg}");
             process::exit(1);
         }
     }
-    test_files.sort();
-    test_files.dedup();
+    test_files.sort_by(|a, b| a.0.cmp(&b.0));
+    test_files.dedup_by(|a, b| a.0 == b.0);
 
     if let Some(filter) = &cli.filter {
-        test_files.retain(|p| p.to_string_lossy().contains(filter.as_str()));
+        test_files.retain(|(p, _)| p.to_string_lossy().contains(filter.as_str()));
     }
 
     if test_files.is_empty() {
@@ -606,11 +658,12 @@ pub fn run_test_cmd(args: impl Iterator<Item = String>) {
     let mut xfail = 0usize;
     let mut xpass = 0usize;
 
-    for file in &test_files {
+    for (file, suite_root) in &test_files {
         let name = file.display().to_string();
         let (ok, detail, expect_failure) = run_single_test(
             &chirp_bin,
             file,
+            suite_root.as_deref(),
             cli.boot_dir.as_deref(),
             &report_path,
         );
@@ -643,5 +696,56 @@ pub fn run_test_cmd(args: impl Iterator<Item = String>) {
     if failed > 0 || xpass > 0 {
         println!("Errors: {failed} unexpected failures, {xpass} unexpected passes (XPASS)");
         process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expected_verdict;
+    use std::path::Path;
+
+    #[test]
+    fn expected_verdict_matches_conformance_rules() {
+        let root = Path::new("tests/conformance");
+        assert_eq!(
+            expected_verdict(Path::new("tests/conformance/smoke/hello.chirp"), Some(root)),
+            ("success", 0)
+        );
+        assert_eq!(
+            expected_verdict(
+                Path::new("tests/conformance/trait/invalid_factory_error.chirp"),
+                Some(root),
+            ),
+            ("error", 1)
+        );
+        assert_eq!(
+            expected_verdict(
+                Path::new("tests/conformance/error/some_case.chirp"),
+                Some(root),
+            ),
+            ("error", 1)
+        );
+        assert_eq!(
+            expected_verdict(Path::new("tests/conformance/panic/boom.chirp"), Some(root),),
+            ("panic", 101)
+        );
+        assert_eq!(
+            expected_verdict(
+                Path::new("tests/conformance/boot/promise_panic.chirp"),
+                Some(root),
+            ),
+            ("panic", 101)
+        );
+        assert_eq!(
+            expected_verdict(Path::new("tests/conformance/syntax/bad.chirp"), Some(root),),
+            ("syntax_failure", 1)
+        );
+        assert_eq!(
+            expected_verdict(
+                Path::new("tests/conformance/expectation_failure/fail.chirp"),
+                Some(root),
+            ),
+            ("expectation_failure", 1)
+        );
     }
 }

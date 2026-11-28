@@ -90,6 +90,10 @@ pub struct Evaluator {
     pub pure_eval_depth: usize,
     /// Active `(recursive_set, candidates)` queries in `belongs_range` for cycle detection.
     pub active_belongs_range: Vec<(Value, Value)>,
+    /// Active `(a, b)` queries in `try_subset` involving a `RecursiveSet` for cycle detection.
+    pub active_subset: Vec<(Value, Value)>,
+    /// Memoized inconclusive `(a, b, budget)` pairs in `try_subset` for the current top-level query.
+    pub failed_subset: Vec<(Value, Value, usize)>,
     /// Active inductive/widening assumptions `(knot_key, assumed_result_range)` during `lambda_result_space`.
     pub active_recursive_ranges: Vec<(crate::model::RecursiveKey, Value)>,
     /// Dynamic test expectations recorded by `05_testing.chirp` directives when `testing_enabled` is set.
@@ -122,6 +126,8 @@ impl Evaluator {
             belongs_depth: 0,
             pure_eval_depth: 0,
             active_belongs_range: Vec::new(),
+            active_subset: Vec::new(),
+            failed_subset: Vec::new(),
             active_recursive_ranges: Vec::new(),
             expectations: Expectations::default(),
             warnings: Vec::new(),
@@ -177,9 +183,10 @@ impl Evaluator {
             },
             Signal::Continue(c) => match c.label {
                 None => Trap::error("`continue` used outside loop", Some(c.span)),
-                Some(l) => {
-                    Trap::error(format!("undefined label `#{l}` in `continue`"), Some(c.span))
-                }
+                Some(l) => Trap::error(
+                    format!("undefined label `#{l}` in `continue`"),
+                    Some(c.span),
+                ),
             },
         }
     }
@@ -267,20 +274,76 @@ impl Evaluator {
         };
         let natives = [
             ("_print", crate::model::NativeId::IoPrint, one_any("v")),
-            ("_same", crate::model::NativeId::ValuesSame, two_any("left", "right")),
-            ("_nature_of", crate::model::NativeId::NaturesNatureOf, one_any("v")),
-            ("_coextensive", crate::model::NativeId::SetsCoextensive, two_any("left", "right")),
-            ("_is_enumerable", crate::model::NativeId::SetsEnumerable, one_any("s")),
-            ("_is_finite", crate::model::NativeId::SetsFinite, one_any("s")),
-            ("_interface_of", crate::model::NativeId::TraitsInterface, one_any("trait")),
-            ("_seal_trait", crate::model::NativeId::TraitsSeal, one_any("trait")),
-            ("_exclude", crate::model::NativeId::TraitsExclude, two_any("trait", "on")),
-            ("_implements", crate::model::NativeId::TraitsImplements, two_any("trait", "nature")),
-            ("_implementation", crate::model::NativeId::TraitsImplementation, two_any("trait", "nature")),
-            ("_is_pure", crate::model::NativeId::ComputeIsPure, one_any("v")),
-            ("_is_terminating", crate::model::NativeId::ComputeIsTerminating, one_any("v")),
-            ("_make_signature", crate::model::NativeId::ComputeMakeSignature, make_sig_ps),
-            ("_make_procedure_signature", crate::model::NativeId::ComputeMakeProcedureSignature, make_proc_sig_ps),
+            (
+                "_same",
+                crate::model::NativeId::ValuesSame,
+                two_any("left", "right"),
+            ),
+            (
+                "_nature_of",
+                crate::model::NativeId::NaturesNatureOf,
+                one_any("v"),
+            ),
+            (
+                "_coextensive",
+                crate::model::NativeId::SetsCoextensive,
+                two_any("left", "right"),
+            ),
+            (
+                "_is_enumerable",
+                crate::model::NativeId::SetsEnumerable,
+                one_any("s"),
+            ),
+            (
+                "_is_finite",
+                crate::model::NativeId::SetsFinite,
+                one_any("s"),
+            ),
+            (
+                "_interface_of",
+                crate::model::NativeId::TraitsInterface,
+                one_any("trait"),
+            ),
+            (
+                "_seal_trait",
+                crate::model::NativeId::TraitsSeal,
+                one_any("trait"),
+            ),
+            (
+                "_exclude",
+                crate::model::NativeId::TraitsExclude,
+                two_any("trait", "on"),
+            ),
+            (
+                "_implements",
+                crate::model::NativeId::TraitsImplements,
+                two_any("trait", "nature"),
+            ),
+            (
+                "_implementation",
+                crate::model::NativeId::TraitsImplementation,
+                two_any("trait", "nature"),
+            ),
+            (
+                "_is_pure",
+                crate::model::NativeId::ComputeIsPure,
+                one_any("v"),
+            ),
+            (
+                "_is_terminating",
+                crate::model::NativeId::ComputeIsTerminating,
+                one_any("v"),
+            ),
+            (
+                "_make_signature",
+                crate::model::NativeId::ComputeMakeSignature,
+                make_sig_ps,
+            ),
+            (
+                "_make_procedure_signature",
+                crate::model::NativeId::ComputeMakeProcedureSignature,
+                make_proc_sig_ps,
+            ),
         ];
         // Seed constructive factories and `_mint_origin` with their default sentinels.
         let factories = [
@@ -464,13 +527,19 @@ impl Evaluator {
         fn_name: &str,
         span: Option<Span>,
     ) -> Result<OriginId, Signal> {
-        if crate::model::same(origin_val, &crate::boot::intrinsics::fresh_origin_sentinel()) {
+        if crate::model::same(
+            origin_val,
+            &crate::boot::intrinsics::fresh_origin_sentinel(),
+        ) {
             Ok(self.mint_origin())
         } else if let Value::Origin(oid) = origin_val {
             Ok(*oid)
         } else {
             Err(self.trap_error(
-                format!("`{fn_name}` `origin` must be an `_origin`, got {}", origin_val.nature()),
+                format!(
+                    "`{fn_name}` `origin` must be an `_origin`, got {}",
+                    origin_val.nature()
+                ),
                 span,
             ))
         }
@@ -484,7 +553,10 @@ impl Evaluator {
     ) -> Result<Rc<Shape>, Signal> {
         let Value::Record(rec) = fields_val else {
             return Err(self.trap_error(
-                format!("`_make_shape` `fields` must be a `_record`, got {}", fields_val.nature()),
+                format!(
+                    "`_make_shape` `fields` must be a `_record`, got {}",
+                    fields_val.nature()
+                ),
                 span,
             ));
         };
@@ -502,14 +574,16 @@ impl Evaluator {
             None => None,
             Some(inv) => {
                 if !analysis::is_predicate(self, &inv) {
-                    return Err(self.trap_error(
-                        "`_make_shape` `invariant` must be a predicate",
-                        span,
-                    ));
+                    return Err(
+                        self.trap_error("`_make_shape` `invariant` must be a predicate", span)
+                    );
                 }
                 let Value::Computation(comp) = inv else {
                     return Err(self.trap_error(
-                        format!("`_make_shape` `invariant` must be a computation predicate, got {}", inv.nature()),
+                        format!(
+                            "`_make_shape` `invariant` must be a computation predicate, got {}",
+                            inv.nature()
+                        ),
                         span,
                     ));
                 };
@@ -543,13 +617,19 @@ impl Evaluator {
     ) -> Result<Rc<StructDef>, Signal> {
         let Value::Shape(shape) = shape_val else {
             return Err(self.trap_error(
-                format!("`_make_struct` `shape` must be a `_shape`, got {}", shape_val.nature()),
+                format!(
+                    "`_make_struct` `shape` must be a `_shape`, got {}",
+                    shape_val.nature()
+                ),
                 span,
             ));
         };
         let Value::Record(defaults) = defaults_val else {
             return Err(self.trap_error(
-                format!("`_make_struct` `defaults` must be a `_record`, got {}", defaults_val.nature()),
+                format!(
+                    "`_make_struct` `defaults` must be a `_record`, got {}",
+                    defaults_val.nature()
+                ),
                 span,
             ));
         };
@@ -652,7 +732,10 @@ impl Evaluator {
             Value::Computation(c) => c,
             other => {
                 return Err(self.trap_error(
-                    format!("`_make_trait` expects a computation, got {}", other.nature()),
+                    format!(
+                        "`_make_trait` expects a computation, got {}",
+                        other.nature()
+                    ),
                     span,
                 ));
             }
@@ -679,10 +762,9 @@ impl Evaluator {
         if !analysis::is_pure(self, &Value::Computation(comp.clone()))
             || !analysis::is_value_producer(self, &Value::Computation(comp.clone()))
         {
-            return Err(self.trap_error(
-                "`_make_trait` factory must be a pure value producer",
-                span,
-            ));
+            return Err(
+                self.trap_error("`_make_trait` factory must be a pure value producer", span)
+            );
         }
         let origin = match origin {
             Some(oid) => oid,
@@ -782,9 +864,13 @@ impl Evaluator {
             return Ok(Some(existing));
         }
         if matches!(nat, Nature::Tuple(_))
-            && self.registry.indexable_trait.as_ref().is_some_and(|idx_tr| {
-                crate::model::same::same_computation(&tr.factory, &idx_tr.factory)
-            })
+            && self
+                .registry
+                .indexable_trait
+                .as_ref()
+                .is_some_and(|idx_tr| {
+                    crate::model::same::same_computation(&tr.factory, &idx_tr.factory)
+                })
         {
             let iface = self.resolve_interface(tr, nat, span)?;
             let can_fn = crate::boot::intrinsics::native_fn(
@@ -893,10 +979,7 @@ impl Evaluator {
         }
 
         if let Some(existing) = self.get_trait_implementation(tr, nat, span)? {
-            if crate::model::same(
-                &Value::StructValue(existing),
-                &Value::StructValue(sv),
-            ) {
+            if crate::model::same(&Value::StructValue(existing), &Value::StructValue(sv)) {
                 return Ok(());
             }
             return Err(self.trap_error(

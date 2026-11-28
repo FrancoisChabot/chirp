@@ -592,7 +592,9 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             }
         }
         ExprKind::EnumDef { origin, symbols } => {
-            out.push_str(&format!("EnumDef(origin={origin:?}, symbols={symbols:?})\n"));
+            out.push_str(&format!(
+                "EnumDef(origin={origin:?}, symbols={symbols:?})\n"
+            ));
         }
         ExprKind::ShapeExpr { fields, predicate } => {
             out.push_str("Shape\n");
@@ -627,9 +629,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             body,
             free_vars,
         } => {
-            out.push_str(&format!(
-                "Lambda(origin={origin:?}, free={free_vars:?})\n"
-            ));
+            out.push_str(&format!("Lambda(origin={origin:?}, free={free_vars:?})\n"));
             for p in params {
                 indent(depth + 1, out);
                 out.push_str(&format!("param {}\n", p.name));
@@ -686,9 +686,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 entries,
                 free_vars,
             } = m.as_ref();
-            out.push_str(&format!(
-                "Mutual(origin={origin:?}, free={free_vars:?})\n"
-            ));
+            out.push_str(&format!("Mutual(origin={origin:?}, free={free_vars:?})\n"));
             for entry in entries {
                 indent(depth + 1, out);
                 out.push_str(&format!("entry {}:\n", entry.name));

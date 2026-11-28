@@ -9,10 +9,10 @@ STATUS: Draft
 
 Real Chirp libraries already rely on inspecting the internal structure of built-in *sets* and *natures*, using ad-hoc, undocumented bootstrap intrinsics:
 
-- [lib/chirp/std/string.chirp](../../../lib/chirp/std/string.chirp) relies on `_range_bounds(r)`—which returns an undocumented *record* with ad-hoc fields (`is_range`, `has_lower`, `lower_inclusive`, `lower`, `has_upper`, `upper_inclusive`, `upper`)—solely to validate and extract endpoints from `start..end` in `slice_range`.
-- [00_fundamental.chirp](../../../lib/chirp/boot/00_fundamental.chirp) exposes `_is_struct_nature(v)` as a one-off predicate for `_struct_nature` (noted with a `TODO` about nature categories), while other built-in *sets* and *natures* (*enumerated sets*, *shapes*, *signatures*, *enum-definitions*, *dereference sets*, *composed sets*, *label sets*) have no uniform introspection mechanism.
+- [lib/chirp/std/string.chirp](../../lib/chirp/std/string.chirp) relies on `_range_bounds(r)`—which returns an undocumented *record* with ad-hoc fields (`is_range`, `has_lower`, `lower_inclusive`, `lower`, `has_upper`, `upper_inclusive`, `upper`)—solely to validate and extract endpoints from `start..end` in `slice_range`.
+- [00_fundamental.chirp](../../lib/chirp/boot/00_fundamental.chirp) exposes `_is_struct_nature(v)` as a one-off predicate for `_struct_nature` (noted with a `TODO` about nature categories), while other built-in *sets* and *natures* (*enumerated sets*, *shapes*, *signatures*, *enum-definitions*, *dereference sets*, *composed sets*, *label sets*) have no uniform introspection mechanism.
 
-As [quick_intro.md](../../guide/quick_intro.md#teasers) highlights, *range sets* generalize to memory spans (`from..=to`) and iterator slices (`start..end`), so range introspection is central to libraries and not just an internal `std/string` helper.
+As [quick_intro.md](../guide/quick_intro.md#teasers) highlights, *range sets* generalize to memory spans (`from..=to`) and iterator slices (`start..end`), so range introspection is central to libraries and not just an internal `std/string` helper.
 
 ## Goals
 

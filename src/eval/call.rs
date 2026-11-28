@@ -28,10 +28,9 @@ pub fn record_completion(
     // 1. Each supplied key MUST name a declared field of `shape`.
     for key in supplied.keys() {
         if !shape.fields.contains_key(key) {
-            return Err(eval.trap_error(
-                format!("unknown field `{key}` in record completion"),
-                span,
-            ));
+            return Err(
+                eval.trap_error(format!("unknown field `{key}` in record completion"), span)
+            );
         }
     }
 
@@ -43,10 +42,7 @@ pub fn record_completion(
         } else if let Some(def_val) = defaults.0.get(key) {
             completed.insert(key.clone(), def_val.clone());
         } else {
-            return Err(eval.trap_error(
-                format!("missing required argument/field `{key}`"),
-                span,
-            ));
+            return Err(eval.trap_error(format!("missing required argument/field `{key}`"), span));
         }
     }
 
@@ -101,7 +97,10 @@ pub fn resolve_callable_params(
                 Completion::Value(Value::Shape(s)) => s,
                 Completion::Value(other) => {
                     return Err(eval.trap_error(
-                        format!("`_Callable.param_space` must yield a shape, got {}", other.nature()),
+                        format!(
+                            "`_Callable.param_space` must yield a shape, got {}",
+                            other.nature()
+                        ),
                         span,
                     ));
                 }
@@ -117,7 +116,10 @@ pub fn resolve_callable_params(
                 Completion::Value(Value::Record(r)) => r,
                 Completion::Value(other) => {
                     return Err(eval.trap_error(
-                        format!("`_Callable.param_defaults` must yield a record, got {}", other.nature()),
+                        format!(
+                            "`_Callable.param_defaults` must yield a record, got {}",
+                            other.nature()
+                        ),
                         span,
                     ));
                 }
@@ -189,10 +191,9 @@ pub fn construction_args_shape(
                 ));
             }
             if def.is_validating() {
-                return Err(eval.trap_error(
-                    "cyclic validation of recursive struct-definition",
-                    span,
-                ));
+                return Err(
+                    eval.trap_error("cyclic validation of recursive struct-definition", span)
+                );
             }
             fields.insert(
                 "fields".to_string(),
@@ -232,15 +233,15 @@ pub fn construction_defaults_record(
             )
         })?;
         if def.is_validating() {
-            return Err(eval.trap_error(
-                "cyclic validation of recursive struct-definition",
-                span,
-            ));
+            return Err(eval.trap_error("cyclic validation of recursive struct-definition", span));
         }
         let all_defaulted = shape.fields.keys().all(|k| defaults.0.contains_key(k));
         if all_defaulted && shape.predicate.is_none() {
             let mut m = BTreeMap::new();
-            m.insert("fields".to_string(), Value::Record(Rc::new(Record::empty())));
+            m.insert(
+                "fields".to_string(),
+                Value::Record(Rc::new(Record::empty())),
+            );
             return Ok(Record(m));
         }
     }
@@ -440,16 +441,17 @@ fn invoke_user_lambda(
     });
     eval.env.push_frame();
     for (cname, cval) in captures {
+        let upgraded = crate::model::upgrade_value_knots(cval);
         let constraint = eval
             .env
             .globals
             .get(cname)
             .map(|b| b.constraint.clone())
-            .unwrap_or_else(|| Value::Nature(cval.nature()));
+            .unwrap_or_else(|| Value::Nature(upgraded.nature()));
         eval.env.declare_internal(
             cname.clone(),
             Binding {
-                value: cval.clone(),
+                value: upgraded,
                 constraint,
                 is_mut: false,
                 is_final: false,
@@ -582,9 +584,7 @@ pub fn invoke_computation_raw(
             eval.call_stack.pop();
             res
         }
-        Computation::RecursiveKnot { target, .. } => {
-            invoke_recursive_knot(eval, target, arg_record, span)
-        }
+        Computation::RecursiveKnot { .. } => invoke_recursive_knot(eval, comp, arg_record, span),
     }
 }
 
@@ -607,11 +607,12 @@ fn invoke_predicate_lambda(
     });
     eval.env.push_frame();
     for (cname, cval) in captures {
+        let upgraded = crate::model::upgrade_value_knots(cval);
         eval.env.declare_internal(
             cname.clone(),
             Binding {
-                value: cval.clone(),
-                constraint: Value::Nature(cval.nature()),
+                constraint: Value::Nature(upgraded.nature()),
+                value: upgraded,
                 is_mut: false,
                 is_final: false,
                 is_pub: false,
@@ -650,11 +651,11 @@ fn invoke_predicate_lambda(
 #[inline(never)]
 fn invoke_recursive_knot(
     eval: &mut Evaluator,
-    target: &std::cell::RefCell<Option<Rc<Computation>>>,
+    comp: &Computation,
     arg_record: Value,
     span: Option<Span>,
 ) -> EvalResult {
-    let resolved = target.borrow().clone().ok_or_else(|| {
+    let resolved = comp.try_target().ok_or_else(|| {
         eval.trap_error(
             "cannot invoke unresolved recursive computation during Phase 1",
             span,
@@ -682,10 +683,7 @@ pub(crate) fn construct_struct_from_fields(
         )
     })?;
     if def.is_validating() {
-        return Err(eval.trap_error(
-            "cyclic validation of recursive struct-definition",
-            span,
-        ));
+        return Err(eval.trap_error("cyclic validation of recursive struct-definition", span));
     }
     let completed = record_completion(eval, &shape, &defaults, fields, span)?;
     Ok(Rc::new(StructValue {
@@ -701,10 +699,7 @@ pub fn construct_nature(
     span: Option<Span>,
 ) -> Result<Value, Signal> {
     let Nature::Struct(def) = nat else {
-        return Err(eval.trap_error(
-            format!("nature {nat} cannot be constructed directly"),
-            span,
-        ));
+        return Err(eval.trap_error(format!("nature {nat} cannot be constructed directly"), span));
     };
     let Value::Record(wrapper) = arg_record else {
         return Err(eval.trap_error("expected constructor argument record", span));
@@ -810,7 +805,9 @@ fn invoke_native(
         NativeId::SetsCoextensive => {
             let l = rec.0.get("left").unwrap();
             let r = rec.0.get("right").unwrap();
-            Ok(Completion::Value(Value::Bool(sets::coextensive(eval, l, r, span)?)))
+            Ok(Completion::Value(Value::Bool(sets::coextensive(
+                eval, l, r, span,
+            )?)))
         }
         NativeId::SetsIsSet => {
             let v = rec.0.values().next().unwrap();
@@ -836,24 +833,21 @@ fn invoke_native(
             let (Some(Value::String(l)), Some(Value::String(r))) =
                 (rec.0.get("left"), rec.0.get("right"))
             else {
-                return Err(eval.trap_error(
-                    "expected `string` arguments for `math.string_le`",
-                    span,
-                ));
+                return Err(
+                    eval.trap_error("expected `string` arguments for `math.string_le`", span)
+                );
             };
             Ok(Completion::Value(Value::Bool(l <= r)))
         }
         NativeId::MathIntAdd => {
-            let (Some(Value::Int(l)), Some(Value::Int(r))) =
-                (rec.0.get("self"), rec.0.get("rhs"))
+            let (Some(Value::Int(l)), Some(Value::Int(r))) = (rec.0.get("self"), rec.0.get("rhs"))
             else {
                 return Err(eval.trap_error("expected `int` arguments for `math.int_add`", span));
             };
             Ok(Completion::Value(Value::Int(l.add(r))))
         }
         NativeId::MathIntSub => {
-            let (Some(Value::Int(l)), Some(Value::Int(r))) =
-                (rec.0.get("self"), rec.0.get("rhs"))
+            let (Some(Value::Int(l)), Some(Value::Int(r))) = (rec.0.get("self"), rec.0.get("rhs"))
             else {
                 return Err(eval.trap_error("expected `int` arguments for `math.int_sub`", span));
             };
@@ -902,11 +896,8 @@ fn invoke_native(
             Ok(Completion::Value(Value::Char(cp)))
         }
         NativeId::StrSlice => {
-            let (
-                Some(Value::String(s)),
-                Some(Value::Int(start_int)),
-                Some(Value::Int(end_int)),
-            ) = (rec.0.get("src"), rec.0.get("start"), rec.0.get("end"))
+            let (Some(Value::String(s)), Some(Value::Int(start_int)), Some(Value::Int(end_int))) =
+                (rec.0.get("src"), rec.0.get("start"), rec.0.get("end"))
             else {
                 return Err(eval.trap_error("invalid arguments for `str.slice`", span));
             };
@@ -924,7 +915,8 @@ fn invoke_native(
                     span,
                 ));
             }
-            let sliced = crate::model::ChirpString::from_codepoints(s.as_slice()[start..end].to_vec());
+            let sliced =
+                crate::model::ChirpString::from_codepoints(s.as_slice()[start..end].to_vec());
             Ok(Completion::Value(Value::String(sliced)))
         }
         NativeId::ListCanIndex => {
@@ -939,8 +931,7 @@ fn invoke_native(
             Ok(Completion::Value(Value::Bool(ok)))
         }
         NativeId::ListIndex => {
-            let (Some(Value::List(items)), Some(idx_val)) =
-                (rec.0.get("self"), rec.0.get("index"))
+            let (Some(Value::List(items)), Some(idx_val)) = (rec.0.get("self"), rec.0.get("index"))
             else {
                 return Err(eval.trap_error("invalid arguments for `list.index`", span));
             };
@@ -955,7 +946,10 @@ fn invoke_native(
             };
             let Some(item) = items.get(idx) else {
                 return Err(eval.trap_error(
-                    format!("index {idx} out of bounds for list of length {}", items.len()),
+                    format!(
+                        "index {idx} out of bounds for list of length {}",
+                        items.len()
+                    ),
                     span,
                 ));
             };
@@ -989,7 +983,10 @@ fn invoke_native(
             };
             let Some(item) = items.get(idx) else {
                 return Err(eval.trap_error(
-                    format!("index {idx} out of bounds for tuple of arity {}", items.len()),
+                    format!(
+                        "index {idx} out of bounds for tuple of arity {}",
+                        items.len()
+                    ),
                     span,
                 ));
             };
@@ -1024,7 +1021,10 @@ fn invoke_native(
             };
             let Some(sv) = eval.get_trait_implementation(tr, nat, span)? else {
                 return Err(eval.trap_error(
-                    format!("nature {nat} does not implement trait@{}", tr.factory.origin()),
+                    format!(
+                        "nature {nat} does not implement trait@{}",
+                        tr.factory.origin()
+                    ),
                     span,
                 ));
             };
@@ -1085,7 +1085,10 @@ fn invoke_native(
         NativeId::ShapesMake => {
             let fields = rec.0.get("fields").unwrap().clone();
             let inv_raw = rec.0.get("invariant").unwrap().clone();
-            let inv = if same(&inv_raw, &crate::boot::intrinsics::absent_invariant_sentinel()) {
+            let inv = if same(
+                &inv_raw,
+                &crate::boot::intrinsics::absent_invariant_sentinel(),
+            ) {
                 None
             } else {
                 Some(inv_raw)
@@ -1140,10 +1143,9 @@ fn invoke_native(
         NativeId::TraitsInterfaceCurried => {
             let nat_val = rec.0.values().next().unwrap();
             let Value::Nature(nat) = nat_val else {
-                return Err(eval.trap_error(
-                    format!("expected a nature, got {}", nat_val.nature()),
-                    span,
-                ));
+                return Err(
+                    eval.trap_error(format!("expected a nature, got {}", nat_val.nature()), span)
+                );
             };
             let Value::Trait(tr) = &_captures[0] else {
                 unreachable!()
@@ -1157,13 +1159,19 @@ fn invoke_native(
             let impl_val = rec.0.get("impl").unwrap().clone();
             let Value::Trait(tr) = tr_val else {
                 return Err(eval.trap_error(
-                    format!("`_implement` `trait` must be a trait, got {}", tr_val.nature()),
+                    format!(
+                        "`_implement` `trait` must be a trait, got {}",
+                        tr_val.nature()
+                    ),
                     span,
                 ));
             };
             let Value::Nature(nat) = on_val else {
                 return Err(eval.trap_error(
-                    format!("`_implement` `on` must be a nature, got {}", on_val.nature()),
+                    format!(
+                        "`_implement` `on` must be a nature, got {}",
+                        on_val.nature()
+                    ),
                     span,
                 ));
             };
@@ -1186,7 +1194,10 @@ fn invoke_native(
             let on_val = rec.0.get("on").unwrap();
             let Value::Trait(tr) = tr_val else {
                 return Err(eval.trap_error(
-                    format!("`_exclude` `trait` must be a trait, got {}", tr_val.nature()),
+                    format!(
+                        "`_exclude` `trait` must be a trait, got {}",
+                        tr_val.nature()
+                    ),
                     span,
                 ));
             };
@@ -1204,13 +1215,19 @@ fn invoke_native(
             let nat_val = rec.0.get("nature").unwrap();
             let Value::Trait(tr) = tr_val else {
                 return Err(eval.trap_error(
-                    format!("`_implements` `trait` must be a trait, got {}", tr_val.nature()),
+                    format!(
+                        "`_implements` `trait` must be a trait, got {}",
+                        tr_val.nature()
+                    ),
                     span,
                 ));
             };
             let Value::Nature(nat) = nat_val else {
                 return Err(eval.trap_error(
-                    format!("`_implements` `nature` must be a nature, got {}", nat_val.nature()),
+                    format!(
+                        "`_implements` `nature` must be a nature, got {}",
+                        nat_val.nature()
+                    ),
                     span,
                 ));
             };
@@ -1243,7 +1260,10 @@ fn invoke_native(
             };
             let Some(sv) = eval.get_trait_implementation(tr, nat, span)? else {
                 return Err(eval.trap_error(
-                    format!("nature {nat} does not implement trait@{}", tr.factory.origin()),
+                    format!(
+                        "nature {nat} does not implement trait@{}",
+                        tr.factory.origin()
+                    ),
                     span,
                 ));
             };
@@ -1290,10 +1310,7 @@ fn invoke_native(
         }
         NativeId::ComputeMakeSignature => {
             let Some(Value::Shape(input)) = rec.0.get("input") else {
-                return Err(eval.trap_error(
-                    "`_make_signature` `input` must be a shape",
-                    span,
-                ));
+                return Err(eval.trap_error("`_make_signature` `input` must be a shape", span));
             };
             let result = rec.0.get("result").unwrap().clone();
             sets::require_set(eval, &result, span)?;
@@ -1306,10 +1323,9 @@ fn invoke_native(
         }
         NativeId::ComputeMakeProcedureSignature => {
             let Some(Value::Shape(input)) = rec.0.get("input") else {
-                return Err(eval.trap_error(
-                    "`_make_procedure_signature` `input` must be a shape",
-                    span,
-                ));
+                return Err(
+                    eval.trap_error("`_make_procedure_signature` `input` must be a shape", span)
+                );
             };
             Ok(Completion::Value(Value::Signature(Rc::new(
                 crate::model::Signature {
@@ -1383,12 +1399,8 @@ fn invoke_native(
             let count_val = rec.0.values().next().unwrap();
             crate::boot::intrinsics::exec_mint_finite(eval, count_val, span)
         }
-        NativeId::ComputeParamSpace => {
-            crate::boot::intrinsics::exec_param_space(eval, rec, span)
-        }
-        NativeId::ComputeIsPredicate => {
-            Ok(crate::boot::intrinsics::exec_is_predicate(eval, rec)?)
-        }
+        NativeId::ComputeParamSpace => crate::boot::intrinsics::exec_param_space(eval, rec, span),
+        NativeId::ComputeIsPredicate => Ok(crate::boot::intrinsics::exec_is_predicate(eval, rec)?),
         NativeId::ComputeIsRangeProducer => {
             Ok(crate::boot::intrinsics::exec_is_range_producer(eval, rec)?)
         }
@@ -1401,9 +1413,7 @@ fn invoke_native(
                 eval.expectations.has_expectations = true;
                 eval.expectations.expectation_checks += 1;
                 if !*cond {
-                    return Err(
-                        eval.trap_expectation_failure("condition evaluated to false", span)
-                    );
+                    return Err(eval.trap_expectation_failure("condition evaluated to false", span));
                 }
             }
             Ok(Completion::NoValue)
@@ -1482,7 +1492,10 @@ fn invoke_native(
         NativeId::ComputePredicates | NativeId::ComputeRangeProducers => {
             let _ = same_nature;
             Err(eval.trap_error(
-                format!("native intrinsic `{}` is a set value, not a callable", id.name()),
+                format!(
+                    "native intrinsic `{}` is a set value, not a callable",
+                    id.name()
+                ),
                 span,
             ))
         }

@@ -371,8 +371,12 @@ fn write_run_report(
         json_quote(outcome)
     ));
 
-    f.write_all(buf.as_bytes())
-        .map_err(|e| format!("failed while writing run report {}: {e}", report_path.display()))
+    f.write_all(buf.as_bytes()).map_err(|e| {
+        format!(
+            "failed while writing run report {}: {e}",
+            report_path.display()
+        )
+    })
 }
 
 fn main() {

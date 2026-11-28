@@ -7,7 +7,7 @@ STATUS: Draft
 
 ## Problem
 
-Under [Forming and invoking a result-constrained lambda](../02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) and [Lambdas, calls, and signatures](../03_core_language.md#lambdas-calls-and-signatures), both inline lambda result *constraints* (`fn(params): R`) and *signature* result *constraints* (`sig(params -> R)`) evaluate `R` once in the surrounding scope, with parameter identifiers explicitly out of scope inside `R`.
+Under [Forming and invoking a result-constrained lambda](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) and [Lambdas, calls, and signatures](../spec/03_core_language.md#lambdas-calls-and-signatures), both inline lambda result *constraints* (`fn(params): R`) and *signature* result *constraints* (`sig(params -> R)`) evaluate `R` once in the surrounding scope, with parameter identifiers explicitly out of scope inside `R`.
 
 Consequently, polymorphic *callables* cannot express return *constraints* that depend on a parameter *value* (such as a passed *nature* or *set*):
 

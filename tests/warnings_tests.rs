@@ -47,11 +47,10 @@ fn expect_warning_directive_outside_and_inside_test_mode() {
 fn engine_warning_deduplication_and_unicode_scalar_spans() {
     let io = Rc::new(RefCell::new(CapturedIo::new()));
     let mut engine = Engine::new(EngineConfig::default(), io).unwrap();
-    let fid = engine.evaluator.sources.add_file(
-        "unicode.chirp",
-        None,
-        "// ∈\nlet x = 1 + 2;\n",
-    );
+    let fid = engine
+        .evaluator
+        .sources
+        .add_file("unicode.chirp", None, "// ∈\nlet x = 1 + 2;\n");
     // `"// ∈\n"` is 7 bytes; `"let x = "` is 8 bytes, so `1 + 2` is bytes 15..20 (line 2, col 9..14).
     let span_a = Some(Span::new(fid, 15, 20));
     let span_b = Some(Span::new(fid, 15, 16));
@@ -165,7 +164,11 @@ fn cli_test_subcommand_checks_expectations_warnings_and_syntax_failures() {
     // Ignored under `fixtures/`
     fs::write(pass_dir.join("fixtures").join("helper.chirp"), "1 / 0;\n").unwrap();
 
-    let pass_out = Command::new(bin).arg("test").arg(&pass_dir).output().unwrap();
+    let pass_out = Command::new(bin)
+        .arg("test")
+        .arg(&pass_dir)
+        .output()
+        .unwrap();
     let pass_stdout = String::from_utf8_lossy(&pass_out.stdout);
     assert!(pass_out.status.success(), "{pass_stdout}");
     assert!(pass_stdout.contains("1 passed, 1 expected failures (XFAIL)"));

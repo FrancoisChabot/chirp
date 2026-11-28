@@ -41,7 +41,10 @@ pub fn expect_panic(src: &str) -> Trap {
     trap
 }
 
-pub fn run_core_with_config(src: &str, mut cfg: EngineConfig) -> (Result<RunOutcome, Trap>, String) {
+pub fn run_core_with_config(
+    src: &str,
+    mut cfg: EngineConfig,
+) -> (Result<RunOutcome, Trap>, String) {
     cfg.load_boot = false;
     let io = Rc::new(RefCell::new(CapturedIo::new()));
     let mut engine = Engine::new(cfg, io.clone()).unwrap();

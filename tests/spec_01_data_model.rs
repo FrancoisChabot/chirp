@@ -85,8 +85,9 @@ fn enumerated_set_and_composed_set_sameness() {
     assert_eq!(hash_of(&s1), hash_of(&s2));
 
     let singleton_1 = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![int_val(1)])));
-    let nested_1 =
-        Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![singleton_1.clone()])));
+    let nested_1 = Value::EnumeratedSet(Rc::new(EnumeratedSet::from_values(vec![
+        singleton_1.clone()
+    ])));
     assert!(!same(&int_val(1), &singleton_1));
     assert!(!same(&singleton_1, &nested_1));
 
@@ -271,9 +272,15 @@ fn dereference_set_sameness() {
         int_val(2),
         int_val(1),
     ])));
-    let d1 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Int))));
-    let d2 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Int))));
-    let d3 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(Nature::Char))));
+    let d1 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(
+        Nature::Int,
+    ))));
+    let d2 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(
+        Nature::Int,
+    ))));
+    let d3 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(Value::Nature(
+        Nature::Char,
+    ))));
     let d12 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(s12)));
     let d21 = Value::DerefSet(Rc::new(chirp::model::set::DerefSet(s21)));
 

@@ -176,12 +176,7 @@ fn cli_end_to_end_exit_codes_and_io() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"chirp\n")
-        .unwrap();
+    child.stdin.take().unwrap().write_all(b"chirp\n").unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout), "hi chirp\n");
@@ -194,7 +189,11 @@ fn cli_end_to_end_exit_codes_and_io() {
     assert!(f_out.status.success());
     assert_eq!(String::from_utf8_lossy(&f_out.stdout), "true\n");
 
-    let tok_out = Command::new(bin).arg("--tokens").arg(&tmp).output().unwrap();
+    let tok_out = Command::new(bin)
+        .arg("--tokens")
+        .arg(&tmp)
+        .output()
+        .unwrap();
     assert!(tok_out.status.success());
 
     let ast_out = Command::new(bin)
@@ -248,8 +247,7 @@ fn cli_fmt_subcommand() {
 
     // File --check, in-place format, and lexical error preservation
     let tmp = std::env::temp_dir().join(format!("chirp_fmt_test_{}.chirp", std::process::id()));
-    let bad_tmp =
-        std::env::temp_dir().join(format!("chirp_fmt_bad_{}.chirp", std::process::id()));
+    let bad_tmp = std::env::temp_dir().join(format!("chirp_fmt_bad_{}.chirp", std::process::id()));
     fs::write(&tmp, "for (v _in 1..=3) do { _print(v); }\n").unwrap();
     fs::write(&bad_tmp, "let s = \"unterminated").unwrap();
 
@@ -279,7 +277,11 @@ fn cli_fmt_subcommand() {
         .unwrap();
     assert!(check_clean.status.success());
 
-    let fmt_bad = Command::new(bin).args(["fmt"]).arg(&bad_tmp).output().unwrap();
+    let fmt_bad = Command::new(bin)
+        .args(["fmt"])
+        .arg(&bad_tmp)
+        .output()
+        .unwrap();
     assert_eq!(fmt_bad.status.code(), Some(1));
     assert_eq!(
         fs::read_to_string(&bad_tmp).unwrap(),
@@ -395,7 +397,9 @@ fn conformance_runner_self_tests_verdicts_and_xfail() {
     fs::create_dir_all(ok_suite.join("dynamic_only")).unwrap();
 
     fs::write(
-        ok_suite.join("expectation_failure").join("expect_false.chirp"),
+        ok_suite
+            .join("expectation_failure")
+            .join("expect_false.chirp"),
         "_expect(false);\n",
     )
     .unwrap();
@@ -406,7 +410,10 @@ fn conformance_runner_self_tests_verdicts_and_xfail() {
     .unwrap();
     // Helper under `fixtures/` would fail if executed as a standalone test, verifying skip!
     fs::write(
-        ok_suite.join("smoke").join("fixtures").join("not_a_test.chirp"),
+        ok_suite
+            .join("smoke")
+            .join("fixtures")
+            .join("not_a_test.chirp"),
         "1 / 0;\n",
     )
     .unwrap();

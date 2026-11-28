@@ -7,13 +7,13 @@ STATUS: Draft
 
 ## Problem
 
-[Appendix A. Lexical structure](../appendix_a_lexical.md#literal-tokens) currently restricts `CHAR` and `STRING` literals to single-line unescaped characters excluding the delimiter and backslash, leaving escape sequences and remaining lexical details in [Open lexical decisions](../appendix_a_lexical.md#open-lexical-decisions).
+[Appendix A. Lexical structure](../spec/appendix_a_lexical.md#literal-tokens) currently restricts `CHAR` and `STRING` literals to single-line unescaped characters excluding the delimiter and backslash, leaving escape sequences and remaining lexical details in [Open lexical decisions](../spec/appendix_a_lexical.md#open-lexical-decisions).
 
-In practice, realistic Chirp programs—including [examples/with_proposals/lexer.chirp](../../../examples/with_proposals/lexer.chirp)—already rely on escaped characters such as `'\n'`, `'\r'`, `'\t'`, `'\\'`, `'\''`, `'\"'`, and `\u{...}`.
+In practice, realistic Chirp programs—including [examples/with_proposals/lexer.chirp](../../examples/with_proposals/lexer.chirp)—already rely on escaped characters such as `'\n'`, `'\r'`, `'\t'`, `'\\'`, `'\''`, `'\"'`, and `\u{...}`.
 
 ## Goals
 
-- Specify standard character and string escape sequences in [appendix_a_lexical.md](../appendix_a_lexical.md) so code handling whitespace, delimiters, quotes, and arbitrary Unicode scalar *values* can be written without awkward workarounds.
+- Specify standard character and string escape sequences in [appendix_a_lexical.md](../spec/appendix_a_lexical.md) so code handling whitespace, delimiters, quotes, and arbitrary Unicode scalar *values* can be written without awkward workarounds.
 - Resolve the remaining lexical specifications needed for stable Dynamic Chirp source files.
 
 ## Open questions

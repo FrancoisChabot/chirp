@@ -1,11 +1,60 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::model::set::{Record, Shape};
-use crate::model::value::Value;
+use crate::model::value::{upgrade_record_knots, upgrade_shape_knots, Computation, Value};
 use crate::syntax::OriginId;
+
+/// Shared backing store for all resolved entries of a single `mutual { ... }` group.
+///
+/// External handles hold `GroupRef::Strong(Rc<MutualGroup>)`, keeping the entire group
+/// alive as long as any entry is reachable from outside. Internal back-references
+/// captured inside the group's own bodies hold `GroupRef::Weak(Weak<MutualGroup>)`,
+/// breaking strong reference cycles so discarded recursive values are reclaimed.
+#[derive(Debug, Default)]
+pub struct MutualGroup {
+    pub entries: RefCell<Vec<MutualEntrySlot>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum MutualEntrySlot {
+    Struct {
+        body: Option<StructDefBody>,
+        validating: bool,
+    },
+    Computation {
+        target: Option<Rc<Computation>>,
+        declared_constraint: Option<Value>,
+    },
+    Set {
+        target: Option<Value>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum GroupRef {
+    Strong(Rc<MutualGroup>),
+    Weak(Weak<MutualGroup>),
+}
+
+impl GroupRef {
+    pub fn upgrade(&self) -> Option<Rc<MutualGroup>> {
+        match self {
+            GroupRef::Strong(rc) => Some(rc.clone()),
+            GroupRef::Weak(w) => w.upgrade(),
+        }
+    }
+
+    pub fn is_weak(&self) -> bool {
+        matches!(self, GroupRef::Weak(_))
+    }
+
+    pub fn to_strong(&self) -> Option<Self> {
+        self.upgrade().map(GroupRef::Strong)
+    }
+}
 
 /// Identity key for a value defined by a `mutual { ... }` recursive group.
 #[derive(Debug, Clone)]
@@ -42,8 +91,8 @@ pub enum StructDef {
     },
     Recursive {
         key: RecursiveKey,
-        body: Rc<RefCell<Option<StructDefBody>>>,
-        validating: Rc<RefCell<bool>>,
+        group: GroupRef,
+        index: usize,
     },
 }
 
@@ -56,44 +105,78 @@ impl StructDef {
         }
     }
 
-    pub fn new_recursive(key: RecursiveKey) -> Self {
-        Self::Recursive {
-            key,
-            body: Rc::new(RefCell::new(None)),
-            validating: Rc::new(RefCell::new(false)),
-        }
+    pub fn new_recursive(key: RecursiveKey, group: GroupRef, index: usize) -> Self {
+        Self::Recursive { key, group, index }
     }
 
     pub fn try_shape(&self) -> Option<Rc<Shape>> {
         match self {
             StructDef::Standard { shape, .. } => Some(shape.clone()),
-            StructDef::Recursive { body, .. } => body.borrow().as_ref().map(|b| b.shape.clone()),
+            StructDef::Recursive { group, index, .. } => {
+                let g = group.upgrade()?;
+                let entries = g.entries.borrow();
+                let MutualEntrySlot::Struct { body: Some(b), .. } = entries.get(*index)? else {
+                    return None;
+                };
+                Some(upgrade_shape_knots(&b.shape))
+            }
         }
     }
 
     pub fn try_defaults(&self) -> Option<Rc<Record>> {
         match self {
             StructDef::Standard { defaults, .. } => Some(defaults.clone()),
-            StructDef::Recursive { body, .. } => body.borrow().as_ref().map(|b| b.defaults.clone()),
+            StructDef::Recursive { group, index, .. } => {
+                let g = group.upgrade()?;
+                let entries = g.entries.borrow();
+                let MutualEntrySlot::Struct { body: Some(b), .. } = entries.get(*index)? else {
+                    return None;
+                };
+                Some(upgrade_record_knots(&b.defaults))
+            }
         }
     }
 
     pub fn is_validating(&self) -> bool {
         match self {
             StructDef::Standard { .. } => false,
-            StructDef::Recursive { validating, .. } => *validating.borrow(),
+            StructDef::Recursive { group, index, .. } => {
+                let Some(g) = group.upgrade() else {
+                    return false;
+                };
+                let entries = g.entries.borrow();
+                matches!(
+                    entries.get(*index),
+                    Some(MutualEntrySlot::Struct {
+                        validating: true,
+                        ..
+                    })
+                )
+            }
         }
     }
 
     pub fn set_validating(&self, v: bool) {
-        if let StructDef::Recursive { validating, .. } = self {
-            *validating.borrow_mut() = v;
+        if let StructDef::Recursive { group, index, .. } = self {
+            if let Some(g) = group.upgrade() {
+                if let Some(MutualEntrySlot::Struct { validating, .. }) =
+                    g.entries.borrow_mut().get_mut(*index)
+                {
+                    *validating = v;
+                }
+            }
         }
     }
 
     pub fn resolve_recursive(&self, shape: Rc<Shape>, defaults: Rc<Record>) {
-        if let StructDef::Recursive { body, .. } = self {
-            *body.borrow_mut() = Some(StructDefBody { shape, defaults });
+        if let StructDef::Recursive { group, index, .. } = self {
+            if let Some(g) = group.upgrade() {
+                if let Some(MutualEntrySlot::Struct { body, .. }) =
+                    g.entries.borrow_mut().get_mut(*index)
+                {
+                    *body = Some(StructDefBody { shape, defaults });
+                }
+            }
         }
     }
 }

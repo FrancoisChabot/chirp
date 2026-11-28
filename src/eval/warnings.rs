@@ -927,8 +927,9 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             for arm in arms {
                 let _ = analyze_expr(eval, &arm.selector, env, depth - 1);
                 let mut body_env = arm_env.clone();
-                let sel_val = eval_lex_const(eval, &arm.selector, env)
-                    .filter(|s| sets::is_set(eval, s) && !analysis::constraint_depends_on_open_trait(eval, s));
+                let sel_val = eval_lex_const(eval, &arm.selector, env).filter(|s| {
+                    sets::is_set(eval, s) && !analysis::constraint_depends_on_open_trait(eval, s)
+                });
                 if let (Some(v), Some(s)) = (&subj_var, &sel_val) {
                     refine_lex_var(eval, &mut body_env, v, s.clone());
                 }
@@ -977,15 +978,19 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits)
             .map(|n| Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(n)]))))
             .unwrap_or(Value::Nature(Nature::Int)),
-        ExprKind::LabelSet(name) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-            Value::LabelSet(Rc::new(LabelSet(name.clone()))),
-        ]))),
+        ExprKind::LabelSet(name) => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::LabelSet(Rc::new(
+                LabelSet(name.clone()),
+            ))])))
+        }
         ExprKind::CharLit(c) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Char(
             crate::model::CodePoint::from_char(*c),
         )]))),
-        ExprKind::StringLit(s) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::String(
-            crate::model::ChirpString::from_str(s),
-        )]))),
+        ExprKind::StringLit(s) => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::String(
+                crate::model::ChirpString::from_str(s),
+            )])))
+        }
         ExprKind::Ident(name) => lookup_binding(eval, env, name)
             .map(|b| b.refined)
             .unwrap_or(Value::UniversalSet),
@@ -1107,7 +1112,11 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             Value::Nature(Nature::RangeSet)
                         }
                     }
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                    BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Mod => {
                         if matches!(
                             (&lhs_r, &rhs_r),
                             (Value::Nature(Nature::Int), Value::Nature(Nature::Int))
@@ -1129,14 +1138,14 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         Value::Record(r) => {
                             if let Some(fv) = r.0.get(field) {
                                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                    fv.clone(),
+                                    fv.clone()
                                 ])));
                             }
                         }
                         Value::StructValue(sv) => {
                             if let Some(fv) = sv.members.get(field) {
                                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                    fv.clone(),
+                                    fv.clone()
                                 ])));
                             }
                         }
@@ -1237,9 +1246,9 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 }
             }
             if all_const {
-                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::EnumeratedSet(
-                    Rc::new(EnumeratedSet::from_values(singletons)),
-                )])))
+                Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::EnumeratedSet(Rc::new(
+                    EnumeratedSet::from_values(singletons),
+                ))])))
             } else {
                 Value::Nature(Nature::EnumeratedSet)
             }
@@ -1291,7 +1300,9 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Shape)
         }
-        ExprKind::StructDef { slots, predicate, .. } => {
+        ExprKind::StructDef {
+            slots, predicate, ..
+        } => {
             let mut slot_bindings = Vec::with_capacity(slots.len());
             for s in slots {
                 let _ = analyze_expr(eval, &s.constraint, env, depth - 1);
@@ -1505,8 +1516,9 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             for arm in arms {
                 let _ = analyze_expr(eval, &arm.selector, env, depth - 1);
                 let mut body_env = arm_env.clone();
-                let sel_val = eval_lex_const(eval, &arm.selector, env)
-                    .filter(|s| sets::is_set(eval, s) && !analysis::constraint_depends_on_open_trait(eval, s));
+                let sel_val = eval_lex_const(eval, &arm.selector, env).filter(|s| {
+                    sets::is_set(eval, s) && !analysis::constraint_depends_on_open_trait(eval, s)
+                });
                 if let (Some(v), Some(s)) = (&subj_var, &sel_val) {
                     refine_lex_var(eval, &mut body_env, v, s.clone());
                 }

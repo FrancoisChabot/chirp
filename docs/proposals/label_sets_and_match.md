@@ -3,7 +3,7 @@ STATUS: ADOPTED (Stage 1; Stage 2 is a follow-on)
 # Proposal: Label Sets and Set-Based Matching
 
 > [!Note]
-> Stage 1 of this proposal has been adopted into the core language, grammar, static analysis outline, and interpreter. Stage 2 remains a follow-on extension. Every `match` selector denotes a *set*. A label such as `.red` supplies a reusable *set* expression. [Comparison sets](../03_core_language.md#comparison-sets) supply additional selectors, such as `==colors.red` and `<0`. Exact-value matching also works with the existing `{v}` syntax.
+> Stage 1 of this proposal has been adopted into the core language, grammar, static analysis outline, and interpreter. Stage 2 remains a follow-on extension. Every `match` selector denotes a *set*. A label such as `.red` supplies a reusable *set* expression. [Comparison sets](../spec/03_core_language.md#comparison-sets) supply additional selectors, such as `==colors.red` and `<0`. Exact-value matching also works with the existing `{v}` syntax.
 >
 > **Staged adoption plan:**
 > - **Stage 1 (Enum label sets and set-based `match`):** Introduces `.L` *label sets* matching *enum-values* with symbol `L`, and unifies `match` arm selectors so every selector is a *set* expression (removing the `:` prefix).
@@ -15,7 +15,7 @@ STATUS: ADOPTED (Stage 1; Stage 2 is a follow-on)
 
 ## Label sets
 
-Add `"." IDENT` as a `<primary>` expression in [Appendix B](../appendix_b_grammar.bnf). Existing lexical rules distinguish `.` from `..` and `..=` by longest match. In `colors.red`, the dot following the receiver retains its postfix meaning. In `.red`, the identifier supplies the label directly, without a binding lookup.
+Add `"." IDENT` as a `<primary>` expression in [Appendix B](../spec/appendix_b_grammar.bnf). Existing lexical rules distinguish `.` from `..` and `..=` by longest match. In `colors.red`, the dot following the receiver retains its postfix meaning. In `.red`, the identifier supplies the label directly, without a binding lookup.
 
 A *label set* has a distinct built-in *nature* implementing the *set trait*. A *value* *belongs* to `.L` if and only if it is an *enum-value* with symbol `L`. The test examines immutable structure and always completes with a Boolean. Its answer and the answer for `~.L` are stable across *permitted extensions* of the *trait registry*. Two *label sets* are the *same* if and only if their identifiers are the same under the lexical identifier rules.
 
@@ -26,7 +26,7 @@ For an *enum-definition* `E` declaring `L`, exactly one *value* of `E` *belongs*
 
 ## Match selectors
 
-In [Appendix B](../appendix_b_grammar.bnf), replace `<match-selector> ::= <expression> | ":" <expression>` with:
+In [Appendix B](../spec/appendix_b_grammar.bnf), replace `<match-selector> ::= <expression> | ":" <expression>` with:
 
 ```bnf
 <match-selector> ::= <disjunction>
@@ -41,10 +41,10 @@ Value and action arms retain their `<arrow-value-body>` and `<arrow-action-body>
 
 ### Migration
 
-To preserve an existing `match`, replace each plain selector expression `v` with `{v}` and remove the colon from each `: S` selector. With [comparison sets](../03_core_language.md#comparison-sets), `==v` is another spelling for `{v}` (parenthesize a compound bound as needed). Apply the rewrite to named *sets* as well: if `small = {1, 2}`, an old plain arm `small => body` becomes `{small} => body`; leaving it as `small => body` silently selects the integers `1` and `2` instead.
+To preserve an existing `match`, replace each plain selector expression `v` with `{v}` and remove the colon from each `: S` selector. With [comparison sets](../spec/03_core_language.md#comparison-sets), `==v` is another spelling for `{v}` (parenthesize a compound bound as needed). Apply the rewrite to named *sets* as well: if `small = {1, 2}`, an old plain arm `small => body` becomes `{small} => body`; leaving it as `small => body` silently selects the integers `1` and `2` instead.
 
 > [!Note]
-> [Scalar match arms](scalar_match_arms.md) proposes `v -> body` for exact-value matching, including selectors such as `12 -> body`, `'a' -> body`, and `"abc" -> body`.
+> [Scalar match arms](../spec/03_core_language.md#conditional-evaluation-and-iteration) proposes `v -> body` for exact-value matching, including selectors such as `12 -> body`, `'a' -> body`, and `"abc" -> body`.
 
 ## Bootstrap queries
 
@@ -85,7 +85,7 @@ let describe(ep: State ∪ Tcp ∪ Unix) => match (ep) {
 ```
 
 > [!Note]
-> - For binary `==` and `!=` involving *label-set* *values*, see the [disjoint comparison proposal](disjoint_comparison_restrictions.md#3-worked-examples).
+> - For binary `==` and `!=` involving *label-set* *values*, see the [disjoint comparison proposal](../spec/03_core_language.md#label-sets).
 > - Grouping multiple labels in a `match` arm uses set union (`.Plus ∪ .Minus => ...`). Writing `{.Plus, .Minus} => ...` constructs an *enumerated set* whose entries are the two *label-set* *values* `.Plus` and `.Minus`; for `tok.kind: TokenKind`, `belongs_range` over `TokenKind` yields `{false}`, so the vacuous-selector rule rejects both `{.Plus, .Minus} => ...` and misspelled labels such as `.EoF => ...` in Static Chirp.
 
 ---

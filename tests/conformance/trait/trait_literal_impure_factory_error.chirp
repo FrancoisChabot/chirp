@@ -1,0 +1,5 @@
+// Trait literal factory must be pure (just like `_make_trait`).
+let T = trait(Self) {
+    x: int = do { _print("effect"); 1 },
+};
+_interface_of(T)(int);

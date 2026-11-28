@@ -1,0 +1,6 @@
+// Subset proofs over distinct self-referential recursive sets must not loop exponentially.
+let r = mutual {
+    A = A,
+    B = B,
+};
+r.A ⊆ r.B;

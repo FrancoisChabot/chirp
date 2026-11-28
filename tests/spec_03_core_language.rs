@@ -429,7 +429,9 @@ fn comparison_sets_and_one_sided_ranges() {
 
     // Operand completing without a value is an error
     expect_core_error("let noop() => do {}; ==noop();");
-    expect_core_error("let safe_div(num: int, den: int ∩ !=0) => num / den; safe_div(num=1, den=0);");
+    expect_core_error(
+        "let safe_div(num: int, den: int ∩ !=0) => num / den; safe_div(num=1, den=0);",
+    );
 }
 
 #[test]
