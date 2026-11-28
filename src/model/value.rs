@@ -31,6 +31,7 @@ pub enum NativeId {
     TraitsInterfaceCurried,
     TraitsImplement,
     TraitsSeal,
+    TraitsExclude,
     TraitsImplements,
     TraitsImplementation,
 
@@ -100,6 +101,7 @@ impl NativeId {
             | NativeId::NaturesMintFinite
             | NativeId::TraitsImplement
             | NativeId::TraitsSeal
+            | NativeId::TraitsExclude
             | NativeId::IoPrint
             | NativeId::IoWrite
             | NativeId::IoInput
@@ -185,6 +187,7 @@ impl NativeId {
             NativeId::SystemRegister
                 | NativeId::TraitsImplement
                 | NativeId::TraitsSeal
+                | NativeId::TraitsExclude
                 | NativeId::ComputePromise
                 | NativeId::IoPrint
                 | NativeId::IoWrite
@@ -214,6 +217,7 @@ impl NativeId {
             NativeId::TraitsInterfaceCurried => "_interface_of(T)",
             NativeId::TraitsImplement => "_implement",
             NativeId::TraitsSeal => "_seal_trait",
+            NativeId::TraitsExclude => "_exclude",
             NativeId::TraitsImplements => "_implements",
             NativeId::TraitsImplementation => "_implementation",
             NativeId::ComputeInvoke => "_invoke",

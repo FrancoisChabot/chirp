@@ -1,0 +1,27 @@
+// Excluding `(OpenT, Password)` establishes permanent absence for `Password`
+// even while `OpenT` remains open for other natures.
+let OpenT = _make_trait(fn(Self: _nature) => struct {
+    render: sig(value: Self -> string),
+});
+
+let Password = struct { secret: string };
+_exclude(trait=OpenT, on=Password);
+
+let password = Password({ secret = "s3cr3t" });
+
+let hidden: ~OpenT = password;
+_expect(hidden == password);
+
+let Box = struct { item: ~OpenT };
+let boxed = Box({ item = password });
+_expect(boxed.item == password);
+
+// OpenT is still open for other natures.
+_implement(
+    trait=OpenT,
+    on=int,
+    impl=_interface_of(OpenT)(int)({
+        render = fn(value: int) => "int",
+    })
+);
+_expect(42 ∈ OpenT);

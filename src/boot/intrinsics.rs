@@ -452,6 +452,12 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "traits.seal" => native_fn(NativeId::TraitsSeal, 21, &[("trait", tr.clone())], &[]),
+        "traits.exclude" => native_fn(
+            NativeId::TraitsExclude,
+            66,
+            &[("trait", tr.clone()), ("on", nat.clone())],
+            &[],
+        ),
         "traits.implements" => native_fn(
             NativeId::TraitsImplements,
             22,

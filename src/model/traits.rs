@@ -13,6 +13,7 @@ pub struct TraitRegistry {
     interfaces: HashMap<(SameKey, SameKey), Rc<StructDef>>,
     in_progress: Vec<(Rc<Trait>, Nature)>,
     implementations: HashMap<(SameKey, SameKey), Rc<StructValue>>,
+    excluded: HashSet<(SameKey, SameKey)>,
 
     // Protocol hooks registered during bootstrap.
     pub set_trait: Option<Rc<Trait>>,
@@ -92,6 +93,20 @@ impl TraitRegistry {
 
     pub fn insert_implementation(&mut self, t: &Rc<Trait>, n: &Nature, impl_val: Rc<StructValue>) {
         self.implementations.insert(Self::pair_key(t, n), impl_val);
+    }
+
+    pub fn is_excluded(&self, t: &Rc<Trait>, n: &Nature) -> bool {
+        self.excluded.contains(&Self::pair_key(t, n))
+    }
+
+    pub fn exclude_pair(&mut self, t: &Rc<Trait>, n: &Nature) {
+        self.excluded.insert(Self::pair_key(t, n));
+    }
+
+    /// Returns true if the absence of an implementation for `(t, n)` is permanent
+    /// (either `t` is sealed/frozen or `(t, n)` is explicitly excluded).
+    pub fn is_pair_absence_permanent(&self, t: &Rc<Trait>, n: &Nature) -> bool {
+        self.is_trait_sealed(t) || self.is_excluded(t, n)
     }
 
     /// Returns all natures currently implementing `t` (meaningful when `t` is sealed).

@@ -6,7 +6,7 @@ Trace startup from the privileged `__chirp_boot` import format through protocol 
 
 ## Values, natures, and traits
 
-Cover sameness, nature queries, finite nature creation, and the primitives for creating traits, registering implementations, and retrieving them.
+Cover sameness, nature queries, finite nature creation, and the primitives for creating traits, registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `shape { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
 
 ## Membership and set queries
 

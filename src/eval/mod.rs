@@ -240,6 +240,7 @@ impl Evaluator {
             ("_make_trait", crate::model::NativeId::TraitsMake, one_any("factory")),
             ("_interface_of", crate::model::NativeId::TraitsInterface, one_any("trait")),
             ("_seal_trait", crate::model::NativeId::TraitsSeal, one_any("trait")),
+            ("_exclude", crate::model::NativeId::TraitsExclude, two_any("trait", "on")),
             ("_implements", crate::model::NativeId::TraitsImplements, two_any("trait", "nature")),
             ("_implementation", crate::model::NativeId::TraitsImplementation, two_any("trait", "nature")),
             ("_is_pure", crate::model::NativeId::ComputeIsPure, one_any("v")),
@@ -485,6 +486,28 @@ impl Evaluator {
         Ok(None)
     }
 
+    pub fn exclude_trait(
+        &mut self,
+        tr: &Rc<Trait>,
+        nat: &Nature,
+        span: Option<Span>,
+    ) -> Result<(), Signal> {
+        if self.registry.implements(tr, nat) {
+            return Err(self.trap_error(
+                format!(
+                    "cannot exclude already-implemented trait@{} on nature {nat}",
+                    tr.factory.origin()
+                ),
+                span,
+            ));
+        }
+        if self.registry.is_excluded(tr, nat) || self.registry.is_trait_sealed(tr) {
+            return Ok(());
+        }
+        self.registry.exclude_pair(tr, nat);
+        Ok(())
+    }
+
     pub fn implement_trait(
         &mut self,
         tr: &Rc<Trait>,
@@ -492,6 +515,15 @@ impl Evaluator {
         impl_val: Value,
         span: Option<Span>,
     ) -> Result<(), Signal> {
+        if self.registry.is_excluded(tr, nat) {
+            return Err(self.trap_error(
+                format!(
+                    "cannot implement excluded trait@{} on nature {nat}",
+                    tr.factory.origin()
+                ),
+                span,
+            ));
+        }
         let iface = self.resolve_interface(tr, nat, span)?;
         let sv = match impl_val {
             Value::StructValue(s) => s,

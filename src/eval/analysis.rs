@@ -774,6 +774,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::SystemRegister
         | NativeId::TraitsImplement
         | NativeId::TraitsSeal
+        | NativeId::TraitsExclude
         | NativeId::ComputePromise
         | NativeId::IoPrint
         | NativeId::IoWrite
@@ -1718,7 +1719,7 @@ fn add_sub_expr_range(
                 predicate: None,
             }));
             callable_value_result_space(eval, &op_fn, &arg_shape, depth)
-        } else if eval.registry.is_trait_sealed(&tr) {
+        } else if eval.registry.is_pair_absence_permanent(&tr, nat) {
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         } else {
             return Value::UniversalSet;
@@ -3315,7 +3316,7 @@ fn deref_expr_range(
                         } else {
                             Value::UniversalSet
                         }
-                    } else if eval.registry.is_trait_sealed(&deref_trait) {
+                    } else if eval.registry.is_pair_absence_permanent(&deref_trait, nat) {
                         Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
                     } else {
                         open_unknown = true;
@@ -3438,7 +3439,7 @@ fn index_expr_range(
             } else {
                 Value::UniversalSet
             }
-        } else if eval.registry.is_trait_sealed(&index_trait) {
+        } else if eval.registry.is_pair_absence_permanent(&index_trait, nat) {
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         } else {
             return Value::UniversalSet;

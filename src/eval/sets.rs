@@ -179,7 +179,7 @@ pub fn check_trait_belongs(eval: &mut Evaluator, tr: &Rc<Trait>, cand_nat: &Natu
     if eval.registry.implements(tr, cand_nat) {
         true
     } else {
-        if !eval.registry.is_trait_sealed(tr) {
+        if !eval.registry.is_pair_absence_permanent(tr, cand_nat) {
             eval.stability.record_open_absence(tr);
         }
         false
@@ -1755,7 +1755,7 @@ pub fn try_subset(
         if eval.registry.implements(tr, na) {
             return Ok(Some(true));
         }
-        if eval.registry.is_trait_sealed(tr) && !is_possibly_empty_nature(na) {
+        if eval.registry.is_pair_absence_permanent(tr, na) && !is_possibly_empty_nature(na) {
             return Ok(Some(false));
         }
     }

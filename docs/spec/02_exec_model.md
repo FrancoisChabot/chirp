@@ -137,13 +137,14 @@ During staging (Dynamic Chirp before freezing), an execution environment's *trai
 
 ### Registration
 
-- The *trait registry* records, for the execution environment, the open or sealed status of each *trait* and every registered `(trait, nature)` *implementation*.
+- The *trait registry* records, for the execution environment, the open or sealed status of each *trait*, every registered `(trait, nature)` *implementation*, and every excluded `(trait, nature)` pair.
 - Registering an *implementation* is a *side-effect* on the execution environment. It never alters any existing *value*, its *nature*, or its *sameness*.
 - Registration is monotonic:
   - Once registered, an *implementation* cannot be removed or replaced.
   - Registering a different *implementation* for an already-registered `(trait, nature)` pair is an **error**.
   - Re-registering the *same* *implementation* is a no-op.
-- A *permitted extension* of a registry state is any state reachable by zero or more valid registrations, sealings, or a freeze.
+  - Registering an *implementation* of an excluded `(trait, nature)` pair is an **error**. This applies to every registration path, including `_implement` and bootstrap registration. Once `_implement` has received valid *trait* and *nature* arguments, it checks the exclusion before any interface resolution it initiates.
+- A *permitted extension* of a registry state is any state reachable by zero or more valid registrations, exclusions, sealings, or a freeze.
 - Which *values* exist may depend on the current state of the *trait registry* (for example, *struct-values*). A permitted registry extension can only add *values*; every previously existing *value* persists with the same *nature* and *sameness*.
 
 ```chirp
@@ -157,6 +158,16 @@ _implement(
     })
 );
 ```
+
+### Exclusion
+
+- Excluding a `(trait, nature)` pair is a *side-effect* on the execution environment. It never alters any existing *value*, its *nature*, or its *sameness*.
+- Exclusion is monotonic and permanent:
+  - Once a `(trait, nature)` pair is excluded, that exclusion cannot be removed or replaced by an *implementation*.
+  - Excluding a `(trait, nature)` pair that already has an *implementation*—including any intrinsic or built-in *implementation* (such as the intrinsic *sameness trait*, or built-in *implementations* of `_Set` and `_Callable`)—is an **error**.
+  - Re-excluding an already-excluded `(trait, nature)` pair is a no-op.
+  - Excluding an unimplemented `(trait, nature)` pair whose *trait* is already sealed (including in a frozen registry) is a no-op, because absence is already permanent.
+- `_implements` yields `false` for an excluded pair, and every *value* of that *nature* fails the corresponding *trait* belonging test. Explicit [interface resolution](#interface-resolution) remains available under the ordinary rules.
 
 ### Sealing and freezing
 
@@ -173,8 +184,8 @@ Stability quantifies over every permitted extension of the current registry stat
   2. Default *value* definition (on a *struct-definition* or a *callable*'s *parameter defaults*): each default *value* remains in its field's *constraint*.
   3. *Record completion* (for *struct-value* construction or *calling* a *callable*): the completed candidate *record* remains in the target *shape*. Consequently, every *struct-value* of `S` permanently *belongs* to `S`'s *shape* and persists in every permitted registry extension.
   4. Fresh *trait* *interface* resolution: fresh resolution of that `(trait, nature)` pair yields the *same* *struct-definition* in every permitted registry extension. A previously resolved interface for the pair cannot serve as evidence for its own stability.
-- A successful implementation lookup establishes a persistent fact. A failed lookup on a sealed *trait* establishes a persistent absence.
-- If any commitment above depends on an absent *implementation* of an open *trait*, directly or through another *computation*, the *trait* MUST first be sealed unless it can be established that the guarantee holds (or the *same* *interface* is yielded) even if the missing *implementation* is added.
+- A successful implementation lookup establishes a persistent fact. A failed lookup on a sealed *trait* establishes a persistent absence. A failed lookup for an excluded `(trait, nature)` pair also establishes a persistent absence in every permitted extension, even while the *trait* is open; the absence applies to that specific pair, while open lookups for other *natures* follow the ordinary rules.
+- If any commitment above depends on an absent *implementation* of an open *trait* (other than an excluded `(trait, nature)` pair), directly or through another *computation*, the *trait* MUST first be sealed unless it can be established that the guarantee holds (or the *same* *interface* is yielded) even if the missing *implementation* is added.
 
 > [!Note]
 > - A program may form `~T` while `T` is open. A branch may test whether a *value* *belongs* to `~T`, `{ x: ~T | x != 0 }`, or `shape { a: ~T | a != 0 }` while `T` is open. Storing that same *value* in a persistent *binding* or slot constrained to `~T` requires sealing `T` first. A slot constrained to `T` can accept the *value* as soon as its *nature* *implements* `T`.
@@ -213,7 +224,7 @@ let err_shape = shape { x: D | non_zero_d(x) };
 
 While the *trait registry* is open, effectful *invocations* can transition the environment from an entry registry state `R_entry` to a return registry state `R_return` (a permitted extension of `R_entry`):
 
-- Purity and side-effects: Registration, sealing, and freezing are *side-effects*. Reading the *trait registry*—including looking up or resolving a registry-stable *interface*—is not a *side-effect*. A *pure* *callable*'s outcome depends only on the *callable*, its *argument*, and the current state of the *trait registry* (and its `R_return` is always `R_entry`). A *predicate*'s guarantees hold in each registry state.
+- Purity and side-effects: Registration, exclusion, sealing, and freezing are *side-effects*. Reading the *trait registry*—including looking up or resolving a registry-stable *interface*—is not a *side-effect*. A *pure* *callable*'s outcome depends only on the *callable*, its *argument*, and the current state of the *trait registry* (and its `R_return` is always `R_entry`). A *predicate*'s guarantees hold in each registry state.
 - Value-ranges: For any entry state `R_entry` and any *subset* `P` of the *parameter space*, let `S` be any reported *value-range* over `P` in `R_entry`. For every *argument* *belonging* to `P` in `R_entry` whose *invocation* starting in `R_entry` completes normally in `R_return` yielding `v`, `v` *belongs* to `S` in `R_return`. Upon normal return, the caller may rely on `v ∈ S` holding in `R_return`; retaining that fact in a persistent *binding*, in a *struct-value*, or across subsequent effectful *invocations* is governed by [Registry stability of constraints](#registry-stability-of-constraints) in `R_return`.
 - Signatures: In an entry state `R_entry`, mathematical belonging of `c` to a *signature* evaluates *callable trait* implementation, admitted argument *records*, `param_space` and `param_defaults` lookup, and argument *record completion* in `R_entry`, and evaluates any *result constraint* `R` in each *invocation*'s return state `R_return`.
 

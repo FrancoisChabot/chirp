@@ -1,0 +1,34 @@
+let Printable = _make_trait(fn(Self: _nature) => struct {
+    render: sig(value: Self -> string),
+});
+
+let Password = struct { secret: string };
+_exclude(trait=Printable, on=Password);
+
+// Re-excluding an already-excluded pair is a no-op.
+_exclude(trait=Printable, on=Password);
+
+let password = Password({ secret = "example" });
+
+_expect(!_implements(trait=Printable, nature=Password));
+_expect(password ∉ Printable);
+_expect(password ∈ ~Printable);
+
+// Explicit interface resolution remains available for excluded pairs.
+let iface = _interface_of(Printable)(Password);
+_expect(iface ∈ _struct_nature);
+
+// Other natures can still implement the open trait.
+_implement(
+    trait=Printable,
+    on=int,
+    impl=_interface_of(Printable)(int)({
+        render = fn(value: int) => "int",
+    })
+);
+_expect(123 ∈ Printable);
+
+// Excluding an unimplemented pair on an already-sealed trait is a no-op.
+_seal_trait(Printable);
+_exclude(trait=Printable, on=string);
+_expect(!_implements(trait=Printable, nature=string));

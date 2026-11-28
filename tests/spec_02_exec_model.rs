@@ -297,3 +297,53 @@ fn signature_belonging_and_effectful_trait_registration() {
     );
     assert_eq!(out, "true\nfalse\ntrue\nfalse\nfalse\ntrue\n");
 }
+
+#[test]
+fn trait_exclusion_and_registry_stability() {
+    let out = run_core_stdout(
+        r#"
+        let T = _make_trait(fn(Self: _nature) => struct { id: int });
+        let Password = struct { secret: string };
+        _exclude(trait=T, on=Password);
+        _exclude(trait=T, on=Password);
+
+        let pw = Password({ secret = "abc" });
+        let hidden: ~T = pw;
+        _print(_implements(trait=T, nature=Password));
+        _print(hidden == pw);
+
+        // Sealing T then excluding another unimplemented nature is a no-op
+        _seal_trait(T);
+        _exclude(trait=T, on=string);
+        _print(_implements(trait=T, nature=string));
+        "#,
+    );
+    assert_eq!(out, "false\ntrue\nfalse\n");
+
+    // Non-excluded nature still fails registry stability on `~T` while `T` is open
+    expect_core_error(
+        r#"
+        let T = _make_trait(fn(Self: _nature) => struct { id: int });
+        let Password = struct { secret: string };
+        _exclude(trait=T, on=Password);
+        let bad: ~T = 42;
+        "#,
+    );
+
+    // `_implement` checks exclusion before interface resolution
+    expect_core_error(
+        r#"
+        let T = _make_trait(fn(Self: _nature) => 42);
+        _exclude(trait=T, on=int);
+        _implement(trait=T, on=int, impl=0);
+        "#,
+    );
+
+    // Excluding a built-in trait implementation (`_Set` on `_nature`, `_Callable` on `_lambda`) is an error
+    expect_core_error(
+        r#"
+        let s = {1, 2};
+        _exclude(trait=_Set, on=_nature_of(s));
+        "#,
+    );
+}

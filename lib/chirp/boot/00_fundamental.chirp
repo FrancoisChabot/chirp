@@ -75,6 +75,9 @@ let pub _implement = _import(key="traits.implement", format="__chirp_boot");
 // Permanently closes this trait to new implementations in the staging environment.
 let pub _seal_trait = _import(key="traits.seal", format="__chirp_boot");
 
+// Permanently excludes a trait for a given nature in the staging environment.
+let pub _exclude = _import(key="traits.exclude", format="__chirp_boot");
+
 // Checks if a trait has a registered implementation for a given nature
 let pub _implements = _import(key="traits.implements", format="__chirp_boot");
 

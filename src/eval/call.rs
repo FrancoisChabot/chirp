@@ -998,6 +998,24 @@ fn invoke_native(
             eval.registry.seal_trait(tr);
             Ok(Completion::NoValue)
         }
+        NativeId::TraitsExclude => {
+            let tr_val = rec.0.get("trait").unwrap();
+            let on_val = rec.0.get("on").unwrap();
+            let Value::Trait(tr) = tr_val else {
+                return Err(eval.trap_error(
+                    format!("`_exclude` `trait` must be a trait, got {}", tr_val.nature()),
+                    span,
+                ));
+            };
+            let Value::Nature(nat) = on_val else {
+                return Err(eval.trap_error(
+                    format!("`_exclude` `on` must be a nature, got {}", on_val.nature()),
+                    span,
+                ));
+            };
+            eval.exclude_trait(tr, nat, span)?;
+            Ok(Completion::NoValue)
+        }
         NativeId::TraitsImplements => {
             let tr_val = rec.0.get("trait").unwrap();
             let nat_val = rec.0.get("nature").unwrap();
@@ -1014,7 +1032,7 @@ fn invoke_native(
                 ));
             };
             let implemented = eval.registry.implements(tr, nat);
-            if !implemented && !eval.registry.is_trait_sealed(tr) {
+            if !implemented && !eval.registry.is_pair_absence_permanent(tr, nat) {
                 eval.stability.record_open_absence(tr);
             }
             Ok(Completion::Value(Value::Bool(implemented)))
