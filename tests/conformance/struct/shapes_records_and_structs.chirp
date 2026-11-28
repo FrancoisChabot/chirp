@@ -5,8 +5,8 @@ let ordered_pair = shape { lo: int, hi: int | lo <= hi };
 let Person = struct { name: string, email: string };
 let Pet = struct { name: string, species: string };
 
-let joe = Person({ name = "Joe", email = "joe@example.com" });
-let polly = Pet({ name = "Polly", species = "Parrot" });
+let joe = Person(name = "Joe", email = "joe@example.com");
+let polly = Pet(name = "Polly", species = "Parrot");
 
 _expect({ name = "Joe", age = 34 } ∈ named);
 _expect({ age = 34 } ∉ named);
@@ -21,8 +21,8 @@ _expect(extract_name({ name = "Rec", extra = true }) == "Rec");
 let Interval = struct { lo: int, hi: int, tag: string };
 _expect({ lo = 1, hi = 5 } ∈ ordered_pair);
 _expect({ lo = 9, hi = 2 } ∉ ordered_pair);
-_expect(Interval({ lo = 3, hi = 3, tag = "pt" }) ∈ ordered_pair);
-_expect(Interval({ lo = 4, hi = 1, tag = "bad" }) ∉ ordered_pair);
+_expect(Interval(lo = 3, hi = 3, tag = "pt") ∈ ordered_pair);
+_expect(Interval(lo = 4, hi = 1, tag = "bad") ∉ ordered_pair);
 
 // `{}` is the empty enumerated set, distinct from any non-empty record
 let empty = {};

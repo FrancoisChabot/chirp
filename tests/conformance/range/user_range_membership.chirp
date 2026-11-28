@@ -3,23 +3,23 @@ let Version = struct { major: int, minor: int };
 _implement(
     trait=_Orderable,
     on=Version,
-    impl=_interface_of(_Orderable)(Version)({
+    impl=_interface_of(_Orderable)(Version)(
         le = fn(left: Version, right: Version)
             if (left.major != right.major) { left.major < right.major }
             else { left.minor <= right.minor }
-    })
+    )
 );
 
-let v1 = Version({ major = 1, minor = 0 });
-let v2 = Version({ major = 1, minor = 1 });
-let v3 = Version({ major = 2, minor = 0 });
-let v4 = Version({ major = 2, minor = 1 });
+let v1 = Version(major = 1, minor = 0);
+let v2 = Version(major = 1, minor = 1);
+let v3 = Version(major = 2, minor = 0);
+let v4 = Version(major = 2, minor = 1);
 
 let ver_range = v2..=v3;
 
 _expect(v1 ∉ ver_range);
 _expect(v2 ∈ ver_range);
-_expect(Version({ major = 1, minor = 2 }) ∈ ver_range);
+_expect(Version(major = 1, minor = 2) ∈ ver_range);
 _expect(v3 ∈ ver_range);
 _expect(v4 ∉ ver_range);
 

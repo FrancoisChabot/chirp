@@ -5,7 +5,7 @@ let Span = struct {
     | lo <= hi
 };
 
-let s = Span({ lo = 2, hi = 10 });
+let s = Span(lo = 2, hi = 10);
 _expect(s.lo == 2);
 _expect(s.hi == 10);
 _expect(s ∈ Span);

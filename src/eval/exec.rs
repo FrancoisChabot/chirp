@@ -84,20 +84,231 @@ impl Evaluator {
                     .declare(name.clone(), binding, self.in_boot_mode, Some(stmt.span))?;
                 Ok(Completion::NoValue)
             }
-            StmtKind::Assign { target, value } => {
+            StmtKind::LetDestructure {
+                modifiers,
+                items,
+                init,
+            } => {
+                // 1. Check pairwise distinct local names.
+                let mut seen_locals = BTreeSet::new();
+                for item in items {
+                    if !seen_locals.insert(item.local.clone()) {
+                        return Err(self.trap_error(
+                            format!("duplicate binding `{}` in destructuring `let`", item.local),
+                            Some(item.span),
+                        ));
+                    }
+                }
+                // 2. Evaluate each present constraint in source order.
+                let mut constraints = Vec::with_capacity(items.len());
+                for item in items {
+                    let c_opt = match &item.constraint {
+                        Some(c_expr) => {
+                            let c_val = self.eval_value(c_expr)?;
+                            sets::require_set(self, &c_val, Some(c_expr.span))?;
+                            Some(c_val)
+                        }
+                        None => None,
+                    };
+                    constraints.push(c_opt);
+                }
+                // 3. Evaluate `init`.
+                let val = self.eval_value(init)?;
+                // 4. Extract values for every item (verifying all `src` exist before mutating env).
+                let mut extracted = Vec::with_capacity(items.len());
+                match &val {
+                    Value::Record(rec) => {
+                        for item in items {
+                            let v = rec.0.get(&item.src).ok_or_else(|| {
+                                self.trap_error(
+                                    format!("record has no field `{}` in destructuring `let`", item.src),
+                                    Some(item.span),
+                                )
+                            })?;
+                            extracted.push(v.clone());
+                        }
+                    }
+                    Value::StructValue(sv) => {
+                        for item in items {
+                            let v = sv.members.get(&item.src).ok_or_else(|| {
+                                self.trap_error(
+                                    format!("struct has no member `{}` in destructuring `let`", item.src),
+                                    Some(item.span),
+                                )
+                            })?;
+                            extracted.push(v.clone());
+                        }
+                    }
+                    Value::Nature(Nature::Enum(edef)) => {
+                        for item in items {
+                            if !edef.symbols.contains(&item.src) {
+                                return Err(self.trap_error(
+                                    format!("enum has no symbol `{}` in destructuring `let`", item.src),
+                                    Some(item.span),
+                                ));
+                            }
+                            extracted.push(Value::EnumValue(Rc::new(crate::model::EnumValue {
+                                def: edef.clone(),
+                                symbol: item.src.clone(),
+                            })));
+                        }
+                    }
+                    other => {
+                        return Err(self.trap_error(
+                            format!(
+                                "cannot destructure value of nature {} (expected record, struct-value, or enum-definition)",
+                                other.nature()
+                            ),
+                            Some(init.span),
+                        ));
+                    }
+                }
+                // 5. Validate and bind each item in source order.
+                for ((item, explicit_constraint), item_val) in
+                    items.iter().zip(constraints.into_iter()).zip(extracted.into_iter())
+                {
+                    let final_constraint = if let Some(c) = explicit_constraint {
+                        let is_transient =
+                            self.stability.mode() == StabilityMode::TransientPredicate;
+                        if !is_transient {
+                            self.stability.push(StabilityMode::Strict);
+                        }
+                        let ok = sets::belongs(self, &item_val, &c, Some(item.span));
+                        if !is_transient {
+                            let stab = self.stability.finish_strict(Some(item.span));
+                            if !ok? {
+                                return Err(self.trap_error(
+                                    format!(
+                                        "value {item_val} does not belong to constraint {c} in `let {}`",
+                                        item.local
+                                    ),
+                                    Some(item.span),
+                                ));
+                            }
+                            stab?;
+                        } else if !ok? {
+                            return Err(self.trap_error(
+                                format!(
+                                    "value {item_val} does not belong to constraint {c} in `let {}`",
+                                    item.local
+                                ),
+                                Some(item.span),
+                            ));
+                        }
+                        c
+                    } else {
+                        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![item_val.clone()])))
+                    };
+                    let binding = Binding {
+                        value: item_val,
+                        constraint: final_constraint,
+                        is_mut: item.is_mut,
+                        is_final: modifiers.is_final,
+                        is_pub: modifiers.is_pub,
+                    };
+                    self.env.declare(
+                        item.local.clone(),
+                        binding,
+                        self.in_boot_mode,
+                        Some(item.span),
+                    )?;
+                }
+                Ok(Completion::NoValue)
+            }
+            StmtKind::Assign {
+                target,
+                path,
+                op,
+                value,
+            } => {
                 let constraint = self.env.find_mut_constraint(target, Some(stmt.span))?;
-                let val = self.eval_value(value)?;
+                let new_root = if path.is_empty() && op.is_none() {
+                    self.eval_value(value)?
+                } else {
+                    let root_val = self.env.get(target).map(|b| b.value.clone()).ok_or_else(|| {
+                        self.trap_error(format!("undefined binding `{target}`"), Some(stmt.span))
+                    })?;
+                    let mut intermediates = Vec::with_capacity(path.len());
+                    let mut cur = root_val;
+                    for field in path {
+                        let next = match &cur {
+                            Value::Record(rec) => rec.0.get(field).cloned().ok_or_else(|| {
+                                self.trap_error(
+                                    format!("record has no field `{field}` in path assignment"),
+                                    Some(stmt.span),
+                                )
+                            })?,
+                            Value::StructValue(sv) => {
+                                sv.members.get(field).cloned().ok_or_else(|| {
+                                    self.trap_error(
+                                        format!(
+                                            "struct has no member `{field}` in path assignment"
+                                        ),
+                                        Some(stmt.span),
+                                    )
+                                })?
+                            }
+                            other => {
+                                return Err(self.trap_error(
+                                    format!(
+                                        "cannot assign member `.{field}` on value of nature {}",
+                                        other.nature()
+                                    ),
+                                    Some(stmt.span),
+                                ));
+                            }
+                        };
+                        intermediates.push(cur);
+                        cur = next;
+                    }
+                    let rhs_val = self.eval_value(value)?;
+                    let mut rebuilt = if let Some(bin_op) = op {
+                        match self.eval_compound_op(*bin_op, cur, rhs_val, stmt.span)? {
+                            Completion::Value(v) => v,
+                            Completion::NoValue => {
+                                return Err(self.trap_error(
+                                    "compound assignment operator completed without a value",
+                                    Some(stmt.span),
+                                ));
+                            }
+                        }
+                    } else {
+                        rhs_val
+                    };
+                    for (parent, field) in intermediates.into_iter().zip(path.iter()).rev() {
+                        rebuilt = match parent {
+                            Value::Record(rec) => {
+                                let mut map = rec.0.clone();
+                                map.insert(field.clone(), rebuilt);
+                                Value::Record(Rc::new(Record(map)))
+                            }
+                            Value::StructValue(sv) => {
+                                let mut members = sv.members.clone();
+                                members.insert(field.clone(), rebuilt);
+                                let new_sv = call::construct_struct_from_fields(
+                                    self,
+                                    &sv.def,
+                                    &members,
+                                    Some(stmt.span),
+                                )?;
+                                Value::StructValue(new_sv)
+                            }
+                            _ => unreachable!(),
+                        };
+                    }
+                    rebuilt
+                };
                 let is_transient = self.stability.mode() == StabilityMode::TransientPredicate;
                 if !is_transient {
                     self.stability.push(StabilityMode::Strict);
                 }
-                let ok = sets::belongs(self, &val, &constraint, Some(stmt.span));
+                let ok = sets::belongs(self, &new_root, &constraint, Some(stmt.span));
                 if !is_transient {
                     let stab = self.stability.finish_strict(Some(stmt.span));
                     if !ok? {
                         return Err(self.trap_error(
                             format!(
-                                "reassigned value {val} does not belong to constraint {constraint} of `{target}`"
+                                "reassigned value {new_root} does not belong to constraint {constraint} of `{target}`"
                             ),
                             Some(value.span),
                         ));
@@ -106,12 +317,13 @@ impl Evaluator {
                 } else if !ok? {
                     return Err(self.trap_error(
                         format!(
-                            "reassigned value {val} does not belong to constraint {constraint} of `{target}`"
+                            "reassigned value {new_root} does not belong to constraint {constraint} of `{target}`"
                         ),
                         Some(value.span),
                     ));
                 }
-                self.env.update_mut_value(target, val, Some(stmt.span))?;
+                self.env
+                    .update_mut_value(target, new_root, Some(stmt.span))?;
                 Ok(Completion::NoValue)
             }
             StmtKind::Expr(expr) => {
@@ -585,6 +797,34 @@ impl Evaluator {
             ExprKind::Call { callee, args } => self.eval_call_expr(callee, args, expr.span),
             ExprKind::EnumeratedSet(items) => self.eval_enumerated_set_expr(items),
             ExprKind::RecordLit(fields) => self.eval_record_lit_expr(fields),
+            ExprKind::RecordUpdate { base, overrides } => {
+                let base_val = self.eval_value(base)?;
+                let mut map = match &base_val {
+                    Value::Record(r) => r.0.clone(),
+                    Value::StructValue(sv) => sv.members.clone(),
+                    other => {
+                        return Err(self.trap_error(
+                            format!(
+                                "record update base must be a record or struct-value (belonging to `shape {{}}`), got {}",
+                                other.nature()
+                            ),
+                            Some(base.span),
+                        ));
+                    }
+                };
+                let mut seen = BTreeSet::new();
+                for f in overrides {
+                    if !seen.insert(f.name.clone()) {
+                        return Err(self.trap_error(
+                            format!("duplicate field `{}` in record update", f.name),
+                            Some(f.span),
+                        ));
+                    }
+                    let v = self.eval_value(&f.value)?;
+                    map.insert(f.name.clone(), v);
+                }
+                Ok(Completion::Value(Value::Record(Rc::new(Record(map)))))
+            }
             ExprKind::PredicateSet {
                 var,
                 domain,
@@ -921,6 +1161,43 @@ impl Evaluator {
         }
     }
 
+    fn eval_compound_op(
+        &mut self,
+        op: BinaryOp,
+        lv: Value,
+        rv: Value,
+        span: Span,
+    ) -> EvalResult {
+        match op {
+            BinaryOp::Add => self.eval_add_sub(true, lv, rv, span),
+            BinaryOp::Sub => self.eval_add_sub(false, lv, rv, span),
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => match (&lv, &rv) {
+                (Value::Int(a), Value::Int(b)) => {
+                    let out = match op {
+                        BinaryOp::Mul => a.mul(b),
+                        BinaryOp::Div => a.div(b).ok_or_else(|| {
+                            self.trap_error("integer division by zero", Some(span))
+                        })?,
+                        BinaryOp::Mod => a
+                            .rem(b)
+                            .ok_or_else(|| self.trap_error("integer modulo by zero", Some(span)))?,
+                        _ => unreachable!(),
+                    };
+                    Ok(Completion::Value(Value::Int(out)))
+                }
+                _ => Err(self.trap_error(
+                    format!(
+                        "arithmetic operator requires `int` operands, got {} and {}",
+                        lv.nature(),
+                        rv.nature()
+                    ),
+                    Some(span),
+                )),
+            },
+            _ => unreachable!("invalid compound assignment operator"),
+        }
+    }
+
     fn eval_add_sub(&mut self, is_add: bool, lv: Value, rv: Value, span: Span) -> EvalResult {
         let trait_opt = if is_add {
             self.registry.add_trait.clone()
@@ -1220,6 +1497,34 @@ impl Evaluator {
                     if map.contains_key(&f.name) {
                         return Err(self.trap_error(
                             format!("duplicate named argument `{}`", f.name),
+                            Some(f.span),
+                        ));
+                    }
+                    let v = self.eval_value(&f.value)?;
+                    map.insert(f.name.clone(), v);
+                }
+                ResolvedCallArgs::Named(map)
+            }
+            CallArgs::Spread { base, overrides } => {
+                let base_val = self.eval_value(base)?;
+                let mut map = match &base_val {
+                    Value::Record(r) => r.0.clone(),
+                    Value::StructValue(sv) => sv.members.clone(),
+                    other => {
+                        return Err(self.trap_error(
+                            format!(
+                                "spread operand must be a record or struct-value (belonging to `shape {{}}`), got {}",
+                                other.nature()
+                            ),
+                            Some(base.span),
+                        ));
+                    }
+                };
+                let mut seen_overrides = std::collections::BTreeSet::new();
+                for f in overrides {
+                    if !seen_overrides.insert(f.name.clone()) {
+                        return Err(self.trap_error(
+                            format!("duplicate named override `{}` in spread call", f.name),
                             Some(f.span),
                         ));
                     }

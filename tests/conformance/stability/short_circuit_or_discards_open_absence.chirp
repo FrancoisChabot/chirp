@@ -4,7 +4,7 @@ let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
 let Stable = struct {
     x: int | (x ∈ OpenT) || (x ∈ u8)
 };
-let s = Stable({ x = 42 });
+let s = Stable(x = 42);
 _expect(s.x == 42);
 
 // Sameness sets (`!=OpenT`) depend on identity, not trait implementation registry state.

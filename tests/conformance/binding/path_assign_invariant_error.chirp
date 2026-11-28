@@ -1,0 +1,3 @@
+let Span = struct { start: u64, end: u64 | start <= end };
+let mut s: Span = Span(start = 2, end = 5);
+s.start = 10;

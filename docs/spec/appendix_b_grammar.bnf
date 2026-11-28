@@ -3,7 +3,10 @@
 <entry> ::= <statement> ";" | <brace-ended-statement>
 
 <statement> ::= <expression> | <action>
-<action> ::= <declaration> | IDENT "=" <expression> | "break" | "continue"
+<lvalue> ::= IDENT | <lvalue> "." IDENT
+<compound-op> ::= "+=" | "-=" | "*=" | "/=" | "%="
+<action> ::= <declaration> | <lvalue> "=" <expression> | <lvalue> <compound-op> <expression>
+           | "break" | "continue"
            | <statement-block> | <loop-statement> | <action-if> | <statement-match>
 
 <arrow-value-body>     ::= "=>" <expression>
@@ -40,7 +43,13 @@
 <loop-head> ::= "while" "(" <expression> ")" | "for" "(" IDENT "∈" <expression> ")"
 
 <declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
+                | "let" <destructure-modifiers> "{" <destructure-items> <trailing-comma> "}" "=" <expression>
                 | <named-function>
+<destructure-modifiers> ::= ε | "pub" | "final" | "pub" "final"
+<destructure-items> ::= <destructure-item> | <destructure-item> "," <destructure-items>
+<destructure-item> ::= <item-mut> IDENT <constraint>
+                     | IDENT "=" <item-mut> IDENT <constraint>
+<item-mut> ::= ε | "mut"
 <named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <opt-result-constraint> <fn-body>
 <modifiers> ::= ε | "mut" | "pub" | "final" | "pub" "final"
 <fn-modifiers> ::= ε | "pub" | "final" | "pub" "final"
@@ -94,6 +103,8 @@
 <required-parameters> ::= <required-parameter> | <required-parameter> "," <required-parameters>
 <required-parameter> ::= IDENT <constraint>
 <arguments> ::= ε | <expression> <trailing-comma> | <fields> <trailing-comma>
+              | "..." <expression> <spread-tail>
+<spread-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <expressions> ::= <expression> | <expression> "," <expressions>
 <fields> ::= <field> | <field> "," <fields>
 <field> ::= IDENT "=" <expression>
@@ -102,6 +113,8 @@
 <braced-literal> ::= "{" "}" | "{" <expressions> <trailing-comma> "}"
                    | "{" IDENT <constraint> <predicate-clause> "}"
                    | "{" <fields> <trailing-comma> "}"
+                   | "{" "..." <expression> <update-tail> "}"
+<update-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <struct-definition> ::= "struct" "{" "}" | "struct" "{" <slots> <record-tail> "}"
 <record-tail> ::= <trailing-comma> | <predicate-clause>
 <predicate-clause> ::= "|" <expression>

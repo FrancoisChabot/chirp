@@ -99,20 +99,40 @@ impl<'a> Lexer<'a> {
                     }
                 }
                 '+' => {
-                    self.pos += 1;
-                    TokenKind::Plus
+                    if self.starts_with("+=") {
+                        self.pos += 2;
+                        TokenKind::PlusEq
+                    } else {
+                        self.pos += 1;
+                        TokenKind::Plus
+                    }
                 }
                 '*' => {
-                    self.pos += 1;
-                    TokenKind::Star
+                    if self.starts_with("*=") {
+                        self.pos += 2;
+                        TokenKind::StarEq
+                    } else {
+                        self.pos += 1;
+                        TokenKind::Star
+                    }
                 }
                 '/' => {
-                    self.pos += 1;
-                    TokenKind::Slash
+                    if self.starts_with("/=") {
+                        self.pos += 2;
+                        TokenKind::SlashEq
+                    } else {
+                        self.pos += 1;
+                        TokenKind::Slash
+                    }
                 }
                 '%' => {
-                    self.pos += 1;
-                    TokenKind::Percent
+                    if self.starts_with("%=") {
+                        self.pos += 2;
+                        TokenKind::PercentEq
+                    } else {
+                        self.pos += 1;
+                        TokenKind::Percent
+                    }
                 }
                 '~' => {
                     self.pos += 1;
@@ -123,7 +143,10 @@ impl<'a> Lexer<'a> {
                     TokenKind::Backslash
                 }
                 '.' => {
-                    if self.starts_with("..=") {
+                    if self.starts_with("...") {
+                        self.pos += 3;
+                        TokenKind::DotDotDot
+                    } else if self.starts_with("..=") {
                         self.pos += 3;
                         TokenKind::DotDotEq
                     } else if self.starts_with("..") {
@@ -150,6 +173,9 @@ impl<'a> Lexer<'a> {
                     if self.starts_with("->") {
                         self.pos += 2;
                         TokenKind::ThinArrow
+                    } else if self.starts_with("-=") {
+                        self.pos += 2;
+                        TokenKind::MinusEq
                     } else {
                         self.pos += 1;
                         TokenKind::Minus

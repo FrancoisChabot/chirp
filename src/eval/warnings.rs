@@ -64,7 +64,15 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
             }
             collect_assigned_vars_expr_deep(init, out);
         }
-        StmtKind::Assign { target, value } => {
+        StmtKind::LetDestructure { items, init, .. } => {
+            for item in items {
+                if let Some(c) = &item.constraint {
+                    collect_assigned_vars_expr_deep(c, out);
+                }
+            }
+            collect_assigned_vars_expr_deep(init, out);
+        }
+        StmtKind::Assign { target, value, .. } => {
             out.push(target.clone());
             collect_assigned_vars_expr_deep(value, out);
         }
@@ -151,6 +159,12 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
+                CallArgs::Spread { base, overrides } => {
+                    collect_assigned_vars_expr_deep(base, out);
+                    for f in overrides {
+                        collect_assigned_vars_expr_deep(&f.value, out);
+                    }
+                }
             }
         }
         ExprKind::EnumeratedSet(items)
@@ -162,6 +176,12 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
         }
         ExprKind::RecordLit(fields) => {
             for f in fields {
+                collect_assigned_vars_expr_deep(&f.value, out);
+            }
+        }
+        ExprKind::RecordUpdate { base, overrides } => {
+            collect_assigned_vars_expr_deep(base, out);
+            for f in overrides {
                 collect_assigned_vars_expr_deep(&f.value, out);
             }
         }
@@ -800,7 +820,25 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             );
             is_empty_range(eval, &init_range)
         }
-        StmtKind::Assign { target, value } => {
+        StmtKind::LetDestructure { items, init, .. } => {
+            let init_range = analyze_expr(eval, init, env, depth - 1);
+            for item in items {
+                let c_val = item.constraint.as_ref().and_then(|c_expr| {
+                    let _ = analyze_expr(eval, c_expr, env, depth - 1);
+                    eval_lex_const(eval, c_expr, env).filter(|v| sets::is_set(eval, v))
+                });
+                let declared = c_val.unwrap_or(Value::UniversalSet);
+                env.insert(
+                    item.local.clone(),
+                    LexBinding {
+                        declared: declared.clone(),
+                        refined: declared,
+                    },
+                );
+            }
+            is_empty_range(eval, &init_range)
+        }
+        StmtKind::Assign { target, value, .. } => {
             let _ = analyze_expr(eval, value, env, depth - 1);
             invalidate_vars(eval, env, std::slice::from_ref(target));
             false
@@ -1201,6 +1239,12 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
+                CallArgs::Spread { base, overrides } => {
+                    let _ = analyze_expr(eval, base, env, depth - 1);
+                    for f in overrides {
+                        let _ = analyze_expr(eval, &f.value, env, depth - 1);
+                    }
+                }
             }
             match &callee_r {
                 Value::Signature(sig) => {
@@ -1255,6 +1299,13 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
         }
         ExprKind::RecordLit(fields) => {
             for f in fields {
+                let _ = analyze_expr(eval, &f.value, env, depth - 1);
+            }
+            Value::Nature(Nature::Record)
+        }
+        ExprKind::RecordUpdate { base, overrides } => {
+            let _ = analyze_expr(eval, base, env, depth - 1);
+            for f in overrides {
                 let _ = analyze_expr(eval, &f.value, env, depth - 1);
             }
             Value::Nature(Nature::Record)

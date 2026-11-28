@@ -185,6 +185,15 @@ A *callable* is a *value producer* over a *subset* `P` of its *parameter space* 
 
 For the *computation nature*, `param_space`, `param_defaults`, `result_space`, and `invoke` correspond directly to each *computation*'s own *parameter space*, *parameter defaults*, *value-ranges*, and *invocation*.
 
+For the *nature-of-natures*, when the receiver is a *struct-definition* `S`:
+
+- `param_space` yields `S`'s underlying *shape*.
+- `param_defaults` yields the *record* mapping the names of `S`'s defaulted slots to their default *values* (the empty *record* if no slot has a default).
+- `result_space` over a *subset* `P` of `S`'s underlying *shape* yields a sound *value-range* contained in `S` (and `{}` when `P` is empty; an implementation MAY yield a tighter *subset* of `S`).
+- `invoke` is a *pure* *value producer* over `S`'s underlying *shape*: given an *argument* `args` *belonging* to `S`'s underlying *shape*, it projects `S`'s declared slots from `args` (ignoring any additional fields or members) and yields the unique *struct-value* of `S` with those members.
+
+Invoking `param_space`, `param_defaults`, `result_space`, or `invoke` on a *nature* that is not a *struct-definition* is an **error**.
+
 (For how *calling* relates to *invocation*, see [Invocation](02_exec_model.md#invocation).)
 
 #### Dereferenceable
@@ -331,7 +340,7 @@ A *shape* is a *value* of the built-in *shape nature*.
 let named = shape { name: string };
 let span = shape { min: int, max: int | min != max };
 let person = struct { name: string, email: string };
-let joe = person({name="Joe", email="joe@example.com"});
+let joe = person(name="Joe", email="joe@example.com");
 
 {name="Joe", age=34} ∈ named;       // true
 {age=34} ∈ named;                   // false: name is missing

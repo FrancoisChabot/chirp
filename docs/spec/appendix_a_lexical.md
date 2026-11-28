@@ -51,11 +51,13 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Arrow body (functions, lambdas, and match arms) | `=>` |
 | Signature result | `->` |
 | Arithmetic | `+` `-` `*` `/` `%` |
+| Compound assignment | `+=` `-=` `*=` `/=` `%=` |
 | Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |
 | Ordering comparisons and one-sided ranges | `<` `<=` `≤` `>` `>=` `≥` |
 | Belonging, non-belonging, inclusion, and proper inclusion | `∈` `∉` `⊆` `⊂` |
 | Complement, union, intersection, and difference | `~` `∪` `∩` <code>&#92;</code> |
 | Half-open and closed ranges | `..` `..=` |
+| Record spread | `...` |
 
 ## Open lexical decisions
 

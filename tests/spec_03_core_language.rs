@@ -42,7 +42,7 @@ fn structs_defaults_invariants_and_origins() {
             y: int,
             z: int = 0,
         };
-        let v = vec3({y = 1});
+        let v = vec3(y = 1);
         _print(v.x);
         _print(v.y);
         _print(v.z);
@@ -51,12 +51,12 @@ fn structs_defaults_invariants_and_origins() {
         let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
         _print(vec3_of(int) == vec3_of(int));
         _print(vec3_of(int) == vec3_of(char));
-        let v1 = vec3_of(int)({x=0, y=1, z=2});
-        let v2 = vec3_of(int)({x=4, y=5, z=6});
+        let v1 = vec3_of(int)(x=0, y=1, z=2);
+        let v2 = vec3_of(int)(x=4, y=5, z=6);
         _print(_nature_of(v1) == _nature_of(v2));
 
         let ordered_pair = struct { min: int, max: int | min <= max };
-        let p = ordered_pair({min=2, max=5});
+        let p = ordered_pair(min=2, max=5);
         _print(p.max - p.min);
         "#,
     );
@@ -66,7 +66,7 @@ fn structs_defaults_invariants_and_origins() {
     expect_core_error(
         r#"
         let ordered_pair = struct { min: int, max: int | min <= max };
-        ordered_pair({min=10, max=5});
+        ordered_pair(min=10, max=5);
         "#,
     );
     // Default failing slot constraint is an error.
@@ -123,7 +123,7 @@ fn shapes_deterministic_evaluation_and_predicate_sets() {
         let named = shape { name: string };
         let span = shape { min: int, max: int | min != max };
         let person = struct { name: string, email: string };
-        let joe = person({name="Joe", email="joe@example.com"});
+        let joe = person(name="Joe", email="joe@example.com");
 
         _print({name="Joe", age=34} ∈ named);
         _print({age=34} ∈ named);
@@ -236,7 +236,7 @@ fn single_argument_calls_and_value_context_rules() {
         _print(greet("Chirp"));
         _print(greet());
         _print(inc(5));
-        let v = vec3({y = 1});
+        let v = vec3(y = 1);
         _print(v.y);
 
         // Statement call discards NoValue cleanly
@@ -511,10 +511,10 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         _implement(
             trait=_Set,
             on=_nature,
-            impl=_interface_of(_Set)(_nature)({
+            impl=_interface_of(_Set)(_nature)(
                 belongs = fn(self: _nature, v) => false,
                 belongs_range = fn(self: _nature, candidates: _Set) => {false},
-            })
+            )
         );
         "#,
     );
@@ -523,12 +523,12 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         _implement(
             trait=_Callable,
             on=_lambda,
-            impl=_interface_of(_Callable)(_lambda)({
+            impl=_interface_of(_Callable)(_lambda)(
                 param_space = fn(self: _lambda) => shape {},
-                param_defaults = fn(self: _lambda) => {},
+                param_defaults = fn(self: _lambda) => _empty_record,
                 result_space = fn(self: _lambda, params: _Set) => _any,
                 invoke = fn(self: _lambda, params) => 0,
-            })
+            )
         );
         "#,
     );
@@ -554,7 +554,7 @@ fn enum_label_sets_and_set_only_match_selectors() {
         _print(signals.red ∈ .red);
         _print(colors.green ∈ .red);
         _print({ red = 1 } ∈ .red);
-        _print(Boxed({ red = 1 }) ∈ .red);
+        _print(Boxed(red = 1) ∈ .red);
         _print("red" ∈ .red);
         _print(42 ∈ .red);
 

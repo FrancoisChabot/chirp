@@ -1,5 +1,5 @@
 let Point = struct { x: int, y: int };
 
-let p = Point({ y = 2, x = 1 });
+let p = Point(y = 2, x = 1);
 _expect(p.x == 1);
 _expect(p.y == 2);

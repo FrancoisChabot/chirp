@@ -3,14 +3,14 @@ let DivBy = struct { k: int \ {0} };
 _implement(
     trait=_Set,
     on=DivBy,
-    impl=_interface_of(_Set)(DivBy)({
+    impl=_interface_of(_Set)(DivBy)(
         belongs = fn(self: DivBy, v)
             if (v ∈ int) { v % self.k == 0 } else { false },
         belongs_range = fn(self: DivBy, candidates) => {true, false},
-    })
+    )
 );
 
-let mult3 = DivBy({ k = 3 });
+let mult3 = DivBy(k = 3);
 _expect(mult3 ∈ _Set);
 _expect(9 ∈ mult3);
 _expect(10 ∉ mult3);

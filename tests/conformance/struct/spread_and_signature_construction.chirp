@@ -1,0 +1,64 @@
+// Shape-based struct construction, single-slot shorthand, signatures, and call-site `...` spread.
+let Span = struct { start: u64, end: u64 | start <= end };
+let Vec3 = struct { x: int = 0, y: int = 0, z: int = 0 };
+let Box = struct { a: _any };
+let HasFields = struct { fields: int };
+
+// 1. Direct named construction and defaults
+let s = Span(start = 0, end = 10);
+_expect(s.start == 0 && s.end == 10);
+let origin = Vec3();
+_expect(origin.x == 0 && origin.y == 0 && origin.z == 0);
+let up = Vec3(y = 1);
+_expect(up.x == 0 && up.y == 1 && up.z == 0);
+
+// 2. Single-argument shorthand on 1-slot structs (no dual-form ambiguity)
+let b1 = Box(42);
+_expect(b1.a == 42);
+let b2 = Box({ a = 42 });
+_expect(b2.a == { a = 42 });
+let b3 = Box(...{ a = 42 });
+_expect(b3.a == 42);
+
+// 3. Struct with a slot literally named `fields` has zero collision
+let hf = HasFields(fields = 7);
+_expect(hf.fields == 7);
+_expect(HasFields(9).fields == 9);
+_expect(HasFields(...{ fields = 11 }).fields == 11);
+
+// 4. Call-site record spread on structs (from record or struct-value, with overrides)
+let partial = { y = 5 };
+let v1 = Vec3(...partial);
+_expect(v1.x == 0 && v1.y == 5 && v1.z == 0);
+let v2 = Vec3(...v1, z = 9);
+_expect(v2.x == 0 && v2.y == 5 && v2.z == 9);
+let s2 = Span(...s, end = 20);
+_expect(s2.start == 0 && s2.end == 20);
+
+// 5. Call-site spread works uniformly for lambdas and arbitrary expressions
+let add(a: int, b: int, c: int = 0) => a + b + c;
+let pair = { a = 1, b = 2 };
+_expect(add(...pair) == 3);
+_expect(add(...pair, c = 10) == 13);
+_expect(add(...pair, b = 20) == 21);
+
+let make_holder() => { args = { a = 3, b = 4 } };
+_expect(add(...make_holder().args, c = 5) == 12);
+
+// 6. Struct constructors belong directly to ordinary signatures
+let Point = struct { x: int, y: int };
+let make_point: sig(x: int, y: int -> Point) = Point;
+let p3 = make_point(x = 1, y = 5);
+_expect(p3.x == 1 && p3.y == 5);
+_expect(Vec3 ∈ sig(-> Vec3));
+_expect(Vec3 ∉ sig(y: int -> Vec3)); // all 3 slots defaulted -> single-arg call would be ambiguous
+let Vec3ReqY = struct { x: int = 0, y: int, z: int = 0 };
+_expect(Vec3ReqY ∈ sig(y: int -> Vec3ReqY));
+_expect(Vec3ReqY(5).y == 5);
+_expect(Vec3 ∈ sig(x: int, y: int, z: int -> Vec3));
+_expect(int ∉ sig(x: int -> int));
+
+// 7. `_Callable.param_space` and `param_defaults` expose the struct's shape & defaults directly
+let nat_call = _implementation(trait=_Callable, nature=_nature);
+_expect(nat_call.param_space(Vec3) == shape { x: int, y: int, z: int });
+_expect(nat_call.param_defaults(Vec3) == { x = 0, y = 0, z = 0 });

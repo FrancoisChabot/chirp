@@ -76,8 +76,8 @@ _expect(List(u8) != ListAlt(u8));
 _expect(_natures_in_set(List(u8)) == {List(u8)});
 
 let IntList = List(int);
-let n2 = IntList({ head = 20 });
-let n1 = IntList({ head = 10, tail = n2 });
+let n2 = IntList(head = 20);
+let n1 = IntList(head = 10, tail = n2);
 _expect(n1 ∈ IntList);
 _expect(n1.head == 10);
 _expect(n1.tail == n2);
@@ -98,8 +98,8 @@ let Tree(of: _Set) => mutual {
 _expect(Tree(int) == Tree(int));
 _expect(Tree(int) != Tree(string));
 let IntTree = Tree(int);
-let leaf = IntTree({ value = 1 });
-let root = IntTree({ value = 2, boxed_next = BoxOf(IntTree)({ item = leaf }) });
+let leaf = IntTree(value = 1);
+let root = IntTree(value = 2, boxed_next = BoxOf(IntTree)(item = leaf));
 _expect(root.value == 2);
 _expect(root.boxed_next.item == leaf);
 
@@ -115,10 +115,10 @@ let calc = mutual {
     },
 };
 
-let term = calc.Add({
+let term = calc.Add(
     left  = 10,
-    right = calc.Neg({ inner = 3 }),
-});
+    right = calc.Neg(inner = 3),
+);
 _expect(term ∈ calc.Expr);
 _expect(42 ∈ calc.Expr);
 _expect("nope" ∉ calc.Expr);

@@ -158,25 +158,25 @@ let pub _Orderable = _make_trait(fn(Self: _nature) => struct {
 _implement(
     trait=_Orderable,
     on=int,
-    impl=_interface_of(_Orderable)(int)({
+    impl=_interface_of(_Orderable)(int)(
         le = int_le,
-    })
+    )
 );
 
 _implement(
     trait=_Orderable,
     on=char,
-    impl=_interface_of(_Orderable)(char)({
+    impl=_interface_of(_Orderable)(char)(
         le = char_le,
-    })
+    )
 );
 
 _implement(
     trait=_Orderable,
     on=string,
-    impl=_interface_of(_Orderable)(string)({
+    impl=_interface_of(_Orderable)(string)(
         le = string_le,
-    })
+    )
 );
 
 register(key="traits.orderable", value=_Orderable);
@@ -199,19 +199,19 @@ let pub _Sub = _make_trait(fn(Self: _nature) => struct {
 _implement(
     trait=_Add,
     on=int,
-    impl=_interface_of(_Add)(int)({
+    impl=_interface_of(_Add)(int)(
         rhs_domain = int,
         add = int_add,
-    })
+    )
 );
 
 _implement(
     trait=_Sub,
     on=int,
-    impl=_interface_of(_Sub)(int)({
+    impl=_interface_of(_Sub)(int)(
         rhs_domain = int,
         sub = int_sub,
-    })
+    )
 );
 
 register(key="traits.add", value=_Add);
@@ -240,10 +240,10 @@ let str_index = _import(key="str.index", format="__chirp_boot");
 _implement(
     trait=_Indexable,
     on=string,
-    impl=_interface_of(_Indexable)(string)({
+    impl=_interface_of(_Indexable)(string)(
         can_index = str_can_index,
         index = str_index,
-    })
+    )
 );
 
 let list_nat = _import(key="natures.list", format="__chirp_boot");
@@ -253,10 +253,10 @@ let list_index = _import(key="list.index", format="__chirp_boot");
 _implement(
     trait=_Indexable,
     on=list_nat,
-    impl=_interface_of(_Indexable)(list_nat)({
+    impl=_interface_of(_Indexable)(list_nat)(
         can_index = list_can_index,
         index = list_index,
-    })
+    )
 );
 
 let pub _str_len = _import(key="str.len", format="__chirp_boot");

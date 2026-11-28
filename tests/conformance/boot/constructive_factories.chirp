@@ -49,7 +49,7 @@ _expect(S1 ∈ _struct_nature);
 _expect(S1 != S2);
 
 let Point = _make_struct(shape = pos_shape, defaults = { x = 0, y = 0 });
-let p = Point({ x = 3 });
+let p = Point(x = 3);
 _expect(p ∈ Point);
 _expect(p.x == 3);
 _expect(p.y == 0);
@@ -62,8 +62,8 @@ let Vec2(T: _nature) => _make_struct(
 _expect(_is_pure(Vec2));
 _expect(Vec2(int) == Vec2(int));
 _expect(Vec2(int) != Vec2(char));
-let v1 = Vec2(int)({ x = 1, y = 2 });
-let v2 = Vec2(int)({ x = 3, y = 4 });
+let v1 = Vec2(int)(x = 1, y = 2);
+let v2 = Vec2(int)(x = 3, y = 4);
 _expect(_nature_of(v1) == _nature_of(v2));
 
 let impure_vec2(T: _nature) => _make_struct(_make_shape({ x = T, y = T }));

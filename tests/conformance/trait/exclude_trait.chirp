@@ -8,7 +8,7 @@ _exclude(trait=Printable, on=Password);
 // Re-excluding an already-excluded pair is a no-op.
 _exclude(trait=Printable, on=Password);
 
-let password = Password({ secret = "example" });
+let password = Password(secret = "example");
 
 _expect(!_implements(trait=Printable, nature=Password));
 _expect(password ∉ Printable);
@@ -22,9 +22,9 @@ _expect(iface ∈ _struct_nature);
 _implement(
     trait=Printable,
     on=int,
-    impl=_interface_of(Printable)(int)({
+    impl=_interface_of(Printable)(int)(
         render = fn(value: int) => "int",
-    })
+    )
 );
 _expect(123 ∈ Printable);
 

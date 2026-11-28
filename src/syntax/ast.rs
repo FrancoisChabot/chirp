@@ -56,6 +56,15 @@ pub struct ImplStmt {
 }
 
 #[derive(Debug, Clone)]
+pub struct DestructureItem {
+    pub span: Span,
+    pub src: String,
+    pub local: String,
+    pub is_mut: bool,
+    pub constraint: Option<Expr>,
+}
+
+#[derive(Debug, Clone)]
 pub enum StmtKind {
     Let {
         modifiers: Modifiers,
@@ -63,8 +72,15 @@ pub enum StmtKind {
         constraint: Option<Expr>,
         init: Expr,
     },
+    LetDestructure {
+        modifiers: Modifiers,
+        items: Vec<DestructureItem>,
+        init: Expr,
+    },
     Assign {
         target: String,
+        path: Vec<String>,
+        op: Option<BinaryOp>,
         value: Expr,
     },
     Expr(Expr),
@@ -168,6 +184,10 @@ pub enum CallArgs {
     Empty,
     Single(Box<Expr>),
     Named(Vec<FieldAssign>),
+    Spread {
+        base: Box<Expr>,
+        overrides: Vec<FieldAssign>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -264,6 +284,10 @@ pub enum ExprKind {
     },
     EnumeratedSet(Vec<Expr>),
     RecordLit(Vec<FieldAssign>),
+    RecordUpdate {
+        base: Box<Expr>,
+        overrides: Vec<FieldAssign>,
+    },
     TupleLit(Vec<Expr>),
     PredicateSet {
         var: String,
@@ -364,8 +388,47 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("init:\n");
             dump_expr(init, depth + 2, out);
         }
-        StmtKind::Assign { target, value } => {
-            out.push_str(&format!("Assign({target})\n"));
+        StmtKind::LetDestructure {
+            modifiers,
+            items,
+            init,
+        } => {
+            out.push_str(&format!(
+                "LetDestructure(pub={}, final={})\n",
+                modifiers.is_pub, modifiers.is_final
+            ));
+            for item in items {
+                indent(depth + 1, out);
+                out.push_str(&format!(
+                    "item {} = mut={} {}\n",
+                    item.src, item.is_mut, item.local
+                ));
+                if let Some(c) = &item.constraint {
+                    indent(depth + 2, out);
+                    out.push_str("constraint:\n");
+                    dump_expr(c, depth + 3, out);
+                }
+            }
+            indent(depth + 1, out);
+            out.push_str("init:\n");
+            dump_expr(init, depth + 2, out);
+        }
+        StmtKind::Assign {
+            target,
+            path,
+            op,
+            value,
+        } => {
+            let full = if path.is_empty() {
+                target.clone()
+            } else {
+                format!("{target}.{}", path.join("."))
+            };
+            if let Some(bin) = op {
+                out.push_str(&format!("CompoundAssign({full}, {bin:?})\n"));
+            } else {
+                out.push_str(&format!("Assign({full})\n"));
+            }
             dump_expr(value, depth + 1, out);
         }
         StmtKind::Expr(e) => {
@@ -506,6 +569,16 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
+                CallArgs::Spread { base, overrides } => {
+                    indent(depth + 1, out);
+                    out.push_str("spread:\n");
+                    dump_expr(base, depth + 2, out);
+                    for f in overrides {
+                        indent(depth + 1, out);
+                        out.push_str(&format!("{} =\n", f.name));
+                        dump_expr(&f.value, depth + 2, out);
+                    }
+                }
             }
         }
         ExprKind::EnumeratedSet(items) => {
@@ -517,6 +590,17 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
         ExprKind::RecordLit(fields) => {
             out.push_str("RecordLit\n");
             for f in fields {
+                indent(depth + 1, out);
+                out.push_str(&format!("{} =\n", f.name));
+                dump_expr(&f.value, depth + 2, out);
+            }
+        }
+        ExprKind::RecordUpdate { base, overrides } => {
+            out.push_str("RecordUpdate\n");
+            indent(depth + 1, out);
+            out.push_str("base:\n");
+            dump_expr(base, depth + 2, out);
+            for f in overrides {
                 indent(depth + 1, out);
                 out.push_str(&format!("{} =\n", f.name));
                 dump_expr(&f.value, depth + 2, out);

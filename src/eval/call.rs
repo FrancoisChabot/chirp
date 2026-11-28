@@ -5,7 +5,6 @@ use crate::diag::{Span, StackFrame};
 use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
-use crate::model::set::StructInputSet;
 use crate::model::{
     same, same_nature, Computation, NativeId, Nature, Record, Shape, StructValue, Value,
 };
@@ -181,37 +180,26 @@ pub fn construction_args_shape(
     nat: &Nature,
     span: Option<Span>,
 ) -> Result<Shape, Signal> {
-    let mut fields = BTreeMap::new();
     match nat {
         Nature::Struct(def) => {
-            if def.try_shape().is_none() {
-                return Err(eval.trap_error(
+            let shape = def.try_shape().ok_or_else(|| {
+                eval.trap_error(
                     "cannot inspect unresolved recursive struct-definition during Phase 1",
                     span,
-                ));
-            }
+                )
+            })?;
             if def.is_validating() {
                 return Err(
                     eval.trap_error("cyclic validation of recursive struct-definition", span)
                 );
             }
-            fields.insert(
-                "fields".to_string(),
-                Value::StructInputSet(Rc::new(StructInputSet(def.clone()))),
-            );
+            Ok((*shape).clone())
         }
-        _ => {
-            // Non-struct natures cannot be constructed (`{}` has zero values).
-            fields.insert(
-                "fields".to_string(),
-                Value::EnumeratedSet(Rc::new(crate::model::EnumeratedSet::empty())),
-            );
-        }
+        _ => Err(eval.trap_error(
+            format!("nature {nat} is not a struct-definition and has no constructor parameter space"),
+            span,
+        )),
     }
-    Ok(Shape {
-        fields,
-        predicate: None,
-    })
 }
 
 pub fn construction_defaults_record(
@@ -219,33 +207,26 @@ pub fn construction_defaults_record(
     nat: &Nature,
     span: Option<Span>,
 ) -> Result<Record, Signal> {
-    if let Nature::Struct(def) = nat {
-        let shape = def.try_shape().ok_or_else(|| {
-            eval.trap_error(
-                "cannot inspect unresolved recursive struct-definition during Phase 1",
-                span,
-            )
-        })?;
-        let defaults = def.try_defaults().ok_or_else(|| {
-            eval.trap_error(
-                "cannot inspect unresolved recursive struct-definition during Phase 1",
-                span,
-            )
-        })?;
-        if def.is_validating() {
-            return Err(eval.trap_error("cyclic validation of recursive struct-definition", span));
+    match nat {
+        Nature::Struct(def) => {
+            let defaults = def.try_defaults().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive struct-definition during Phase 1",
+                    span,
+                )
+            })?;
+            if def.is_validating() {
+                return Err(
+                    eval.trap_error("cyclic validation of recursive struct-definition", span)
+                );
+            }
+            Ok((*defaults).clone())
         }
-        let all_defaulted = shape.fields.keys().all(|k| defaults.0.contains_key(k));
-        if all_defaulted && shape.predicate.is_none() {
-            let mut m = BTreeMap::new();
-            m.insert(
-                "fields".to_string(),
-                Value::Record(Rc::new(Record::empty())),
-            );
-            return Ok(Record(m));
-        }
+        _ => Err(eval.trap_error(
+            format!("nature {nat} is not a struct-definition and has no constructor defaults"),
+            span,
+        )),
     }
-    Ok(Record::empty())
 }
 
 /// Calls `callee` with `args` (empty, single unnamed, or named arguments).
@@ -701,15 +682,44 @@ pub fn construct_nature(
     let Nature::Struct(def) = nat else {
         return Err(eval.trap_error(format!("nature {nat} cannot be constructed directly"), span));
     };
-    let Value::Record(wrapper) = arg_record else {
-        return Err(eval.trap_error("expected constructor argument record", span));
-    };
-    let Some(Value::Record(fields_rec)) = wrapper.0.get("fields") else {
-        return Err(eval.trap_error("constructor missing `fields` record", span));
-    };
-
-    let sv = construct_struct_from_fields(eval, def, &fields_rec.0, span)?;
-    Ok(Value::StructValue(sv))
+    let shape = def.try_shape().ok_or_else(|| {
+        eval.trap_error(
+            "cannot construct unresolved recursive struct-definition during Phase 1",
+            span,
+        )
+    })?;
+    if def.is_validating() {
+        return Err(eval.trap_error("cyclic validation of recursive struct-definition", span));
+    }
+    let mut members = BTreeMap::new();
+    match arg_record {
+        Value::Record(rec) => {
+            for k in shape.fields.keys() {
+                let v = rec.0.get(k).ok_or_else(|| {
+                    eval.trap_error(format!("missing slot `{k}` in struct construction"), span)
+                })?;
+                members.insert(k.clone(), v.clone());
+            }
+        }
+        Value::StructValue(sv) => {
+            for k in shape.fields.keys() {
+                let v = sv.members.get(k).ok_or_else(|| {
+                    eval.trap_error(format!("missing slot `{k}` in struct construction"), span)
+                })?;
+                members.insert(k.clone(), v.clone());
+            }
+        }
+        _ => {
+            return Err(eval.trap_error(
+                "expected record or struct-value argument for struct construction",
+                span,
+            ));
+        }
+    }
+    Ok(Value::StructValue(Rc::new(StructValue {
+        def: def.clone(),
+        members,
+    })))
 }
 
 /// Core native dispatch (populated with full `__chirp_boot` intrinsics in Phase 5).
@@ -780,6 +790,19 @@ fn invoke_native(
             let Value::Nature(n) = nat else {
                 return Err(eval.trap_error("expected a nature", span));
             };
+            if !n.is_struct() {
+                return Err(eval.trap_error(
+                    format!("nature {n} is not a struct-definition and has no constructor result space"),
+                    span,
+                ));
+            }
+            if let Some(Value::EnumeratedSet(es)) = rec.0.get("params") {
+                if es.0.is_empty() {
+                    return Ok(Completion::Value(Value::EnumeratedSet(Rc::new(
+                        crate::model::EnumeratedSet::empty(),
+                    ))));
+                }
+            }
             Ok(Completion::Value(Value::Nature(n.clone())))
         }
         NativeId::NaturesConstruct => {

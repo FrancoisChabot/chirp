@@ -22,7 +22,7 @@ impl _Callable for Greeter {
     result_space(self: Greeter, params: _Set) => string,
     invoke(self: Greeter, params) => self.msg,
 }
-let g = Greeter({ msg = "hi" });
+let g = Greeter(msg = "hi");
 _expect(g() == "hi");
 
 // Singleton value-range for `_empty_record`.

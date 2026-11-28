@@ -21,7 +21,7 @@ _expect(T1 != T3);
 // 2. `impl T for N { ... }` with empty body, `k = expr`, and callable-slot shorthand
 let Point = struct { x: int, y: int };
 impl Marker for Point {}
-_expect(Point({ x = 1, y = 2 }) ∈ Marker);
+_expect(Point(x = 1, y = 2) ∈ Marker);
 
 let Summarizable = trait(Self) {
     label: string = "item",
@@ -40,7 +40,7 @@ impl Summarizable for Point {
     label = "point",
     summarize(self: Point) => "point",
     combine(left: Point, right: Point): Point {
-        Point({ x = left.x + right.x, y = left.y + right.y })
+        Point(x = left.x + right.x, y = left.y + right.y)
     },
 }
 
@@ -52,8 +52,8 @@ _expect(int_impl.combine(left=3, right=4) == 7);
 
 let pt_impl = Summarizable[Point];
 _expect(pt_impl.label == "point");
-let p1 = Point({ x = 1, y = 2 });
-let p2 = Point({ x = 3, y = 4 });
+let p1 = Point(x = 1, y = 2);
+let p2 = Point(x = 3, y = 4);
 let p3 = pt_impl.combine(left=p1, right=p2);
 _expect(p3.x == 4);
 _expect(p3.y == 6);
@@ -84,6 +84,6 @@ let Tagged = trait(Self) { tag: string };
 _implement(
     trait=Tagged,
     on=int,
-    impl=_interface_of(Tagged)(int)({ tag = "i" }),
+    impl=_interface_of(Tagged)(int)(tag = "i"),
 );
 _expect(Tagged[int].tag == "i");

@@ -3,15 +3,15 @@ let Adder = struct { base: int };
 _implement(
     trait=_Callable,
     on=Adder,
-    impl=_interface_of(_Callable)(Adder)({
+    impl=_interface_of(_Callable)(Adder)(
         param_space = fn(self: Adder) => shape { x: int, y: int },
         param_defaults = fn(self: Adder) => { y = 0 },
         result_space = fn(self: Adder, params: _Set) => int,
         invoke = fn(self: Adder, params) => self.base + params.x + params.y,
-    })
+    )
 );
 
-let add10 = Adder({ base = 10 });
+let add10 = Adder(base = 10);
 _expect(add10 ∈ _Callable);
 _expect(add10(5) == 15);
 _expect(add10(x=5, y=3) == 18);

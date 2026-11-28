@@ -92,7 +92,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
             r#"
             let T = _make_trait(fn(Self: _nature) => struct { tag: int });
             let t_int = _interface_of(T)(int);
-            _implement(trait=T, on=int, impl=t_int({ tag = 42 }));
+            _implement(trait=T, on=int, impl=t_int(tag = 42));
             "#,
         )
         .unwrap();
@@ -111,7 +111,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
         .eval_source(
             "<post-freeze-same>",
             r#"
-            _implement(trait=T, on=int, impl=t_int({ tag = 42 }));
+            _implement(trait=T, on=int, impl=t_int(tag = 42));
             _print(_implementation(trait=T, nature=int).tag);
             let x: ~T = "hello";
             _print(x);
@@ -125,7 +125,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
         .eval_source(
             "<post-freeze-new-nature>",
             r#"
-            _implement(trait=T, on=string, impl=_interface_of(T)(string)({ tag = 1 }));
+            _implement(trait=T, on=string, impl=_interface_of(T)(string)(tag = 1));
             "#,
         )
         .unwrap_err();
@@ -137,7 +137,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
             "<post-freeze-new-trait>",
             r#"
             let U = _make_trait(fn(Self: _nature) => struct { id: int });
-            _implement(trait=U, on=int, impl=_interface_of(U)(int)({ id = 1 }));
+            _implement(trait=U, on=int, impl=_interface_of(U)(int)(id = 1));
             "#,
         )
         .unwrap_err();
@@ -314,7 +314,7 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
         let Stable = struct {
             x: int | (x ∈ OpenT) || (x ∈ u8)
         };
-        let s = Stable({ x = 42 });
+        let s = Stable(x = 42);
         _print(s.x);
 
         // Sameness sets (`==b` / `!=b`) are registry-stable even when the bound is an open trait
@@ -331,7 +331,7 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
         let Unstable = struct {
             x: int | x ∉ OpenT
         };
-        Unstable({ x = 42 });
+        Unstable(x = 42);
         "#,
     );
 }

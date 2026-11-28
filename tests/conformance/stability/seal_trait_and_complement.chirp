@@ -5,12 +5,12 @@ let OpenT = _make_trait(fn(Self: _nature) => struct { id: int });
 let saw_absent = 42 ∈ ~OpenT;
 _expect(saw_absent);
 
-_implement(trait=OpenT, on=string, impl=_interface_of(OpenT)(string)({ id = 1 }));
+_implement(trait=OpenT, on=string, impl=_interface_of(OpenT)(string)(id = 1));
 _seal_trait(OpenT);
 
 let x: ~OpenT = 42;
 _expect(x == 42);
 
 let Holder = struct { v: int | v ∉ OpenT };
-let h = Holder({ v = 7 });
+let h = Holder(v = 7);
 _expect(h.v == 7);

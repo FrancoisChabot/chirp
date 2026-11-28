@@ -4,4 +4,4 @@ let Span = struct {
     | lo <= hi
 };
 
-Span({ lo = 10, hi = 2 });
+Span(lo = 10, hi = 2);

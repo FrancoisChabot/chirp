@@ -75,6 +75,20 @@ Integers *implement* both traits with `rhs_domain` equal to the integer *nature*
 
 Cover `let`, constraint annotations, assignment, and how `mut`, `final`, and `pub` affect a binding.
 
+### Record, struct, and enum destructuring
+
+A destructuring declaration `let <destructure-modifiers> { item_1, ..., item_n } = expr;` binds named fields, members, or enum symbols into local *bindings*:
+
+- Each item has either shorthand form `[mut] name [: C]` (`src = name`, `local = name`) or renamed form `src = [mut] local [: C]`.
+- All `local` identifiers MUST be pairwise distinct within the declaration.
+- Evaluate each present *constraint* expression `C` once in source order in the surrounding scope; each MUST yield a *set*.
+- Evaluate `expr` in a value context, yielding `v`. `v` MUST be either a *record* or *struct-value* possessing every `src_i`, or an *enum-definition* declaring every symbol `src_i`. Unmentioned fields, members, or symbols are ignored.
+- For each item in source order, initialize `local_i` with `v.src_i` under the ordinary `let` *binding* rules, applying any `pub`/`final` modifiers to every introduced *binding* and per-item `mut` to that item.
+
+### Functional record update
+
+A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) evaluates `base` in a value context—which MUST yield a *record* or *struct-value* `b` (`b ∈ shape {}`)—then evaluates `e1`, ..., `en` in source order with pairwise distinct keys `k1`, ..., `kn`, and yields a *record* containing every field or member of `b` with each `ki = vi` replacing `b`'s entry for `ki` if present or adding it if absent.
+
 ## Structs, enums, and definition sites
 
 Describe fixed slot constraints, whole-record predicate clauses, and defaults, record literals, member access, and enum symbols. Relate definition sites to origins in the data model.
@@ -276,7 +290,7 @@ A call expression `callee(arg)` MAY omit the parameter name when supplying a sin
 - Static Chirp MUST establish that every *value* in `callee`'s *constraint* satisfies the target-parameter rule above and that the resulting call cannot encounter an **error**.
 
 > [!Note]
-> - Because target resolution uses the *callable trait* (`param_space` and `param_defaults`), single-argument calls work uniformly for lambdas, *natures* acting as constructors (such as `vec3({y=1})`, whose sole constructor parameter `fields` may or may not have a default), and user-defined `_Callable` *values*.
+> - Because target resolution uses the *callable trait* (`param_space` and `param_defaults`), single-argument calls work uniformly for lambdas, *struct-definitions* with one slot or one non-default slot (such as `box(42)`), and user-defined `_Callable` *values*.
 > - Allowing at most one unnamed argument preserves the unordered nature of *shapes*: parameter declaration order never affects call resolution.
 > - Under [Signatures](01_data_model.md#signatures), every *callable* *belonging* to a single-field *signature* such as `sig(x: int -> int)` or `sig(x: int)` either declares only `x` or declares `x` without a default alongside defaulted additional parameters (rejecting callables with multiple defaulted parameters such as `fn(x: int = 0, y: int = 0) => x + y`). Consequently, Static Chirp knows that calling a *binding* constrained to a single-field *signature* with one unnamed argument `f(arg)` unambiguously targets `x`, and must still establish that the argument and context are valid for `f`.
 
@@ -286,14 +300,17 @@ let greet(name: string = "world") => name;
 let inc(x: int, step: int = 1) => x + step;
 let sum2(a: int = 0, b: int = 0) => a + b;
 let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
+let box    = struct { value: int };
 let apply(f: sig(x: int -> int)) => f(4);
 
-square(5);        // 25: single parameter `x`
-greet("Chirp");   // "Chirp": single parameter `name` (even though defaulted)
-inc(5);           // 6: single non-default parameter `x` (`step` defaults to 1)
-vec3({y=1});      // single constructor parameter `fields`
-apply(square);    // 16: single-field signature permits unnamed `f(4)`
-sum2(5);          // error: two parameters, zero non-default parameters
+square(5);          // 25: single parameter `x`
+greet("Chirp");     // "Chirp": single parameter `name` (even though defaulted)
+inc(5);             // 6: single non-default parameter `x` (`step` defaults to 1)
+box(42);            // single struct slot `value`
+vec3(y=1);          // named struct construction (`x` and `z` default to 0)
+vec3(...{y=1});     // call-site record spread
+apply(square);      // 16: single-field signature permits unnamed `f(4)`
+sum2(5);            // error: two parameters, zero non-default parameters
 ```
 
 ## Conditional evaluation and iteration
@@ -336,9 +353,9 @@ let calc = mutual {
     },
 };
 
-let term = calc.Add({
+let term = calc.Add(
     left  = 10,
-    right = calc.Neg({ inner = 3 }),
-});
+    right = calc.Neg(inner = 3),
+);
 calc.eval(e=term); // 7
 ```

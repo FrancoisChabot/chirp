@@ -16,7 +16,7 @@ _expect(TokenKind.Let ∈ .Let);
 _expect(OtherEnum.Let ∈ .Let);
 _expect(TokenKind.Pub ∉ .Let);
 _expect({ Let = 1 } ∉ .Let);
-_expect(Boxed({ Let = 1 }) ∉ .Let);
+_expect(Boxed(Let = 1) ∉ .Let);
 _expect("Let" ∉ .Let);
 
 // Subsetting enum definitions with label sets
@@ -49,5 +49,5 @@ let describe(v: TokenKind ∪ OtherEnum ∪ Boxed) => match (v) {
 _expect(describe(TokenKind.Let) == "token-let");
 _expect(describe(OtherEnum.Let) == "other-let");
 _expect(describe(OtherEnum.Extra) == "other-extra");
-_expect(describe(Boxed({ Let = 9 })) == "boxed");
+_expect(describe(Boxed(Let = 9)) == "boxed");
 _expect(describe(TokenKind.Pub) == "rest");

@@ -1,11 +1,11 @@
 let Point3D = struct { x: int, y: int, z: int = 0 };
 
-let p1 = Point3D({ x = 10, y = 20 });
+let p1 = Point3D(x = 10, y = 20);
 _expect(p1.x == 10);
 _expect(p1.y == 20);
 _expect(p1.z == 0);
 
-let p2 = Point3D({ y = 20, z = 30, x = 10 });
+let p2 = Point3D(y = 20, z = 30, x = 10);
 _expect(p2.x == 10);
 _expect(p2.y == 20);
 _expect(p2.z == 30);

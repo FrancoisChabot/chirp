@@ -107,6 +107,13 @@ fn stmt_is_pure(
                 .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
                 && expr_is_pure(eval, init, caps, params, visited)
         }
+        StmtKind::LetDestructure { items, init, .. } => {
+            items.iter().all(|i| {
+                i.constraint
+                    .as_ref()
+                    .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
+            }) && expr_is_pure(eval, init, caps, params, visited)
+        }
         StmtKind::Assign { value, .. } => {
             // In Chirp, captures are by-value so any reassignable binding is local to this invocation!
             expr_is_pure(eval, value, caps, params, visited)
@@ -197,6 +204,12 @@ fn expr_is_pure(
         ExprKind::RecordLit(fields) => fields
             .iter()
             .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
+        ExprKind::RecordUpdate { base, overrides } => {
+            expr_is_pure(eval, base, caps, params, visited)
+                && overrides
+                    .iter()
+                    .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
+        }
         ExprKind::PredicateSet { domain, .. } => domain
             .as_ref()
             .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited)),
@@ -293,6 +306,12 @@ fn expr_is_pure(
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
+                CallArgs::Spread { base, overrides } => {
+                    expr_is_pure(eval, base, caps, params, visited)
+                        && overrides
+                            .iter()
+                            .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
+                }
             };
             if !args_pure || !expr_is_pure(eval, callee, caps, params, visited) {
                 return false;
@@ -417,6 +436,13 @@ fn stmt_is_terminating(
                 .as_ref()
                 .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
                 && expr_is_terminating(eval, init, caps, params)
+        }
+        StmtKind::LetDestructure { items, init, .. } => {
+            items.iter().all(|i| {
+                i.constraint
+                    .as_ref()
+                    .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
+            }) && expr_is_terminating(eval, init, caps, params)
         }
         StmtKind::Assign { value, .. } => expr_is_terminating(eval, value, caps, params),
         StmtKind::Expr(e) => expr_is_terminating(eval, e, caps, params),
@@ -552,6 +578,12 @@ fn expr_is_terminating(
         ExprKind::RecordLit(fields) => fields
             .iter()
             .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
+        ExprKind::RecordUpdate { base, overrides } => {
+            expr_is_terminating(eval, base, caps, params)
+                && overrides
+                    .iter()
+                    .all(|f| expr_is_terminating(eval, &f.value, caps, params))
+        }
         ExprKind::PredicateSet { domain, .. } => domain
             .as_ref()
             .is_none_or(|d| expr_is_terminating(eval, d, caps, params)),
@@ -644,6 +676,12 @@ fn expr_is_terminating(
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
+                CallArgs::Spread { base, overrides } => {
+                    expr_is_terminating(eval, base, caps, params)
+                        && overrides
+                            .iter()
+                            .all(|f| expr_is_terminating(eval, &f.value, caps, params))
+                }
             };
             if !args_term || !expr_is_terminating(eval, callee, caps, params) {
                 return false;
@@ -789,6 +827,12 @@ fn stmt_contains_bare_return(stmt: &Stmt) -> bool {
             constraint.as_ref().is_some_and(expr_contains_bare_return)
                 || expr_contains_bare_return(init)
         }
+        StmtKind::LetDestructure { items, init, .. } => {
+            items
+                .iter()
+                .any(|i| i.constraint.as_ref().is_some_and(expr_contains_bare_return))
+                || expr_contains_bare_return(init)
+        }
         StmtKind::Assign { value, .. } | StmtKind::Expr(value) => expr_contains_bare_return(value),
         StmtKind::Block { entries, .. } => entries.iter().any(stmt_contains_bare_return),
         StmtKind::While { cond, body, .. } => {
@@ -849,6 +893,10 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
         | ExprKind::TupleLit(items)
         | ExprKind::TupleShapeExpr(items) => items.iter().any(expr_contains_bare_return),
         ExprKind::RecordLit(fields) => fields.iter().any(|f| expr_contains_bare_return(&f.value)),
+        ExprKind::RecordUpdate { base, overrides } => {
+            expr_contains_bare_return(base)
+                || overrides.iter().any(|f| expr_contains_bare_return(&f.value))
+        }
         ExprKind::PredicateSet { domain, .. } => {
             domain.as_deref().is_some_and(expr_contains_bare_return)
         }
@@ -890,6 +938,10 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                     CallArgs::Named(fields) => {
                         fields.iter().any(|f| expr_contains_bare_return(&f.value))
                     }
+                    CallArgs::Spread { base, overrides } => {
+                        expr_contains_bare_return(base)
+                            || overrides.iter().any(|f| expr_contains_bare_return(&f.value))
+                    }
                 }
         }
         ExprKind::DoBlock { entries, tail, .. } => {
@@ -924,6 +976,17 @@ fn stmt_return_flow(stmt: &Stmt) -> ReturnFlow {
                 match expr_return_flow(c) {
                     ReturnFlow::MayFallThrough => {}
                     other => return other,
+                }
+            }
+            expr_return_flow(init)
+        }
+        StmtKind::LetDestructure { items, init, .. } => {
+            for item in items {
+                if let Some(c) = &item.constraint {
+                    match expr_return_flow(c) {
+                        ReturnFlow::MayFallThrough => {}
+                        other => return other,
+                    }
                 }
             }
             expr_return_flow(init)
@@ -1447,8 +1510,28 @@ fn stmt_range(
             env.insert(name.clone(), c);
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
-        StmtKind::Assign { target, value } => {
-            let v_range = expr_range(eval, value, env, depth - 1);
+        StmtKind::LetDestructure { items, .. } => {
+            for item in items {
+                let c = if let Some(c_expr) = &item.constraint {
+                    eval_static_const(eval, c_expr, env).unwrap_or(Value::UniversalSet)
+                } else {
+                    Value::UniversalSet
+                };
+                env.insert(item.local.clone(), c);
+            }
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        StmtKind::Assign {
+            target,
+            path,
+            op,
+            value,
+        } => {
+            let v_range = if path.is_empty() && op.is_none() {
+                expr_range(eval, value, env, depth - 1)
+            } else {
+                Value::UniversalSet
+            };
             env.insert(target.clone(), v_range);
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
@@ -1792,7 +1875,7 @@ fn expr_range(
                 EnumeratedSet::from_values(singletons),
             ))])))
         }
-        ExprKind::RecordLit(_) => Value::Nature(Nature::Record),
+        ExprKind::RecordLit(_) | ExprKind::RecordUpdate { .. } => Value::Nature(Nature::Record),
         ExprKind::TupleLit(items) => {
             let mut ranges = Vec::with_capacity(items.len());
             for item in items {
@@ -2441,6 +2524,14 @@ impl ControlFlowValidator {
                 }
                 self.validate_expr(init)
             }
+            StmtKind::LetDestructure { items, init, .. } => {
+                for item in items {
+                    if let Some(c) = &item.constraint {
+                        self.validate_expr(c)?;
+                    }
+                }
+                self.validate_expr(init)
+            }
             StmtKind::Assign { value, .. } => self.validate_expr(value),
             StmtKind::Expr(e) => self.validate_expr(e),
             StmtKind::Block { label, entries } => {
@@ -2567,6 +2658,13 @@ impl ControlFlowValidator {
                         }
                         Ok(())
                     }
+                    CallArgs::Spread { base, overrides } => {
+                        self.validate_expr(base)?;
+                        for f in overrides {
+                            self.validate_expr(&f.value)?;
+                        }
+                        Ok(())
+                    }
                 }
             }
             ExprKind::EnumeratedSet(items)
@@ -2579,6 +2677,13 @@ impl ControlFlowValidator {
             }
             ExprKind::RecordLit(fs) => {
                 for f in fs {
+                    self.validate_expr(&f.value)?;
+                }
+                Ok(())
+            }
+            ExprKind::RecordUpdate { base, overrides } => {
+                self.validate_expr(base)?;
+                for f in overrides {
                     self.validate_expr(&f.value)?;
                 }
                 Ok(())
@@ -2911,7 +3016,7 @@ fn collect_lambda_return_ranges(
         return;
     }
     match &stmt.kind {
-        StmtKind::Let { .. } | StmtKind::Assign { .. } => {
+        StmtKind::Let { .. } | StmtKind::LetDestructure { .. } | StmtKind::Assign { .. } => {
             let _ = stmt_range(eval, stmt, env, depth);
         }
         StmtKind::Expr(e) => collect_expr_return_ranges(eval, e, env, depth, out),
@@ -3048,7 +3153,7 @@ fn collect_stmt_break_ranges(
         return;
     }
     match &stmt.kind {
-        StmtKind::Let { .. } | StmtKind::Assign { .. } => {
+        StmtKind::Let { .. } | StmtKind::LetDestructure { .. } | StmtKind::Assign { .. } => {
             let _ = stmt_range(eval, stmt, env, depth);
         }
         StmtKind::Expr(e) => collect_expr_break_ranges(eval, e, label, env, depth - 1, out),
@@ -3522,6 +3627,11 @@ pub fn check_signature_belongs(
     }
 
     // 2. Check parameter space and defaults compatibility.
+    if let Value::Nature(n) = candidate {
+        if !n.is_struct() {
+            return Ok(false);
+        }
+    }
     let (cand_ps, cand_pd) = call::resolve_callable_params(eval, candidate, span)?;
 
     // Every field in `cs.input` must exist in `cand_ps`.

@@ -4,14 +4,14 @@ let Box = struct { valid: bool, val: int };
 _implement(
     trait=_Dereferenceable,
     on=Box,
-    impl=_interface_of(_Dereferenceable)(Box)({
+    impl=_interface_of(_Dereferenceable)(Box)(
         can_deref = fn(self: Box): bool => self.valid,
         deref = fn(self: Box): int => self.val,
-    })
+    )
 );
 
-let b1 = Box({ valid = true, val = 10 });
-let b0 = Box({ valid = false, val = 0 });
+let b1 = Box(valid = true, val = 10);
+let b0 = Box(valid = false, val = 0);
 
 _expect(b1 ∈ @int);
 _expect(b1 ∈ @(0..=20));

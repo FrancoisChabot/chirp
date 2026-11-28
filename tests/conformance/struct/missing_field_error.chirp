@@ -1,2 +1,2 @@
 let Point = struct { x: int, y: int };
-let p = Point({ x = 1 });
+let p = Point(x = 1);

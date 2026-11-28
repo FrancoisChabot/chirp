@@ -1,0 +1,99 @@
+// Value-oriented path assignment, compound assignment, `{ ...base, ... }` record updates,
+// and record/struct/enum destructuring in `let`.
+
+let str = _import("std/string");
+
+let Point = struct { x: int, y: int };
+let Rect = struct { top_left: Point, bottom_right: Point };
+let Span = struct { start: u64, end: u64 | start <= end };
+let ScannerState = struct { cur: str.Iter, line: u64 = 1 };
+
+// 1. Path assignment on nested structs preserves pure value semantics
+let mut r: Rect = Rect(
+    top_left = Point(x = 0, y = 10),
+    bottom_right = Point(x = 10, y = 0),
+);
+let snap = r;
+r.top_left.x = 3;
+r.bottom_right.y = 4;
+_expect(r.top_left.x == 3 && r.top_left.y == 10);
+_expect(r.bottom_right.x == 10 && r.bottom_right.y == 4);
+_expect(snap.top_left.x == 0 && snap.bottom_right.y == 0);
+
+// Path assignment on nested records
+let mut rec: shape { inner: shape { n: int } } = { inner = { n = 1, keep = true } };
+let rec_snap = rec;
+rec.inner.n = 99;
+_expect(rec.inner.n == 99 && rec.inner.keep == true);
+_expect(rec_snap.inner.n == 1);
+
+// 2. Compound assignment (`+=`, `-=`, `*=`, `/=`, `%=`) on bare bindings and paths
+let mut acc: int = 10;
+acc += 5;
+_expect(acc == 15);
+acc -= 3;
+_expect(acc == 12);
+acc *= 4;
+_expect(acc == 48);
+acc /= 6;
+_expect(acc == 8);
+acc %= 5;
+_expect(acc == 3);
+
+r.top_left.x += 7;
+_expect(r.top_left.x == 10);
+r.top_left.y -= 2;
+_expect(r.top_left.y == 8);
+
+// Heterogeneous `_Add` compound assignment on `str.Iter` inside a mutable struct
+let mut state: ScannerState = ScannerState(cur = str.begin("a\nb"));
+while (state.cur ∈ @_any) {
+    if (*state.cur == '\n') {
+        state.line += 1;
+    }
+    state.cur += 1;
+}
+_expect(state.line == 2);
+_expect(state.cur.pos == 3);
+
+// 3. Functional record update (`{ ...base, ... }`)
+let s = Span(start = 2, end = 8);
+let s_rec = { ...s };
+_expect(s_rec ∈ _record);
+_expect(s_rec ∉ Span);
+_expect(s_rec == { start = 2, end = 8 });
+
+let updated_rec = { ...s, end = 20, extra = "ok" };
+_expect(updated_rec == { start = 2, end = 20, extra = "ok" });
+
+let base_rec = { a = 1, b = 2 };
+let next_rec = { ...base_rec, b = 20, c = 30 };
+_expect(next_rec == { a = 1, b = 20, c = 30 });
+_expect(base_rec.b == 2);
+
+// Multi-field invariant update via call-site spread
+let mut span: Span = Span(start = 10, end = 20);
+span = Span(...span, start = 1, end = 5);
+_expect(span.start == 1 && span.end == 5);
+
+// 4. Record, struct, and enum destructuring in `let`
+let { x, y } = Point(x = 7, y = 9);
+_expect(x == 7 && y == 9);
+
+// Renamed, constrained, per-item `mut`, and duplicate `src` into distinct locals
+let { start: u64, end = mut hi: u64, start = start_copy } = span;
+_expect(start == 1 && hi == 5 && start_copy == 1);
+hi += 10;
+_expect(hi == 15);
+
+// Ignoring extra fields on records
+let { b = mut second: int } = next_rec;
+second *= 2;
+_expect(second == 40);
+
+// Enum destructuring
+let Color = enum { Red, Green, Blue };
+let final { Red, Blue = Sky } = Color;
+_expect(Red == Color.Red);
+_expect(Sky == Color.Blue);
+_expect(Red ∈ Color && Sky ∈ .Blue);

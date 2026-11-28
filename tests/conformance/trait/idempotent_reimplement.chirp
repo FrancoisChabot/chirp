@@ -2,7 +2,7 @@
 let Marker = _make_trait(fn(Self: _nature) => struct { code: int });
 let iface = _interface_of(Marker)(int);
 
-_implement(trait=Marker, on=int, impl=iface({ code = 7 }));
-_implement(trait=Marker, on=int, impl=iface({ code = 7 }));
+_implement(trait=Marker, on=int, impl=iface(code = 7));
+_implement(trait=Marker, on=int, impl=iface(code = 7));
 
 _expect(_implementation(trait=Marker, nature=int).code == 7);

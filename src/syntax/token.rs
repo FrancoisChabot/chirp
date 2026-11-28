@@ -57,6 +57,11 @@ pub enum TokenKind {
     Star,
     Slash,
     Percent,
+    PlusEq,    // +=
+    MinusEq,   // -=
+    StarEq,    // *=
+    SlashEq,   // /=
+    PercentEq, // %=
     Bang,
     AndAnd, // &&
     OrOr,   // ||
@@ -78,6 +83,7 @@ pub enum TokenKind {
     Backslash, // \
     DotDot,    // ..
     DotDotEq,  // ..=
+    DotDotDot, // ...
 
     Eof,
 }
@@ -131,6 +137,11 @@ impl TokenKind {
             TokenKind::Star => "`*`",
             TokenKind::Slash => "`/`",
             TokenKind::Percent => "`%`",
+            TokenKind::PlusEq => "`+=`",
+            TokenKind::MinusEq => "`-=`",
+            TokenKind::StarEq => "`*=`",
+            TokenKind::SlashEq => "`/=`",
+            TokenKind::PercentEq => "`%=`",
             TokenKind::Bang => "`!`",
             TokenKind::AndAnd => "`&&`",
             TokenKind::OrOr => "`||`",
@@ -150,6 +161,7 @@ impl TokenKind {
             TokenKind::Backslash => "`\\`",
             TokenKind::DotDot => "`..`",
             TokenKind::DotDotEq => "`..=`",
+            TokenKind::DotDotDot => "`...`",
             TokenKind::Eof => "end of file",
         }
     }

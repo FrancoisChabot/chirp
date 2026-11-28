@@ -73,10 +73,10 @@ let addition = _make_trait(fn(Self: _nature) => struct {
 });
 
 let int_addition = _interface_of(addition)(int);
-_implement(trait=addition, on=int, impl=int_addition({
+_implement(trait=addition, on=int, impl=int_addition(
     zero = 0,
     add = fn(left: int, right: int) => left + right
-}));
+));
 ```
 
 Traits use sameness by origin and components. Two traits are the same when their origins match and their interface factory lambdas are the same.
@@ -461,7 +461,7 @@ let vec3 = struct {
     z : int = 0,
 };
 
-let velocity = vec3({y=1});
+let velocity = vec3(y=1);
 let position : vec3 = vec3();
 
 let other_vec3 = struct {
@@ -478,8 +478,8 @@ vec3 == other_vec3; // false
 let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
 vec3_of(int) == vec3_of(char); // false
 
-let v1 = vec3_of(int)({x=0, y=1, z=2});
-let v2 = vec3_of(int)({x=4, y=5, z=6}); 
+let v1 = vec3_of(int)(x=0, y=1, z=2);
+let v2 = vec3_of(int)(x=4, y=5, z=6); 
 
 _nature_of(v1) == _nature_of(v2); // true! 
 ```

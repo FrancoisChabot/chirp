@@ -17,10 +17,10 @@ fn make_trait_interface_of_and_cyclic_resolution() {
         _implement(
             trait = addition,
             on = int,
-            impl = iface1({
+            impl = iface1(
                 zero = 0,
                 add = fn(left: int, right: int) => left + right,
-            })
+            )
         );
         _print(_implements(trait=addition, nature=int));
         _print(42 ∈ addition);
@@ -131,15 +131,15 @@ fn trait_registration_monotonicity_and_sealing() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         let t_int = _interface_of(T)(int);
-        let impl_int = t_int({ tag = 7 });
+        let impl_int = t_int(tag = 7);
 
         _implement(trait=T, on=int, impl=impl_int);
         // Repeating the exact same implementation before seal is a no-op
-        _implement(trait=T, on=int, impl=t_int({ tag = 7 }));
+        _implement(trait=T, on=int, impl=t_int(tag = 7));
 
         _seal_trait(T);
         // Repeating the exact same implementation AFTER seal is STILL a no-op!
-        _implement(trait=T, on=int, impl=t_int({ tag = 7 }));
+        _implement(trait=T, on=int, impl=t_int(tag = 7));
         _print(_implements(trait=T, nature=int));
         "#,
     );
@@ -150,7 +150,7 @@ fn trait_registration_monotonicity_and_sealing() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         _seal_trait(T);
-        _implement(trait=T, on=int, impl=_interface_of(T)(int)({ tag = 1 }));
+        _implement(trait=T, on=int, impl=_interface_of(T)(int)(tag = 1));
         "#,
     );
 
@@ -159,8 +159,8 @@ fn trait_registration_monotonicity_and_sealing() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { tag: int });
         let t_int = _interface_of(T)(int);
-        _implement(trait=T, on=int, impl=t_int({ tag = 1 }));
-        _implement(trait=T, on=int, impl=t_int({ tag = 2 }));
+        _implement(trait=T, on=int, impl=t_int(tag = 1));
+        _implement(trait=T, on=int, impl=t_int(tag = 2));
         "#,
     );
 }
@@ -178,7 +178,7 @@ fn registry_stability_for_open_and_sealed_traits() {
         _seal_trait(T);
         let persistent: ~T = 42;
         let box_s = struct { x: ~T };
-        let b = box_s({ x = 42 });
+        let b = box_s(x = 42);
         _print(persistent);
         _print(b.x);
         "#,
@@ -198,7 +198,7 @@ fn registry_stability_for_open_and_sealed_traits() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let box_s = struct { x: ~T };
-        box_s({ x = 42 });
+        box_s(x = 42);
         "#,
     );
 
@@ -222,7 +222,7 @@ fn registry_stability_for_open_and_sealed_traits() {
             else { struct { b: int } }
         );
         _seal_trait(T);
-        let s = _interface_of(U)(int)({ b = 9 });
+        let s = _interface_of(U)(int)(b = 9);
         _print(s.b);
         "#,
     );
@@ -291,7 +291,7 @@ fn signature_belonging_and_effectful_trait_registration() {
         let T = _make_trait(fn(Self: _nature) => struct { id: int });
         let t_int = _interface_of(T)(int);
         let eff() => do {
-            _implement(trait=T, on=int, impl=t_int({ id = 1 }));
+            _implement(trait=T, on=int, impl=t_int(id = 1));
             42
         };
         _print(_is_pure(eff));
@@ -310,7 +310,7 @@ fn trait_exclusion_and_registry_stability() {
         _exclude(trait=T, on=Password);
         _exclude(trait=T, on=Password);
 
-        let pw = Password({ secret = "abc" });
+        let pw = Password(secret = "abc");
         let hidden: ~T = pw;
         _print(_implements(trait=T, nature=Password));
         _print(hidden == pw);

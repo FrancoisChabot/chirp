@@ -186,15 +186,26 @@ impl<'a> Parser<'a> {
                 }
                 action @ ParsedStmt::Action { .. } => Ok(action),
             },
-            TokenKind::Ident(_) if matches!(self.peek_n(1).kind, TokenKind::Eq) => {
+            TokenKind::Ident(_) if self.peek_assign_lvalue().is_some() => {
+                let op = self.peek_assign_lvalue().unwrap();
                 let (target, start_sp) = self.expect_ident()?;
-                self.expect(&TokenKind::Eq)?;
+                let mut path = Vec::new();
+                while self.eat(&TokenKind::Dot) {
+                    let (field, _) = self.expect_ident()?;
+                    path.push(field);
+                }
+                self.bump(); // `=`, `+=`, `-=`, `*=`, `/=`, or `%=`
                 let value = self.parse_expression()?;
                 let span = start_sp.merge(value.span);
                 Ok(ParsedStmt::Action {
                     stmt: Stmt {
                         span,
-                        kind: StmtKind::Assign { target, value },
+                        kind: StmtKind::Assign {
+                            target,
+                            path,
+                            op,
+                            value,
+                        },
                     },
                     brace_ended: false,
                 })
@@ -224,9 +235,40 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn peek_assign_lvalue(&self) -> Option<Option<BinaryOp>> {
+        if !matches!(self.peek_kind(), TokenKind::Ident(_)) {
+            return None;
+        }
+        let mut offset = 1;
+        while matches!(self.peek_n(offset).kind, TokenKind::Dot)
+            && matches!(self.peek_n(offset + 1).kind, TokenKind::Ident(_))
+        {
+            offset += 2;
+        }
+        let op = match self.peek_n(offset).kind {
+            TokenKind::Eq => None,
+            TokenKind::PlusEq => Some(BinaryOp::Add),
+            TokenKind::MinusEq => Some(BinaryOp::Sub),
+            TokenKind::StarEq => Some(BinaryOp::Mul),
+            TokenKind::SlashEq => Some(BinaryOp::Div),
+            TokenKind::PercentEq => Some(BinaryOp::Mod),
+            _ => return None,
+        };
+        Some(op)
+    }
+
     fn parse_let(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Let)?;
         let modifiers = self.parse_modifiers()?;
+        if self.at(&TokenKind::LBrace) {
+            if modifiers.is_mut {
+                return Err(Trap::error(
+                    "`mut` modifier must be placed on individual destructured items inside `{ ... }`",
+                    Some(self.peek().span),
+                ));
+            }
+            return self.parse_let_destructure(start, modifiers);
+        }
         let (name, name_sp) = self.expect_ident()?;
         if self.at(&TokenKind::LParen) {
             if modifiers.is_mut {
@@ -284,6 +326,75 @@ impl<'a> Parser<'a> {
                     modifiers,
                     name,
                     constraint,
+                    init,
+                },
+            },
+            brace_ended: false,
+        })
+    }
+
+    fn parse_let_destructure(
+        &mut self,
+        start: Span,
+        modifiers: Modifiers,
+    ) -> Result<ParsedStmt, Trap> {
+        let lbrace_sp = self.expect(&TokenKind::LBrace)?;
+        if self.at(&TokenKind::RBrace) {
+            return Err(Trap::error(
+                "destructuring `let { ... }` requires at least one item",
+                Some(lbrace_sp),
+            ));
+        }
+        let mut items = Vec::new();
+        while !self.at(&TokenKind::RBrace) {
+            let item_start = self.peek().span;
+            let (src, is_mut, local, mut item_end) = if self.eat(&TokenKind::Mut) {
+                let (name, sp) = self.expect_ident()?;
+                (name.clone(), true, name, sp)
+            } else {
+                let (first, first_sp) = self.expect_ident()?;
+                if self.eat(&TokenKind::Eq) {
+                    let is_mut = self.eat(&TokenKind::Mut);
+                    let (local, local_sp) = self.expect_ident()?;
+                    (first, is_mut, local, local_sp)
+                } else {
+                    (first.clone(), false, first, first_sp)
+                }
+            };
+            if is_mut && (modifiers.is_pub || modifiers.is_final) {
+                return Err(Trap::error(
+                    "`mut` cannot be combined with `pub` or `final` in destructuring `let`",
+                    Some(item_start.merge(item_end)),
+                ));
+            }
+            let constraint = if self.eat(&TokenKind::Colon) {
+                let c = self.parse_expression()?;
+                item_end = c.span;
+                Some(c)
+            } else {
+                None
+            };
+            items.push(DestructureItem {
+                span: item_start.merge(item_end),
+                src,
+                local,
+                is_mut,
+                constraint,
+            });
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        self.expect(&TokenKind::RBrace)?;
+        self.expect(&TokenKind::Eq)?;
+        let init = self.parse_expression()?;
+        let span = start.merge(init.span);
+        Ok(ParsedStmt::Action {
+            stmt: Stmt {
+                span,
+                kind: StmtKind::LetDestructure {
+                    modifiers,
+                    items,
                     init,
                 },
             },
@@ -1086,6 +1197,30 @@ impl<'a> Parser<'a> {
             let end = self.expect(&TokenKind::RParen)?;
             return Ok((CallArgs::Empty, end));
         }
+        if self.eat(&TokenKind::DotDotDot) {
+            let base = self.parse_expression()?;
+            let mut overrides = Vec::new();
+            if self.eat(&TokenKind::Comma) {
+                while !self.at(&TokenKind::RParen) {
+                    let (name, name_sp) = self.expect_argument_label()?;
+                    self.expect(&TokenKind::Eq)?;
+                    let value = self.parse_expression()?;
+                    let span = name_sp.merge(value.span);
+                    overrides.push(FieldAssign { span, name, value });
+                    if !self.eat(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            let end = self.expect(&TokenKind::RParen)?;
+            return Ok((
+                CallArgs::Spread {
+                    base: Box::new(base),
+                    overrides,
+                },
+                end,
+            ));
+        }
         if Self::is_argument_label(self.peek_kind()) && matches!(self.peek_n(1).kind, TokenKind::Eq)
         {
             let mut fields = Vec::new();
@@ -1373,6 +1508,32 @@ impl<'a> Parser<'a> {
             return Ok(Expr {
                 span: start.merge(end),
                 kind: ExprKind::EnumeratedSet(Vec::new()),
+            });
+        }
+
+        // Case 0: `{ ...base [, k = v, ...] }` -> RecordUpdate
+        if self.eat(&TokenKind::DotDotDot) {
+            let base = self.parse_expression()?;
+            let mut overrides = Vec::new();
+            if self.eat(&TokenKind::Comma) {
+                while !self.at(&TokenKind::RBrace) {
+                    let (name, name_sp) = self.expect_ident()?;
+                    self.expect(&TokenKind::Eq)?;
+                    let value = self.parse_expression()?;
+                    let span = name_sp.merge(value.span);
+                    overrides.push(FieldAssign { span, name, value });
+                    if !self.eat(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            let end = self.expect(&TokenKind::RBrace)?;
+            return Ok(Expr {
+                span: start.merge(end),
+                kind: ExprKind::RecordUpdate {
+                    base: Box::new(base),
+                    overrides,
+                },
             });
         }
 
@@ -1809,6 +1970,12 @@ fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
                 .is_some_and(|c| expr_has_targeted_value_break(c, label))
                 || expr_has_targeted_value_break(init, label)
         }
+        StmtKind::LetDestructure { items, init, .. } => {
+            items
+                .iter()
+                .any(|i| i.constraint.as_ref().is_some_and(|c| expr_has_targeted_value_break(c, label)))
+                || expr_has_targeted_value_break(init, label)
+        }
         StmtKind::Assign { value, .. } => expr_has_targeted_value_break(value, label),
         StmtKind::Expr(e) => expr_has_targeted_value_break(e, label),
         StmtKind::Block {
@@ -1905,6 +2072,12 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
                     CallArgs::Named(fs) => fs
                         .iter()
                         .any(|f| expr_has_targeted_value_break(&f.value, label)),
+                    CallArgs::Spread { base, overrides } => {
+                        expr_has_targeted_value_break(base, label)
+                            || overrides
+                                .iter()
+                                .any(|f| expr_has_targeted_value_break(&f.value, label))
+                    }
                 }
         }
         ExprKind::EnumeratedSet(items)
@@ -1915,6 +2088,12 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
         ExprKind::RecordLit(fs) => fs
             .iter()
             .any(|f| expr_has_targeted_value_break(&f.value, label)),
+        ExprKind::RecordUpdate { base, overrides } => {
+            expr_has_targeted_value_break(base, label)
+                || overrides
+                    .iter()
+                    .any(|f| expr_has_targeted_value_break(&f.value, label))
+        }
         ExprKind::PredicateSet { domain, .. } => domain
             .as_ref()
             .is_some_and(|d| expr_has_targeted_value_break(d, label)),

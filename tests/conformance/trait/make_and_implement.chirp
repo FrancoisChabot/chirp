@@ -17,10 +17,10 @@ _expect(_interface_of(Tagged)(int) == int_tagged);
 _implement(
     trait=Tagged,
     on=int,
-    impl=int_tagged({
+    impl=int_tagged(
         tag = "integer",
         describe = fn(v: int) => "num",
-    })
+    )
 );
 
 _expect(_implements(trait=Tagged, nature=int));

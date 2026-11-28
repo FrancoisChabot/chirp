@@ -36,6 +36,23 @@ During staging, initialization, reassignment, construction, and invocation admis
 
 Static analysis uses the frozen registry. For a given trait and nature, both the presence and the absence of an implementation persist across compiled calls.
 
+### Path assignment and compound assignment
+
+For a path assignment `x.f1...fk = rhs` (`k ≥ 1`) rooted at a *binding* `x`:
+
+1. `x` MUST be an in-scope *mutable* *binding*.
+2. Let `v_0` be the *value* currently held by `x`. For each `i` from `1` to `k`, `v_{i-1}` MUST be a *record* or *struct-value* having field or member `f_i`, with `v_i = v_{i-1}.f_i`.
+3. Evaluate `rhs` in a value context, yielding `new_k`.
+4. Reconstruct bottom-up from `i = k` down to `1`, forming `new_{i-1}` from `v_{i-1}` with `f_i` replaced by `new_i` (as a *record* with the same keys if `v_{i-1}` is a *record*, or via `S`'s [construction rules](01_data_model.md#construction) if `v_{i-1}` is a *struct-value* of `S`, including slot *constraints*, *whole-record predicate*, and registry stability).
+5. Reassign `x` to `new_0` under the ordinary reassignment rules. If any step fails with an **error**, **panic**, or divergence, `x` MUST NOT be observed with a partially updated *value*.
+
+For a compound assignment `<lvalue> <op>= <rhs>` (`<op>` in `{+, -, *, /, %}`):
+
+1. Read the current *value* `cur_val` at `<lvalue>` (verifying mutability of the root *binding* and existence of every intermediate field or member along the path).
+2. Evaluate `<rhs>` in a value context, yielding `delta`.
+3. Evaluate `cur_val <op> delta` according to the semantics of `<op>`, yielding `updated`.
+4. Perform the assignment `<lvalue> = updated` using the already-resolved root and intermediate *values*.
+
 ```chirp
 let vec3 = struct { x: int = 0, y: int, z: int = 0 };
 let fields = {y=1};
@@ -43,7 +60,7 @@ let depth(p: vec3) => p.z;
 
 fields ∈ vec3;                         // false
 depth(fields);                         // error
-let v = vec3(fields);                  // x = 0, y = 1, z = 0
+let v = vec3(...fields);               // x = 0, y = 1, z = 0
 depth(v);                              // 0
 
 let mixed : vec3 ∪ int = fields;       // error
@@ -54,8 +71,8 @@ let record : has_y = fields;           // binds the record
 let vector : has_y = v;                // binds the vec3 instance
 
 let envelope = struct { position: vec3 };
-envelope({position=fields});           // error
-envelope({position=v});                // valid
+envelope(position=fields);             // error
+envelope(position=v);                  // valid
 ```
 
 ### Record completion
@@ -74,6 +91,11 @@ Given a *shape* `H`, a *record* of defaults `D` (mapping a subset of `H`'s decla
 
 - *Invoking* a *callable* applies `invoke` directly to an *argument*, which MUST *belong* to the *callable*'s *parameter space*. (When the *trait registry* is open, see [Registry stability of constraints](#registry-stability-of-constraints).)
 - *Calling* a *callable* supplies a *record* of named arguments, resolves `param_space` and `param_defaults`, completes and validates that *record* against them (see [Record completion](#record-completion)), and *invokes* the *callable* with the resulting exact-field *record*.
+- A *call* MAY supply a leading record spread `callee(...base)` or `callee(...base, k1 = e1, ..., kn = en)`:
+  1. Evaluate `callee`, then `base` (which MUST yield a *record* or *struct-value* `b`, i.e. `b ∈ shape {}`), then `e1`, ..., `en` in source order in value contexts.
+  2. The override keys `k1`, ..., `kn` MUST be pairwise distinct.
+  3. Form the argument *record* containing every field or member of `b`, with each `ki = vi` replacing `b`'s entry for `ki` if present or adding `ki = vi` if absent.
+  4. *Call* `callee` with that argument *record* under the rule above.
 - An *invocation* that does not encounter an **error** has one of three outcomes:
   - It completes normally, yielding either exactly one *value* or no *value*.
   - It diverges (fails to terminate).
@@ -152,10 +174,10 @@ let int_addition = _interface_of(addition)(int);
 _implement(
     trait=addition,
     on=int,
-    impl=int_addition({
+    impl=int_addition(
         zero = 0,
         add = fn(left: int, right: int) => left + right
-    })
+    )
 );
 ```
 

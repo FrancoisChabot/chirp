@@ -118,15 +118,15 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
     let out = run_stdout(
         r#"
         let DivBy = struct { k: int \ {0} };
-        let div_set_impl = _interface_of(_Set)(DivBy)({
+        let div_set_impl = _interface_of(_Set)(DivBy)(
             belongs = fn(self: DivBy, v)
                 if (v ∈ int) { v % self.k == 0 } else { false },
             belongs_range = fn(self: DivBy, candidates) => {true, false},
-        });
+        );
         _implement(trait=_Set, on=DivBy, impl=div_set_impl);
         _seal_trait(_Set);
 
-        let mult3 = DivBy({ k = 3 });
+        let mult3 = DivBy(k = 3);
         _print(mult3 ∈ _Set);
         _print(9 ∈ mult3);
         _print(10 ∈ mult3);
@@ -150,12 +150,12 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         _implement(
             trait=_Set,
             on=BadSet,
-            impl=_interface_of(_Set)(BadSet)({
+            impl=_interface_of(_Set)(BadSet)(
                 belongs = fn(self: BadSet, v) => true,
                 belongs_range = fn(self: BadSet, candidates) => {false},
-            })
+            )
         );
-        let b = BadSet({ tag = 1 });
+        let b = BadSet(tag = 1);
         _implementation(trait=_Set, nature=BadSet).belongs_range(self=b, candidates={1});
         "#,
     );
@@ -169,14 +169,14 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         _implement(
             trait=_Callable,
             on=Adder,
-            impl=_interface_of(_Callable)(Adder)({
+            impl=_interface_of(_Callable)(Adder)(
                 param_space = fn(self: Adder) => shape { x: int },
                 param_defaults = fn(self: Adder) => { x = 0 },
                 result_space = fn(self: Adder, params: _Set) => int,
                 invoke = fn(self: Adder, params) => self.base + params.x,
-            })
+            )
         );
-        let add10 = Adder({ base = 10 });
+        let add10 = Adder(base = 10);
         _print(add10 ∈ _Callable);
         _print(add10());
         _print(add10(x=5));
@@ -193,14 +193,14 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         _implement(
             trait=_Callable,
             on=Liar,
-            impl=_interface_of(_Callable)(Liar)({
+            impl=_interface_of(_Callable)(Liar)(
                 param_space = fn(self: Liar) => shape { x: int },
                 param_defaults = fn(self: Liar) => { x = 0 },
                 result_space = fn(self: Liar, params: _Set) => int,
                 invoke = fn(self: Liar, params) => "not an int",
-            })
+            )
         );
-        let liar = Liar({ tag = 1 });
+        let liar = Liar(tag = 1);
         liar(1);
         "#,
     );
@@ -224,8 +224,8 @@ fn readme_programs_run_under_full_bootstrap() {
         let person = struct { name: string, email: string };
         let pet    = struct { name: string, species: string };
 
-        let joe   = person({ name = "Joe", email = "joe@example.com" });
-        let polly = pet({ name = "Polly", species = "Derpatiel" });
+        let joe   = person(name = "Joe", email = "joe@example.com");
+        let polly = pet(name = "Polly", species = "Derpatiel");
 
         _print({ name = "Joe", age = 34 } ∈ named);
         _print(joe ∈ named);
@@ -314,36 +314,36 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Orderable,
             on=Iter,
-            impl=_interface_of(_Orderable)(Iter)({
+            impl=_interface_of(_Orderable)(Iter)(
                 le = fn(left: Iter, right: Iter)
                     if (left.len != right.len) { left.len < right.len }
                     else { left.pos <= right.pos },
-            })
+            )
         );
 
         _implement(
             trait=_Add,
             on=Iter,
-            impl=_interface_of(_Add)(Iter)({
+            impl=_interface_of(_Add)(Iter)(
                 rhs_domain = u64,
                 add = fn(self: Iter, rhs: u64) {
                     let next = self.pos + rhs;
                     let clamped = if (next <= self.len) { next } else { self.len };
-                    Iter({ pos = clamped, len = self.len })
+                    Iter(pos = clamped, len = self.len)
                 },
-            })
+            )
         );
 
         _implement(
             trait=_Sub,
             on=Iter,
-            impl=_interface_of(_Sub)(Iter)({
+            impl=_interface_of(_Sub)(Iter)(
                 rhs_domain = Iter,
                 sub = fn(self: Iter, rhs: Iter) => self.pos - rhs.pos,
-            })
+            )
         );
 
-        let start = Iter({ pos = 1, len = 5 });
+        let start = Iter(pos = 1, len = 5);
         let cur = start + 2;
         let end = cur + 99; // clamped to 5
         _print(cur.pos);
@@ -403,14 +403,14 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Orderable,
             on=Rank,
-            impl=_interface_of(_Orderable)(Rank)({
+            impl=_interface_of(_Orderable)(Rank)(
                 le = fn(left: Rank, right: Rank) => left.n <= right.n,
-            })
+            )
         );
-        let r5 = Rank({ n = 5 });
+        let r5 = Rank(n = 5);
         let below_r5 = <r5;
-        _print(Rank({ n = 2 }) ∈ below_r5);
-        _print(Rank({ n = 5 }) ∈ below_r5);
+        _print(Rank(n = 2) ∈ below_r5);
+        _print(Rank(n = 5) ∈ below_r5);
         _print("nope" ∈ below_r5);
         _print(_is_enumerable(below_r5));
         _print(r_impl.belongs_range(self=below_r5, candidates=int));
@@ -449,12 +449,12 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Add,
             on=Iter,
-            impl=_interface_of(_Add)(Iter)({
+            impl=_interface_of(_Add)(Iter)(
                 rhs_domain = u64,
-                add = fn(self: Iter, rhs: u64) => Iter({ pos = self.pos + rhs }),
-            })
+                add = fn(self: Iter, rhs: u64) => Iter(pos = self.pos + rhs),
+            )
         );
-        let it = Iter({ pos = 0 });
+        let it = Iter(pos = 0);
         it + (-1);
         "#,
     );
@@ -466,13 +466,13 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Add,
             on=Boxed,
-            impl=_interface_of(_Add)(Boxed)({
+            impl=_interface_of(_Add)(Boxed)(
                 rhs_domain = int,
                 add = fn(self: Boxed, rhs: int) => do {
                     _print(rhs);
-                    Boxed({ v = self.v + rhs })
+                    Boxed(v = self.v + rhs)
                 },
-            })
+            )
         );
         "#,
     );
@@ -485,11 +485,11 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Orderable,
             on=BadOrd,
-            impl=_interface_of(_Orderable)(BadOrd)({
+            impl=_interface_of(_Orderable)(BadOrd)(
                 le = fn(left: BadOrd, right: BadOrd) => left.v < right.v,
-            })
+            )
         );
-        let a = BadOrd({ v = 1 });
+        let a = BadOrd(v = 1);
         a <= a;
         "#,
     );
@@ -500,11 +500,11 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Orderable,
             on=BadOrd,
-            impl=_interface_of(_Orderable)(BadOrd)({
+            impl=_interface_of(_Orderable)(BadOrd)(
                 le = fn(left: BadOrd, right: BadOrd) => true,
-            })
+            )
         );
-        BadOrd({ v = 1 }) <= BadOrd({ v = 2 });
+        BadOrd(v = 1) <= BadOrd(v = 2);
         "#,
     );
     // 3. Totality violation
@@ -514,11 +514,11 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _implement(
             trait=_Orderable,
             on=BadOrd,
-            impl=_interface_of(_Orderable)(BadOrd)({
+            impl=_interface_of(_Orderable)(BadOrd)(
                 le = fn(left: BadOrd, right: BadOrd) => left.v == right.v,
-            })
+            )
         );
-        BadOrd({ v = 1 }) <= BadOrd({ v = 2 });
+        BadOrd(v = 1) <= BadOrd(v = 2);
         "#,
     );
 }
@@ -637,10 +637,10 @@ fn dereference_sets_indexing_and_registry_stability() {
         _implement(
             trait=_Dereferenceable,
             on=Box,
-            impl=_interface_of(_Dereferenceable)(Box)({
+            impl=_interface_of(_Dereferenceable)(Box)(
                 can_deref = box_can,
                 deref = box_deref,
-            })
+            )
         );
 
         let Pair = struct { a: int, b: int };
@@ -649,14 +649,14 @@ fn dereference_sets_indexing_and_registry_stability() {
         _implement(
             trait=_Indexable,
             on=Pair,
-            impl=_interface_of(_Indexable)(Pair)({
+            impl=_interface_of(_Indexable)(Pair)(
                 can_index = pair_can,
                 index = pair_get,
-            })
+            )
         );
 
-        let b1 = Box({ valid = true, val = 42 });
-        let b0 = Box({ valid = false, val = 0 });
+        let b1 = Box(valid = true, val = 42);
+        let b0 = Box(valid = false, val = 0);
         _print(b1 ∈ @_any);
         _print(b1 ∈ @int);
         _print(b1 ∈ @u8);
@@ -666,7 +666,7 @@ fn dereference_sets_indexing_and_registry_stability() {
         _print(42 ∈ @_any);
         _print(*b1);
 
-        let p = Pair({ a = 10, b = 20 });
+        let p = Pair(a = 10, b = 20);
         _print(p[0]);
         _print(p[1]);
 
@@ -728,12 +728,12 @@ fn dereference_sets_indexing_and_registry_stability() {
         _implement(
             trait=_Dereferenceable,
             on=Box,
-            impl=_interface_of(_Dereferenceable)(Box)({
+            impl=_interface_of(_Dereferenceable)(Box)(
                 can_deref = fn(self: Box) => self.valid,
                 deref = fn(self: Box) => self.val,
-            })
+            )
         );
-        let empty = Box({ valid = false, val = 0 });
+        let empty = Box(valid = false, val = 0);
         *empty;
         "#,
     );
@@ -750,10 +750,10 @@ fn dereference_sets_indexing_and_registry_stability() {
         _implement(
             trait=_Dereferenceable,
             on=Box,
-            impl=_interface_of(_Dereferenceable)(Box)({
+            impl=_interface_of(_Dereferenceable)(Box)(
                 can_deref = fn(self: Box) => true,
                 deref = fn(self: Box) => do { _print(self.val); self.val },
-            })
+            )
         );
         "#,
     );
@@ -763,10 +763,10 @@ fn dereference_sets_indexing_and_registry_stability() {
         _implement(
             trait=_Indexable,
             on=Box,
-            impl=_interface_of(_Indexable)(Box)({
+            impl=_interface_of(_Indexable)(Box)(
                 can_index = fn(self: Box, index) => index == 0,
                 index = fn(self: Box, index) => do { _print(index); self.val },
-            })
+            )
         );
         "#,
     );

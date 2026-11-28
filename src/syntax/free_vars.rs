@@ -59,7 +59,18 @@ impl FreeVarCollector {
                 self.visit_expr(init);
                 self.declare(name);
             }
-            StmtKind::Assign { target, value } => {
+            StmtKind::LetDestructure { items, init, .. } => {
+                for item in &mut *items {
+                    if let Some(c) = &mut item.constraint {
+                        self.visit_expr(c);
+                    }
+                }
+                self.visit_expr(init);
+                for item in items {
+                    self.declare(&item.local);
+                }
+            }
+            StmtKind::Assign { target, value, .. } => {
                 self.record_ref(target);
                 self.visit_expr(value);
             }
@@ -170,6 +181,12 @@ impl FreeVarCollector {
                             self.visit_expr(&mut f.value);
                         }
                     }
+                    CallArgs::Spread { base, overrides } => {
+                        self.visit_expr(base);
+                        for f in overrides {
+                            self.visit_expr(&mut f.value);
+                        }
+                    }
                 }
             }
             ExprKind::EnumeratedSet(items)
@@ -181,6 +198,12 @@ impl FreeVarCollector {
             }
             ExprKind::RecordLit(fields) => {
                 for f in fields {
+                    self.visit_expr(&mut f.value);
+                }
+            }
+            ExprKind::RecordUpdate { base, overrides } => {
+                self.visit_expr(base);
+                for f in overrides {
                     self.visit_expr(&mut f.value);
                 }
             }
