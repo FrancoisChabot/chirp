@@ -3,7 +3,7 @@ STATUS: Draft
 # Proposal: Permanent Trait Exclusion
 
 > [!Note]
-> This proposal is informational as a standalone design document. The rules below are written for integration into the execution model (`02_exec_model.md`) and bootstrap (`04_bootstrapped_environment.md` and `lib/chirp/boot/00_fundamental.chirp`). It introduces no new syntax, no grammar changes, and no changes to *nature* *sameness*. [Scalar singleton shorthand](scalar_singleton_sets.md#adoption-dependencies) depends on the built-in exclusions specified here.
+> This proposal is informational as a standalone design document. The rules below are written for integration into the execution model (`02_exec_model.md`) and bootstrap (`04_bootstrapped_environment.md` and `lib/chirp/boot/00_fundamental.chirp`). It introduces no new syntax, no grammar changes, and no changes to *nature* *sameness*.
 
 ## Motivation
 
@@ -57,10 +57,3 @@ let hidden: ~Printable = password;         // valid with Printable still open
 - Registering an *implementation* of an excluded `(trait, nature)` pair is an **error**. This applies to every registration path, including `_implement` and bootstrap registration. Once `_implement` has received valid *trait* and *nature* arguments, it checks the exclusion before any interface resolution it initiates. If [trait syntax](trait_syntax_and_lookup.md) is adopted, `impl T for N` checks the exclusion after evaluating `T` and `N` and before resolving the interface or evaluating the entries.
 - `_implements` yields `false` for an excluded pair, and every *value* of that *nature* fails the corresponding trait belonging test. Explicit [interface resolution](../02_exec_model.md#interface-resolution) remains available under the ordinary rules. An interface describes the required operations for the pair.
 - A failed *implementation* lookup for an excluded pair establishes permanent absence in every [permitted registry extension](../02_exec_model.md#registration). It can discharge a [registry stability](../02_exec_model.md#registry-stability-of-constraints) check even while the *trait* is open. The absence applies to the specific pair. An open lookup for another *nature* still follows the ordinary rules.
-
-## Built-in scalar exclusions
-
-Before bootstrap starts, the initial *trait registry* excludes the intrinsic *set trait* for the intrinsic integer, character, string, and Boolean *natures*. These exclusions refer to the intrinsic identities that bootstrap exposes as `int`, `char`, `string`, `bool`, and `_Set`.
-
-> [!Note]
-> Existing programs that register `_Set` implementations for these four *natures* encounter an **error** at registration after adoption. The scalar singleton shorthand relies on this guarantee when rewriting literal operands to enumerated sets.

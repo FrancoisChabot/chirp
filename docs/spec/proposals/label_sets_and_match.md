@@ -44,7 +44,7 @@ Value and action arms retain their `<arrow-value-body>` and `<arrow-action-body>
 To preserve an existing `match`, replace each plain selector expression `v` with `{v}` and remove the colon from each `: S` selector. With [comparison sets](../03_core_language.md#comparison-sets), `==v` is another spelling for `{v}` (parenthesize a compound bound as needed). Apply the rewrite to named *sets* as well: if `small = {1, 2}`, an old plain arm `small => body` becomes `{small} => body`; leaving it as `small => body` silently selects the integers `1` and `2` instead.
 
 > [!Note]
-> When Stage 1 of [scalar singleton shorthand](scalar_singleton_sets.md) is also adopted, scalar literal arms such as `12 => ...`, `'a' => ...`, and `"abc" => ...` remain valid without braces.
+> [Scalar match arms](scalar_match_arms.md) proposes `v -> body` for exact-value matching, including selectors such as `12 -> body`, `'a' -> body`, and `"abc" -> body`.
 
 ## Bootstrap queries
 

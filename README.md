@@ -66,7 +66,7 @@ let clamp(min: int, val: int, max: int | min <= max)
 Shapes are sets of member requirements that work across plain records and unrelated structs:
 
 ```chirp
-let named  = shape { name: string };
+let named  = has { name: string };
 let person = struct { name: string, email: string };
 let pet    = struct { name: string, species: string };
 
@@ -80,7 +80,7 @@ let greet(who: named) => _print(who.name);
 greet(joe);
 greet(polly);
 
-let that_thing_i_said_earlier = shape{ position: vec3 } \ shape{ private: _any };
+let that_thing_i_said_earlier = has { position: vec3 } \ has { private: _any };
 ```
 
 ## Building & Testing

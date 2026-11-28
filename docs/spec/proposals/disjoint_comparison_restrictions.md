@@ -1,9 +1,13 @@
-STATUS: Draft
+STATUS: Draft (depends on diagnostic warnings)
 
 # Proposal: Diagnostics for Disjoint Natures
 
 > [!Note]
 > This draft supersedes the binary *sameness* comparison rule previously sketched in the [label-set proposal](label_sets_and_match.md).
+
+## Adoption dependencies
+
+[Diagnostic warnings](warnings.md) is a prerequisite for this proposal. It supplies the shared lexical-analysis, registry-stability, and deduplication rules, `_expect_warning`, and `chirp-run-report/v4`.
 
 ## 1. Scope
 
@@ -18,7 +22,7 @@ Use the flow-refined *constraints* applicable when each operand is evaluated. Th
 - For `lhs == rhs` and `lhs != rhs`, compare conservative bounds on the possible *natures* of the two operands. Given operand *constraints* `C_lhs` and `C_rhs`, disjointness of `_natures_in_set(C_lhs)` and `_natures_in_set(C_rhs)` is sufficient.
 - For `v ∈ S` and `v ∉ S`, first establish that every value the right operand may yield is a *set*. Compare a bound on the possible *natures* of `v` with a bound on the *natures* of values that can *belong* to the right-hand *sets*. For a known set `S`, `_natures_in_set(S)` supplies such a bound. For a finite collection of possible sets, the union of their `_natures_in_set` bounds suffices. An empty extension (such as `v ∈ {}`, where `_natures_in_set({})` is `{}`) establishes disjointness and may warn even when `v` is unconstrained and the right-hand expression yields a set normally.
 
-During staging, the proof must hold in every permitted registry extension from the state in which the facts are established, including registry changes that operand evaluation can make before the test. An open trait's current lack of an implementation is insufficient on its own. After freezing, the proof uses the frozen registry. See [registry stability](../02_exec_model.md#registry-stability-of-constraints).
+During staging, the proof must hold in every permitted registry extension from the state in which the facts are established, including registry changes that operand evaluation can make before the test. An open trait's current lack of an implementation is insufficient on its own. After freezing, the proof uses the frozen registry. See [registry stability](../02_exec_model.md#registry-stability-of-constraints) and [shared warning rules](warnings.md#2-shared-analysis-and-deduplication-rules).
 
 Emit the warning from source analysis using facts available in the comparison's own lexical scope. Call-site arguments, concrete captured values learned only from a particular invocation, and facts from inlining or specialized `result_space` analysis may narrow a result *value-range*. Those facts do not trigger this warning. Emit at most one warning with this code per comparison source span per run. If a proof is inconclusive, omit the warning.
 
@@ -72,11 +76,9 @@ For a disjoint belonging test, say that `∈` can never yield `true` or that `�
 
 ## 5. Implementation testing
 
-Add `_expect_warning(code: string)` as a `pub final` binding in the [testing bootstrap](../../../lib/chirp/boot/05_testing.chirp). Under `--test`, each call records one expected warning with the given diagnostic code. Outside `--test`, the directive validates its argument and completes without a value, following the existing [harness directives](../../../tests/conformance/README.md#harness-directives-libchirpboot05_testingchirp).
+Warning reporting, `_expect_warning`, `chirp-run-report/v4`, and per-span deduplication are specified in [Diagnostic warnings](warnings.md).
 
-Carry warnings separately from traps and bump the `--run-report` schema from `chirp-run-report/v3` to `chirp-run-report/v4`. Emit warning diagnostics with `"kind": "warning"` and a stable `"code"` field on both successful and failed runs, and include `"expected_warnings"` in the `"expectations"` event. Warnings do not affect the reported run outcome or exit code. The conformance runner checks recorded expectations against the completed report so a warning can match even if analysis emitted it before the directive ran. Each expectation requires a distinct warning with the same code. Match independently of rendered message text, diagnostic order, and the run outcome. A missing warning fails the fixture through the harness.
-
-Use `disjoint-natures` for the warnings in this proposal. In the in-tree implementation suite, use a one-site fixture for each of the four operators (plus an empty-extension belonging case such as `x ∈ {}`) and check both the warning and the ordinary Boolean result. Verify warning absence at the report level for call-site specialization, invocation-specific captures, an open trait's current lack of an implementation, unreachable comparisons, a right operand that may yield a non-set, and a refinement invalidated by reassignment (both before the comparison and within `lhs` before `rhs`). Verify that repeated evaluation of one site produces at most one warning. Add runner coverage for a missing or mismatched warning and for repeated expectations that require distinct diagnostics. These implementation tests exercise warning emission when enabled. Language conformance permits implementations to omit the warning.
+Use `disjoint-natures` for the warnings in this proposal. In the in-tree implementation suite, use a one-site fixture for each of the four operators (plus an empty-extension belonging case such as `x ∈ {}`) and check both the warning and the ordinary Boolean result. Verify warning absence at the report level for call-site specialization, invocation-specific captures, an open trait's current lack of an implementation, unreachable comparisons, a right operand that may yield a non-set, and a refinement invalidated by reassignment (both before the comparison and within `lhs` before `rhs`). Verify that repeated evaluation of one site produces at most one warning. These implementation tests exercise warning emission when enabled. Language conformance permits implementations to omit the warning.
 
 ```chirp
 _expect_warning("disjoint-natures");
