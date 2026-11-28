@@ -51,7 +51,7 @@ let pub Span = struct {
 };
 
 // Any record or struct-value carrying a valid `Span` satisfies this shape.
-let pub Spanned = has {
+let pub Spanned = shape {
     span: Span,
 };
 
@@ -60,7 +60,7 @@ let pub span_len(item: Spanned): u64 => item.span.end - item.span.start;
 let pub TokenKind = enum {
     // Keywords
     Let, Pub, Mut, Final,
-    Struct, Enum, Has, Fn, Mutual, Trait, Impl,
+    Struct, Enum, Shape, Fn, Sig, Rec, Trait, Impl,
     Do, If, Else, Match,
     For, While, Break, Continue, Return,
 
@@ -204,9 +204,10 @@ let classify_word(word: string): TokenKind match (word) {
     "final"       -> TokenKind.Final,
     "struct"      -> TokenKind.Struct,
     "enum"        -> TokenKind.Enum,
-    "has"         -> TokenKind.Has,
+    "shape"       -> TokenKind.Shape,
     "fn"          -> TokenKind.Fn,
-    "mutual"      -> TokenKind.Mutual,
+    "sig"         -> TokenKind.Sig,
+    "rec"         -> TokenKind.Rec,
     "trait"       -> TokenKind.Trait,
     "impl"        -> TokenKind.Impl,
     "do"          -> TokenKind.Do,
@@ -223,7 +224,7 @@ let classify_word(word: string): TokenKind match (word) {
     "_union"      -> TokenKind.Union,
     "_inter"      -> TokenKind.Intersect,
     "_subseteq"   -> TokenKind.SubsetEq,
-    "_subset"     -> TokenKind.Subset,
+    "_subset"    -> TokenKind.Subset,
     _any          => TokenKind.Ident,
 }
 

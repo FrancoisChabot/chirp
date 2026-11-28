@@ -12,21 +12,21 @@ So...
 
 Chirp is a set-theoretic programming language based on two ideas:
 
-- What a value *is* (its nature, as in `1` is an integer, `true` is a boolean, etc...) and what a binding (a variable, function argument, etc...) *allows* (its constraint) are separate things.
-- Being a set is a trait (in the rust sense of the word).
+- What a value *is*  and what a variable/argument *allows* are separate things.
+- Being a set is a trait.
 
 These two ideas are all chirp needs to be an "everything-is-a-value" language that can (in principle at least, we aren't there yet) compile down to C-equivalent code.
 
-And Chirp takes everything-is-a-value *very* seriously. For example, binding constraints are expressions that must return a set. But since being a set is a *trait*, one that natures, traits, ranges, shapes, enumerations, set-combining operators, etc... all implement, you get to use all of them there naturally. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
+And Chirp takes everything-is-a-value *very* seriously. For example, constraints are expressions that must return a set. Anything value that qualifies as a set is fair game. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
 
 How does that make sense in a language that wants to compile one day? The trick is that the compiler is first and foremost an interpreter. You can stage the runtime data structures dynamically and then freeze that environment into a static program and emit a subset of it to compiled code. All this is done in one fell swoop, using a single consistent language.
 
 ## Current State
 
-- The fundamental data model is looking good for the functional and pseudo-functional parts of the language.
-  - pseudo-functional as in local mutable variables are in, messing with memory/FFI is not.
-- The baseline syntax is pretty much solid as far as directly mapping the underlying model.
-- Once all the current set of proposals are integrated, we should be very close to a v0.1 syntax.
+- The fundamental data model is looking good for the most part.
+  - Messing with memory and FFI are not part of it yet.
+- The baseline syntax is pretty solid.
+  - Once all the current set of proposals are integrated, we should be very close to a v0.1 syntax.
 - The Rust interpreter *works* for the current spec of Dynamic Chirp. We'll try to keep them 1-to-1 aligned from now on.
 - Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
 - The stdlib is currently non-existent.
@@ -52,7 +52,7 @@ for (v ∈ 1..=100) {
 Set algebra works anywhere a constraint does:
 
 ```chirp
-let nonzero  = int \ {0};
+let nonzero  = int ∩ !=0;   // !=0 is "the set of all values not equal to 0:
 let safe_div(num: int, den: nonzero) => num / den;
 ```
 
