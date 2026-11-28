@@ -2,7 +2,7 @@
 
 ## Conformance Test Runner (`test_conformance.py`)
 
-`scripts/test_conformance.py` executes the `.chirp` conformance suite in [tests/conformance/](../tests/conformance/README.md) against a `chirp` executable using `--test --run-report <path>` (`chirp-run-report/v3`).
+`scripts/test_conformance.py` executes the `.chirp` conformance suite in [tests/conformance/](../tests/conformance/README.md) against a `chirp` executable using `--test --run-report <path>` (`chirp-run-report/v4`).
 
 ### Usage
 

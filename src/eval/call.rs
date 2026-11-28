@@ -1263,6 +1263,16 @@ fn invoke_native(
             }
             Ok(Completion::NoValue)
         }
+        NativeId::TestingExpectWarning => {
+            let Some(Value::String(s)) = rec.0.get("code") else {
+                return Err(eval.trap_error("`_expect_warning` requires a string", span));
+            };
+            if eval.config.testing_enabled {
+                eval.expectations.has_expectations = true;
+                eval.expectations.expected_warnings.push(s.to_string());
+            }
+            Ok(Completion::NoValue)
+        }
         NativeId::TestingInjectStdin => {
             let Some(Value::String(s)) = rec.0.get("text") else {
                 return Err(eval.trap_error("`_inject_stdin` requires a string", span));

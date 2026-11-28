@@ -10,7 +10,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-pub use diag::{SourceMap, Trap, TrapKind};
+pub use diag::{SourceMap, Span, Trap, TrapKind, Warning};
 use eval::{Completion, Evaluator};
 use syntax::{lex, parse};
 
@@ -193,6 +193,7 @@ pub struct Expectations {
     pub expected_stderr: Option<String>,
     pub expected_exit: Option<u8>,
     pub expect_test_failure: bool,
+    pub expected_warnings: Vec<String>,
     pub expectation_checks: usize,
     pub has_expectations: bool,
 }
@@ -241,6 +242,20 @@ impl Engine {
 
     pub fn expectations(&self) -> &Expectations {
         &self.evaluator.expectations
+    }
+
+    pub fn warnings(&self) -> &[Warning] {
+        &self.evaluator.warnings
+    }
+
+    pub fn emit_warning(
+        &mut self,
+        phase: &'static str,
+        code: impl Into<String>,
+        message: impl Into<String>,
+        span: Option<Span>,
+    ) {
+        self.evaluator.emit_warning(phase, code, message, span);
     }
 
     pub fn seed_core_prelude(&mut self) {

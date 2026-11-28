@@ -269,3 +269,42 @@ impl fmt::Display for Trap {
 }
 
 impl std::error::Error for Trap {}
+
+/// A non-fatal diagnostic warning emitted during evaluation or analysis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    pub phase: &'static str,
+    pub code: String,
+    pub message: String,
+    pub span: Option<Span>,
+}
+
+impl Warning {
+    pub fn new(
+        phase: &'static str,
+        code: impl Into<String>,
+        message: impl Into<String>,
+        span: Option<Span>,
+    ) -> Self {
+        Self {
+            phase,
+            code: code.into(),
+            message: message.into(),
+            span,
+        }
+    }
+
+    /// Formats the warning for stderr when `--run-report` is not requested.
+    pub fn render(&self, sources: &SourceMap) -> String {
+        if let Some(span) = self.span {
+            format!(
+                "{}: warning[{}]: {}",
+                sources.format_location(span),
+                self.code,
+                self.message
+            )
+        } else {
+            format!("warning[{}]: {}", self.code, self.message)
+        }
+    }
+}

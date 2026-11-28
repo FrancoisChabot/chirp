@@ -86,6 +86,9 @@ pub struct Evaluator {
     pub belongs_depth: usize,
     /// Dynamic test expectations recorded by `05_testing.chirp` directives when `testing_enabled` is set.
     pub expectations: Expectations,
+    /// Non-fatal diagnostic warnings collected during execution, deduplicated by `(code, span)`.
+    pub warnings: Vec<crate::diag::Warning>,
+    seen_warnings: HashSet<(String, Option<Span>)>,
 }
 
 impl Evaluator {
@@ -109,6 +112,23 @@ impl Evaluator {
             mint_finite_result_def: None,
             belongs_depth: 0,
             expectations: Expectations::default(),
+            warnings: Vec::new(),
+            seen_warnings: HashSet::new(),
+        }
+    }
+
+    /// Records a warning if `(code, span)` has not already been emitted in this run.
+    pub fn emit_warning(
+        &mut self,
+        phase: &'static str,
+        code: impl Into<String>,
+        message: impl Into<String>,
+        span: Option<Span>,
+    ) {
+        let code = code.into();
+        if self.seen_warnings.insert((code.clone(), span)) {
+            self.warnings
+                .push(crate::diag::Warning::new(phase, code, message, span));
         }
     }
 

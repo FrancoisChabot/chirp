@@ -19,7 +19,7 @@ registry_lock = threading.Lock()
 runner_counter = 0
 counter_lock = threading.Lock()
 DEFAULT_TIMEOUT_SECONDS = 15 if os.name == "nt" else 5
-EXPECTED_REPORT_SCHEMA = "chirp-run-report/v3"
+EXPECTED_REPORT_SCHEMA = "chirp-run-report/v4"
 
 # ANSI Escape Codes for Colors
 COLOR_GREEN = "\033[92m"
@@ -82,6 +82,8 @@ def run_test(chirp_bin, file_path, tests_dir, timeout_seconds):
     expected_stderr = None
     override_exit = None
     expect_test_failure = False
+    expected_warnings = []
+    report_error = None
 
     try:
         result = subprocess.run(
@@ -94,6 +96,7 @@ def run_test(chirp_bin, file_path, tests_dir, timeout_seconds):
             timeout=timeout_seconds,
         )
         report = {"diagnostics": [], "schema": None, "outcome": None}
+        stage = 0
         if os.path.exists(report_path):
             with open(report_path, "r", encoding="utf-8") as f:
                 for line in f:
@@ -101,19 +104,35 @@ def run_test(chirp_bin, file_path, tests_dir, timeout_seconds):
                     if not line:
                         continue
                     event = json.loads(line)
-                    if "schema" in event:
+                    if stage == 0 and "schema" in event:
                         report["schema"] = event["schema"]
-                    elif event.get("event") == "diagnostic":
+                        stage = 1
+                    elif stage == 1 and event.get("event") == "diagnostic":
                         report["diagnostics"].append(event)
-                    elif event.get("event") == "outcome":
-                        report["outcome"] = event.get("outcome")
-                    elif event.get("event") == "expectations":
+                    elif stage == 1 and event.get("event") == "expectations":
                         expected_stdout = event.get("expected_stdout")
                         expected_stderr = event.get("expected_stderr")
                         override_exit = event.get("expected_exit")
                         expect_test_failure = event.get("expect_test_failure", False)
-                    elif event.get("event") == "expectation_checks":
+                        raw_warnings = event.get("expected_warnings")
+                        if not isinstance(raw_warnings, list) or not all(
+                            isinstance(w, str) for w in raw_warnings
+                        ):
+                            report_error = "Invalid expected_warnings in run report"
+                            break
+                        expected_warnings = raw_warnings
+                        stage = 2
+                    elif stage == 2 and event.get("event") == "expectation_checks":
                         report["expectation_checks"] = event.get("count", 0)
+                        stage = 3
+                    elif stage == 3 and event.get("event") == "outcome":
+                        report["outcome"] = event.get("outcome")
+                        stage = 4
+                    else:
+                        report_error = f"Unexpected or out-of-order run report event at stage {stage}: {event!r}"
+                        break
+        if report_error is None and stage != 4:
+            report_error = "Incomplete run report"
     except json.JSONDecodeError as e:
         return False, f"Could not read run report: {e}", expect_test_failure, runner_id
     except subprocess.TimeoutExpired:
@@ -137,6 +156,8 @@ def run_test(chirp_bin, file_path, tests_dir, timeout_seconds):
         failures.append(
             f"Report schema mismatch: expected {EXPECTED_REPORT_SCHEMA!r}, got {report.get('schema')!r}"
         )
+    elif report_error is not None:
+        failures.append(report_error)
 
     if actual_exit != expected_exit:
         failures.append(
@@ -163,6 +184,17 @@ def run_test(chirp_bin, file_path, tests_dir, timeout_seconds):
         failures.append(
             f"Stderr mismatch:\n  Expected: {safe_repr(expected_stderr)}\n  Actual:   {safe_repr(actual_stderr)}"
         )
+
+    available_warnings = [
+        d.get("code")
+        for d in report["diagnostics"]
+        if d.get("kind") == "warning" and isinstance(d.get("code"), str)
+    ]
+    for expected_code in expected_warnings:
+        if expected_code in available_warnings:
+            available_warnings.remove(expected_code)
+        else:
+            failures.append(f"Missing expected warning: {expected_code!r}")
 
     if failures:
         return False, "\n".join(failures), expect_test_failure, runner_id

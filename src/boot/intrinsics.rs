@@ -686,6 +686,12 @@ pub fn resolve_boot_intrinsic(
         "testing.expect_test_failure" => {
             native_fn(NativeId::TestingExpectTestFailure, 64, &[], &[])
         }
+        "testing.expect_warning" => native_fn(
+            NativeId::TestingExpectWarning,
+            66,
+            &[("code", Value::Nature(Nature::String))],
+            &[],
+        ),
         "testing.inject_stdin" => native_fn(
             NativeId::TestingInjectStdin,
             65,

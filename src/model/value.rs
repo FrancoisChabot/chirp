@@ -85,6 +85,7 @@ pub enum NativeId {
     TestingExpectStderr,
     TestingExpectExit,
     TestingExpectTestFailure,
+    TestingExpectWarning,
     TestingInjectStdin,
 
     BuiltinSetBelongs,
@@ -110,6 +111,7 @@ impl NativeId {
             | NativeId::TestingExpectStderr
             | NativeId::TestingExpectExit
             | NativeId::TestingExpectTestFailure
+            | NativeId::TestingExpectWarning
             | NativeId::TestingInjectStdin => false,
 
             NativeId::ComputeInvoke => false, // depends on target callable
@@ -196,6 +198,7 @@ impl NativeId {
                 | NativeId::TestingExpectStderr
                 | NativeId::TestingExpectExit
                 | NativeId::TestingExpectTestFailure
+                | NativeId::TestingExpectWarning
                 | NativeId::TestingInjectStdin
         )
     }
@@ -264,6 +267,7 @@ impl NativeId {
             NativeId::TestingExpectStderr => "_expect_stderr",
             NativeId::TestingExpectExit => "_expect_exit",
             NativeId::TestingExpectTestFailure => "_expect_test_failure",
+            NativeId::TestingExpectWarning => "_expect_warning",
             NativeId::TestingInjectStdin => "_inject_stdin",
             NativeId::BuiltinSetBelongs => "builtin_set.belongs",
             NativeId::BuiltinSetBelongsRange => "builtin_set.belongs_range",

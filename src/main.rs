@@ -8,7 +8,9 @@ use std::rc::Rc;
 
 use chirp::diag::json_quote;
 use chirp::syntax::{ast, format_text, lex, parse, ModuleId};
-use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, StdIo, TrapKind};
+use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, Span, StdIo, TrapKind};
+
+mod test_cmd;
 
 struct CliArgs {
     file: Option<PathBuf>,
@@ -113,11 +115,12 @@ fn print_usage() {
     eprintln!(
         "Usage: chirp [OPTIONS] <file> | -e <code>\n\
          \x20      chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
+         \x20      chirp test [OPTIONS] [<path>...]\n\
          \n\
          Options:\n\
          \x20 -e, --eval <code>      Execute inline Chirp source\n\
          \x20 --test                 Enable test harness directives (`_expect*`, `_inject_stdin`)\n\
-         \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v3`) to <path>\n\
+         \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v4`) to <path>\n\
          \x20 --tokens               Print lexed token stream and exit\n\
          \x20 --ast-dump             Print parsed AST and exit\n\
          \x20 --no-boot              Skip loading lib/chirp/boot/\n\
@@ -283,13 +286,30 @@ fn run_fmt(args: impl Iterator<Item = String>) {
 struct ReportDiagnostic {
     phase: &'static str,
     kind: String,
+    code: Option<String>,
     message: String,
     file: String,
+    span: Option<Span>,
+}
+
+fn format_report_span(span: Option<Span>, sources: Option<&SourceMap>) -> String {
+    let (Some(sp), Some(sm)) = (span, sources) else {
+        return "null".to_string();
+    };
+    let Some(file) = sm.get(sp.file) else {
+        return "null".to_string();
+    };
+    let (start_line, start_col) = file.line_col(sp.start);
+    let (end_line, end_col) = file.line_col(sp.end);
+    format!(
+        "{{\"start\": {{\"line\": {start_line}, \"column\": {start_col}}}, \"end\": {{\"line\": {end_line}, \"column\": {end_col}}}}}"
+    )
 }
 
 fn write_run_report(
     report_path: &Path,
     diagnostics: &[ReportDiagnostic],
+    sources: Option<&SourceMap>,
     expectations: &Expectations,
     outcome: &str,
 ) -> Result<(), String> {
@@ -297,10 +317,16 @@ fn write_run_report(
         .map_err(|e| format!("could not write run report {}: {e}", report_path.display()))?;
 
     let mut buf = String::new();
-    buf.push_str("{\"schema\": \"chirp-run-report/v3\"}\n");
+    buf.push_str("{\"schema\": \"chirp-run-report/v4\"}\n");
     for d in diagnostics {
+        let code_json = d
+            .code
+            .as_deref()
+            .map(json_quote)
+            .unwrap_or_else(|| "null".to_string());
+        let span_json = format_report_span(d.span, sources);
         buf.push_str(&format!(
-            "{{\"event\": \"diagnostic\", \"phase\": {}, \"kind\": {}, \"message\": {}, \"file\": {}}}\n",
+            "{{\"event\": \"diagnostic\", \"phase\": {}, \"kind\": {}, \"code\": {code_json}, \"message\": {}, \"file\": {}, \"span\": {span_json}}}\n",
             json_quote(d.phase),
             json_quote(&d.kind),
             json_quote(&d.message),
@@ -327,8 +353,14 @@ fn write_run_report(
     } else {
         "false"
     };
+    let exp_warnings = expectations
+        .expected_warnings
+        .iter()
+        .map(|w| json_quote(w))
+        .collect::<Vec<_>>()
+        .join(", ");
     buf.push_str(&format!(
-        "{{\"event\": \"expectations\", \"expected_stdout\": {exp_stdout}, \"expected_stderr\": {exp_stderr}, \"expected_exit\": {exp_exit}, \"expect_test_failure\": {exp_xfail}}}\n"
+        "{{\"event\": \"expectations\", \"expected_stdout\": {exp_stdout}, \"expected_stderr\": {exp_stderr}, \"expected_exit\": {exp_exit}, \"expect_test_failure\": {exp_xfail}, \"expected_warnings\": [{exp_warnings}]}}\n"
     ));
     buf.push_str(&format!(
         "{{\"event\": \"expectation_checks\", \"count\": {}}}\n",
@@ -344,9 +376,16 @@ fn write_run_report(
 }
 
 fn main() {
-    if env::args().nth(1).as_deref() == Some("fmt") {
-        run_fmt(env::args().skip(2));
-        return;
+    match env::args().nth(1).as_deref() {
+        Some("fmt") => {
+            run_fmt(env::args().skip(2));
+            return;
+        }
+        Some("test") => {
+            test_cmd::run_test_cmd(env::args().skip(2));
+            return;
+        }
+        _ => {}
     }
 
     let cli = match parse_args() {
@@ -423,12 +462,18 @@ fn main() {
                 let diag = ReportDiagnostic {
                     phase: "boot",
                     kind: trap.kind.to_string(),
+                    code: None,
                     message: trap.message.clone(),
                     file: String::new(),
+                    span: trap.span,
                 };
-                if let Err(err) =
-                    write_run_report(report_path, &[diag], &Expectations::default(), "boot_failure")
-                {
+                if let Err(err) = write_run_report(
+                    report_path,
+                    &[diag],
+                    None,
+                    &Expectations::default(),
+                    "boot_failure",
+                ) {
                     eprintln!("error: {err}");
                 }
             }
@@ -448,6 +493,25 @@ fn main() {
     };
 
     let mut diagnostics = Vec::new();
+    for w in engine.warnings() {
+        if cli.run_report.is_none() {
+            eprintln!("{}", w.render(engine.sources()));
+        }
+        let warn_file = w
+            .span
+            .and_then(|sp| engine.sources().get(sp.file))
+            .map(|f| f.name.clone())
+            .unwrap_or_else(|| target_name.clone());
+        diagnostics.push(ReportDiagnostic {
+            phase: w.phase,
+            kind: "warning".to_string(),
+            code: Some(w.code.clone()),
+            message: w.message.clone(),
+            file: warn_file,
+            span: w.span,
+        });
+    }
+
     let (outcome_str, exit_code) = match run_res {
         Ok(outcome) => {
             if let Some(val) = outcome.last_value {
@@ -478,17 +542,23 @@ fn main() {
             diagnostics.push(ReportDiagnostic {
                 phase: phase_str,
                 kind: pe.trap.kind.to_string(),
+                code: None,
                 message: pe.trap.message,
                 file: diag_file,
+                span: pe.trap.span,
             });
             (outcome_str, code)
         }
     };
 
     if let Some(report_path) = &cli.run_report {
-        if let Err(err) =
-            write_run_report(report_path, &diagnostics, engine.expectations(), outcome_str)
-        {
+        if let Err(err) = write_run_report(
+            report_path,
+            &diagnostics,
+            Some(engine.sources()),
+            engine.expectations(),
+            outcome_str,
+        ) {
             eprintln!("error: {err}");
             process::exit(1);
         }
