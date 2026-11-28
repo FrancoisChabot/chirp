@@ -108,7 +108,10 @@ fn cyclic_interface_resolution_api_trap() {
         result_constraint: None,
         body,
     });
-    let tr = Rc::new(chirp::model::Trait { factory: comp });
+    let tr = Rc::new(chirp::model::Trait {
+        origin: OriginId::Builtin(997),
+        factory: comp,
+    });
     engine
         .evaluator
         .registry

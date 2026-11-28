@@ -81,11 +81,12 @@ Describe fixed slot constraints, whole-record predicate clauses, and defaults, r
 
 (N.B. Draft rules relocated from the data model's Shapes section, to be cleaned up:)
 
-- In a `shape` or `struct` declaration, each field or slot constraint expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a set. Field and slot identifiers introduce no bindings in that surrounding scope.
+- In a `shape` or `struct` declaration, each field or slot constraint expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a set. Field and slot identifiers introduce no bindings in that surrounding scope. In a `struct` declaration, each present default expression is evaluated once in declaration order in the surrounding scope after all slot constraints have been evaluated.
 - A final `| predicate` clause attaches the whole-record predicate:
   - It is a predicate that captures free outer bindings by value when the shape or struct-definition is created.
   - Within it, each declared field or slot name binds the corresponding field or member of the candidate value, regardless of declaration order, shadowing outer names.
   - The whole-record predicate has a stable origin at the declaration site and uses ordinary computation sameness.
+- `shape { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `sig(...)` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
 
 ### Enums
 

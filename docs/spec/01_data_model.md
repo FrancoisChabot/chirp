@@ -33,12 +33,12 @@ A *value* is the unit of data in Chirp.
 
 *Values* whose *sameness* is governed by origin and components share the same logic:
 
-- *Origin* identifies the definition from which the *value* arises.
+- *Origin* identifies the definition from which the *value* arises. *Struct-definitions*, *enum-definitions*, and *traits* each carry a *value* of the built-in *origin nature* as their *origin*.
 - Each *nature* specifies which components participate in the comparison.
 - Two such *values* are the *same* if and only if their *origins* are the *same* and their corresponding components are the *same*.
 
 > [!Note]
-> What constitutes an *origin* and when two *origins* are the *same* is determined by the language layers above the data model (e.g. syntactic definition sites).
+> Distinct kinds of *natures* (such as *struct-definitions* and *enum-definitions*) remain disjoint even when constructed with the *same* *origin* token. Likewise, *traits* have the *trait nature* and are never the *same* as any *nature*.
 
 ## Computations
 
@@ -282,6 +282,13 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 #### Computations
 
 - Its *values* are exactly all *computations* (see [Computations](#computations)).
+
+#### Origins
+
+- Its *values* are opaque, unforgeable *origin* tokens identifying either a syntactic definition site or a distinct minting event.
+- Two *origins* are the *same* if and only if they identify the same syntactic definition site or the same minting event. Distinct syntactic definition sites and distinct minting events yield *origins* that are never the *same*.
+- *Sameness* on *origins* is *pure*, always terminates, and never depends on the *trait registry*.
+- *Origins* have no surface literal syntax and are created only as implicit definition-site tokens or via `_mint_origin`.
 
 ### Set natures
 

@@ -183,9 +183,37 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
     })
 }
 
+pub fn fresh_origin_sentinel() -> Value {
+    Value::FiniteValue(Rc::new(crate::model::FiniteValue {
+        nature: Rc::new(crate::model::FiniteNature {
+            id: crate::model::MintId::FRESH_ORIGIN_SENTINEL,
+            count: 1,
+        }),
+        index: 0,
+    }))
+}
+
+pub fn absent_invariant_sentinel() -> Value {
+    Value::FiniteValue(Rc::new(crate::model::FiniteValue {
+        nature: Rc::new(crate::model::FiniteNature {
+            id: crate::model::MintId::ABSENT_INVARIANT_SENTINEL,
+            count: 1,
+        }),
+        index: 0,
+    }))
+}
+
+pub fn origin_param_constraint() -> Value {
+    Value::ComposedSet(Rc::new(crate::model::ComposedSet::Union(
+        Value::Nature(Nature::Origin),
+        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![fresh_origin_sentinel()]))),
+    )))
+}
+
 /// Initializes intrinsic `_Set` and `_Callable` traits and their non-overridable built-in implementations.
 pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
     let set_trait = Rc::new(Trait {
+        origin: OriginId::INTRINSIC_SET_TRAIT,
         factory: native_comp(
             NativeId::IntrinsicSetInterfaceFactory,
             OriginId::INTRINSIC_SET_FACTORY,
@@ -193,6 +221,7 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
         ),
     });
     let callable_trait = Rc::new(Trait {
+        origin: OriginId::INTRINSIC_CALLABLE_TRAIT,
         factory: native_comp(
             NativeId::IntrinsicCallableInterfaceFactory,
             OriginId::INTRINSIC_CALLABLE_FACTORY,
@@ -412,6 +441,39 @@ pub fn resolve_boot_intrinsic(
             native_fn(NativeId::NaturesIsStructNature, 14, &[("v", nat.clone())], &[])
         }
         "natures.list" => Value::Nature(Nature::List),
+        "natures.origin" => Value::Nature(Nature::Origin),
+        "origins.mint" => native_fn(NativeId::OriginsMint, 81, &[], &[]),
+        "shapes.make" => native_fn(
+            NativeId::ShapesMake,
+            82,
+            &[
+                ("fields", Value::Nature(Nature::Record)),
+                ("invariant", u.clone()),
+            ],
+            &[("invariant", absent_invariant_sentinel())],
+        ),
+        "natures.make_struct" => native_fn(
+            NativeId::NaturesMakeStruct,
+            83,
+            &[
+                ("shape", Value::Nature(Nature::Shape)),
+                ("defaults", Value::Nature(Nature::Record)),
+                ("origin", origin_param_constraint()),
+            ],
+            &[
+                ("defaults", Value::Record(Rc::new(Record::empty()))),
+                ("origin", fresh_origin_sentinel()),
+            ],
+        ),
+        "natures.make_enum" => native_fn(
+            NativeId::NaturesMakeEnum,
+            84,
+            &[
+                ("symbols", set_c.clone()),
+                ("origin", origin_param_constraint()),
+            ],
+            &[("origin", fresh_origin_sentinel())],
+        ),
         "natures.construction_args" => native_fn(
             NativeId::NaturesConstructionArgs,
             15,
@@ -442,7 +504,15 @@ pub fn resolve_boot_intrinsic(
                 .clone()
                 .expect("intrinsic `_Callable` trait must be initialized"),
         ),
-        "traits.make" => native_fn(NativeId::TraitsMake, 18, &[("factory", u.clone())], &[]),
+        "traits.make" => native_fn(
+            NativeId::TraitsMake,
+            18,
+            &[
+                ("factory", u.clone()),
+                ("origin", origin_param_constraint()),
+            ],
+            &[("origin", fresh_origin_sentinel())],
+        ),
         "traits.interface" => {
             native_fn(NativeId::TraitsInterface, 19, &[("trait", tr.clone())], &[])
         }

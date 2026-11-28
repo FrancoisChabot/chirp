@@ -9,6 +9,13 @@ use crate::syntax::OriginId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MintId(pub u64);
 
+impl MintId {
+    /// Reserved internal finite-nature ID for the private `<fresh>` origin sentinel.
+    pub const FRESH_ORIGIN_SENTINEL: MintId = MintId(u64::MAX);
+    /// Reserved internal finite-nature ID for the private `<absent>` invariant sentinel.
+    pub const ABSENT_INVARIANT_SENTINEL: MintId = MintId(u64::MAX - 1);
+}
+
 /// A `struct` definition nature.
 #[derive(Debug, Clone)]
 pub struct StructDef {
@@ -43,6 +50,7 @@ pub enum Nature {
     Nature,
     Trait,
     Computation,
+    Origin,
     List,
     Tuple(usize),
 
@@ -116,6 +124,7 @@ impl fmt::Display for Nature {
             Nature::Nature => write!(f, "_nature"),
             Nature::Trait => write!(f, "_trait"),
             Nature::Computation => write!(f, "_lambda"),
+            Nature::Origin => write!(f, "_origin"),
             Nature::List => write!(f, "_list"),
             Nature::Tuple(n) => write!(f, "_tuple({n})"),
             Nature::EnumeratedSet => write!(f, "_enumerated_set"),

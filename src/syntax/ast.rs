@@ -13,6 +13,8 @@ pub enum OriginId {
     Ast { module: ModuleId, node: u32 },
     /// Built-in / internal origin tag.
     Builtin(u32),
+    /// Dynamically minted origin token (`_mint_origin()` or omitted `origin` in nominal factory).
+    Minted(u64),
 }
 
 impl OriginId {
@@ -23,6 +25,8 @@ impl OriginId {
     pub const INTRINSIC_CALLABLE_FACTORY: OriginId = OriginId::Builtin(5);
     pub const INTRINSIC_CALLABLE_INTERFACE: OriginId = OriginId::Builtin(6);
     pub const INTRINSIC_CALLABLE_INVOKE_PRED: OriginId = OriginId::Builtin(7);
+    pub const INTRINSIC_SET_TRAIT: OriginId = OriginId::Builtin(8);
+    pub const INTRINSIC_CALLABLE_TRAIT: OriginId = OriginId::Builtin(9);
 }
 
 #[derive(Debug, Clone)]
@@ -206,6 +210,7 @@ pub struct SignatureParam {
 
 #[derive(Debug, Clone)]
 pub struct TraitDef {
+    pub trait_origin: OriginId,
     pub factory_origin: OriginId,
     pub struct_origin: OriginId,
     pub self_param: String,
@@ -543,6 +548,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
         }
         ExprKind::TraitDef(td) => {
             let TraitDef {
+                trait_origin,
                 factory_origin,
                 struct_origin,
                 self_param,
@@ -551,7 +557,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 free_vars,
             } = td.as_ref();
             out.push_str(&format!(
-                "TraitDef(factory={factory_origin:?}, struct={struct_origin:?}, self={self_param}, free={free_vars:?})\n"
+                "TraitDef(trait={trait_origin:?}, factory={factory_origin:?}, struct={struct_origin:?}, self={self_param}, free={free_vars:?})\n"
             ));
             for s in slots {
                 indent(depth + 1, out);
@@ -736,6 +742,7 @@ impl fmt::Display for OriginId {
         match self {
             OriginId::Ast { module, node } => write!(f, "m{}:n{node}", module.0),
             OriginId::Builtin(id) => write!(f, "builtin#{id}"),
+            OriginId::Minted(id) => write!(f, "origin#{id}"),
         }
     }
 }

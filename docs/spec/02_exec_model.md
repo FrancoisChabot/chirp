@@ -254,6 +254,52 @@ Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Derefere
   2. `v`'s *nature* MUST *implement* `_Indexable`, and `can_index(self=v, index=k)` MUST yield `true`.
   3. *Invoke* that *nature*'s `index` on `{self = v, index = k}` and yield the resulting *value*.
 
+## Definition factories and origins
+
+### Minting origins (`_mint_origin`)
+
+Evaluating `_mint_origin()`:
+
+- Takes no arguments (`param_space` is `shape {}`, `param_defaults` is `{}`).
+- Yields a fresh *value* of the *origin nature* distinct from every previously existing or future *origin*.
+- Produces a generative *side-effect* on the execution environment. `_mint_origin` is NOT *pure* and MUST NOT be called in any context requiring *purity* (such as a *predicate* or a *trait*'s *interface factory*).
+
+### Intrinsic factory operations
+
+The execution model provides the following intrinsic definition-factory operations. Each nominal factory accepts an optional `origin` deduplication token whose default is a private internal *fresh-origin sentinel* (distinct from every *origin* *value*); `_make_shape` likewise uses a private internal *absent-invariant sentinel* (distinct from every *callable*) as the default for its optional `invariant` parameter.
+
+#### `_make_shape(fields, invariant = <absent>)`
+
+- `fields` MUST be a *record*. Every field *value* in `fields` MUST be a *set*.
+- If `invariant` is not the absent sentinel:
+  - Let `base_shape` be the *shape* with `fields` and no *whole-record predicate*.
+  - `invariant` MUST be a *predicate* whose *parameter space* is the *same* *shape* as `base_shape` (see [Shapes](01_data_model.md#shapes)).
+- Yields the *shape* (of *nature* `_shape`) with the declared fields and *constraints* of `fields`, and with `invariant` as its *whole-record predicate* when supplied (or no *whole-record predicate* when omitted).
+- *Pure* (may perform *pure* registry reads when establishing that `invariant` is a *predicate*).
+
+#### `_make_struct(shape, defaults = _empty_record, origin = <fresh>)`
+
+- `shape` MUST have intrinsic *nature* `_shape`.
+- `defaults` MUST be a *record*.
+  - Every key in `defaults` MUST name a declared field of `shape`.
+  - Every *value* in `defaults` MUST *belong* to its corresponding field's *constraint* in `shape`, establishing [registry stability](#registry-stability-of-constraints) when the *trait registry* is open.
+- Origin resolution:
+  - If `origin` is the fresh sentinel, mint a fresh *origin* (producing a generative *side-effect*, so this invocation is NOT *pure*).
+  - Otherwise, `origin` MUST have intrinsic *nature* `_origin`; use `origin` directly (no *side-effect*; *pure* with respect to origin creation).
+- Yields the *struct-definition* (of *nature* `_nature`, *belonging* to `_struct_nature`) with `(origin, shape, defaults)`.
+
+#### `_make_enum(symbols, origin = <fresh>)`
+
+- `symbols` MUST be a *set* that is established finite and enumerable (`_is_finite(symbols)` and `_is_enumerable(symbols)` both hold), whose elements all *belong* to `_label` (`symbols ⊆ _label`), and whose extension is registry-stable when the *trait registry* is open.
+- Origin resolution follows the same rule as `_make_struct`: omitting `origin` mints a fresh *origin* (impure generative *side-effect*); supplying `origin ∈ _origin` uses it directly (*pure*).
+- Yields the *enum-definition* (of *nature* `_nature`) with `(origin, symbols)`. When `symbols` is *coextensive* with `{}`, yields an empty *enum-definition* with no *values*.
+
+#### `_make_trait(factory, origin = <fresh>)`
+
+- `factory` MUST be a *pure* *value producer* whose *parameter space* is a one-field *shape* accepting every *nature* with no *whole-record predicate* (matching [Traits](01_data_model.md#traits)).
+- Origin resolution follows the same rule as `_make_struct`: omitting `origin` mints a fresh *origin* (impure generative *side-effect*); supplying `origin ∈ _origin` uses it directly (*pure*).
+- Yields the *trait* (of *nature* `_trait`) with `(origin, factory)`.
+
 ## Establishing facts
 
 When a rule requires establishing a fact, an implementation MAY use any sound proof. Every implementation MUST recognize the proofs required by the proof floor defined by higher layers. Replacing a prescribed evaluation with a proof MUST preserve its observable behavior, including side effects, divergence, **panic**, and **error**.

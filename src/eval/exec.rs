@@ -368,7 +368,10 @@ impl Evaluator {
             body,
         });
         Ok(Completion::Value(Value::Trait(Rc::new(
-            crate::model::Trait { factory: comp },
+            crate::model::Trait {
+                origin: td.trait_origin,
+                factory: comp,
+            },
         ))))
     }
 
@@ -1376,7 +1379,6 @@ impl Evaluator {
         predicate: Option<&PredicateClause>,
     ) -> EvalResult {
         let mut field_map = BTreeMap::new();
-        let mut defaults_map = BTreeMap::new();
         for s in slots {
             if field_map.contains_key(&s.name) {
                 return Err(self.trap_error(
@@ -1386,10 +1388,15 @@ impl Evaluator {
             }
             let c = self.eval_value(&s.constraint)?;
             sets::require_set(self, &c, Some(s.constraint.span))?;
+            field_map.insert(s.name.clone(), c);
+        }
+        let mut defaults_map = BTreeMap::new();
+        for s in slots {
             if let Some(d_expr) = &s.default {
                 let d_val = self.eval_value(d_expr)?;
+                let c = field_map.get(&s.name).unwrap();
                 self.stability.push(StabilityMode::Strict);
-                let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
+                let ok = sets::belongs(self, &d_val, c, Some(d_expr.span));
                 let stab = self.stability.finish_strict(Some(d_expr.span));
                 if !ok? {
                     return Err(self.trap_error(
@@ -1403,7 +1410,6 @@ impl Evaluator {
                 stab?;
                 defaults_map.insert(s.name.clone(), d_val);
             }
-            field_map.insert(s.name.clone(), c);
         }
         let pred_comp = match predicate {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),

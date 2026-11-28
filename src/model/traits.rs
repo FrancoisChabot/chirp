@@ -63,9 +63,9 @@ impl TraitRegistry {
     }
 
     pub fn is_resolving(&self, t: &Rc<Trait>, n: &Nature) -> bool {
-        self.in_progress.iter().any(|(pt, pn)| {
-            crate::model::same::same_computation(&pt.factory, &t.factory) && same_nature(pn, n)
-        })
+        self.in_progress
+            .iter()
+            .any(|(pt, pn)| crate::model::same::same_trait(pt, t) && same_nature(pn, n))
     }
 
     pub fn push_resolving(&mut self, t: Rc<Trait>, n: Nature) {
@@ -82,9 +82,10 @@ impl TraitRegistry {
 
     pub fn implements(&self, t: &Rc<Trait>, n: &Nature) -> bool {
         if matches!(n, Nature::Tuple(_))
-            && self.indexable_trait.as_ref().is_some_and(|idx_tr| {
-                crate::model::same::same_computation(&t.factory, &idx_tr.factory)
-            })
+            && self
+                .indexable_trait
+                .as_ref()
+                .is_some_and(|idx_tr| crate::model::same::same_trait(t, idx_tr))
         {
             return true;
         }

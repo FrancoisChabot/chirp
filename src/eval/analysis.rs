@@ -32,10 +32,20 @@ pub fn is_pure(eval: &Evaluator, v: &Value) -> bool {
 pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
     match comp {
         Computation::Native { id, .. } => id.is_pure(),
-        Computation::PredicateLambda { expr, captures, .. } => {
+        Computation::PredicateLambda {
+            expr,
+            captures,
+            param_space,
+            ..
+        } => {
             let cap_map: HashMap<&str, &Value> =
                 captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            expr_is_pure(eval, expr, &cap_map)
+            let param_map: HashMap<&str, &Value> = param_space
+                .fields
+                .iter()
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+            expr_is_pure(eval, expr, &cap_map, &param_map)
         }
         Computation::UserLambda {
             body,
@@ -45,52 +55,93 @@ pub fn is_comp_pure(eval: &Evaluator, comp: &Computation) -> bool {
         } => {
             let cap_map: HashMap<&str, &Value> =
                 captures.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            let _ = param_space;
-            stmt_is_pure(eval, body, &cap_map)
+            let param_map: HashMap<&str, &Value> = param_space
+                .fields
+                .iter()
+                .map(|(k, v)| (k.as_str(), v))
+                .collect();
+            stmt_is_pure(eval, body, &cap_map, &param_map)
         }
     }
 }
 
-fn stmt_is_pure(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> bool {
+fn stmt_is_pure(
+    eval: &Evaluator,
+    stmt: &Stmt,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
     match &stmt.kind {
         StmtKind::Let {
             constraint, init, ..
         } => {
-            constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps))
-                && expr_is_pure(eval, init, caps)
+            constraint
+                .as_ref()
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+                && expr_is_pure(eval, init, caps, params)
         }
         StmtKind::Assign { value, .. } => {
             // In Chirp, captures are by-value so any reassignable binding is local to this invocation!
-            expr_is_pure(eval, value, caps)
+            expr_is_pure(eval, value, caps, params)
         }
-        StmtKind::Expr(e) => expr_is_pure(eval, e, caps),
-        StmtKind::Block { entries, .. } => entries.iter().all(|s| stmt_is_pure(eval, s, caps)),
+        StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params),
+        StmtKind::Block { entries, .. } => {
+            entries.iter().all(|s| stmt_is_pure(eval, s, caps, params))
+        }
         StmtKind::While { cond, body, .. } => {
-            expr_is_pure(eval, cond, caps) && stmt_is_pure(eval, body, caps)
+            expr_is_pure(eval, cond, caps, params) && stmt_is_pure(eval, body, caps, params)
         }
         StmtKind::For { source, body, .. } => {
-            expr_is_pure(eval, source, caps) && stmt_is_pure(eval, body, caps)
+            expr_is_pure(eval, source, caps, params) && stmt_is_pure(eval, body, caps, params)
         }
         StmtKind::If {
             cond,
             then_branch,
             else_branch,
         } => {
-            expr_is_pure(eval, cond, caps)
-                && stmt_is_pure(eval, then_branch, caps)
-                && else_branch.as_ref().is_none_or(|e| stmt_is_pure(eval, e, caps))
+            expr_is_pure(eval, cond, caps, params)
+                && stmt_is_pure(eval, then_branch, caps, params)
+                && else_branch
+                    .as_ref()
+                    .is_none_or(|e| stmt_is_pure(eval, e, caps, params))
         }
         StmtKind::Match { subject, arms } => {
-            expr_is_pure(eval, subject, caps)
+            expr_is_pure(eval, subject, caps, params)
                 && arms.iter().all(|a| {
-                    expr_is_pure(eval, &a.selector, caps) && stmt_is_pure(eval, &a.body, caps)
+                    expr_is_pure(eval, &a.selector, caps, params)
+                        && stmt_is_pure(eval, &a.body, caps, params)
                 })
         }
         StmtKind::Impl { .. } => false,
     }
 }
 
-fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> bool {
+fn expr_is_established_origin(
+    eval: &Evaluator,
+    expr: &Expr,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
+    if let ExprKind::Ident(name) = &expr.kind {
+        if let Some(cap_v) = caps.get(name.as_str()) {
+            return matches!(cap_v, Value::Origin(_));
+        }
+        if let Some(param_c) = params.get(name.as_str()) {
+            return matches!(param_c, Value::Nature(Nature::Origin));
+        }
+        if let Some(b) = eval.env.globals.get(name) {
+            return matches!(b.value, Value::Origin(_));
+        }
+    }
+    false
+}
+
+fn expr_is_pure(
+    eval: &Evaluator,
+    expr: &Expr,
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&str, &Value>,
+) -> bool {
     match &expr.kind {
         ExprKind::Ident(_)
         | ExprKind::LabelSet(_)
@@ -98,49 +149,68 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
         | ExprKind::EnumDef { .. } => true,
-        ExprKind::Unary { expr: inner, .. } => expr_is_pure(eval, inner, caps),
+        ExprKind::Unary { expr: inner, .. } => expr_is_pure(eval, inner, caps, params),
         ExprKind::Binary { left, right, .. } => {
-            expr_is_pure(eval, left, caps) && expr_is_pure(eval, right, caps)
+            expr_is_pure(eval, left, caps, params) && expr_is_pure(eval, right, caps, params)
         }
-        ExprKind::Member { object, .. } => expr_is_pure(eval, object, caps),
+        ExprKind::Member { object, .. } => expr_is_pure(eval, object, caps, params),
         ExprKind::Index { object, index } => {
-            expr_is_pure(eval, object, caps) && expr_is_pure(eval, index, caps)
+            expr_is_pure(eval, object, caps, params) && expr_is_pure(eval, index, caps, params)
         }
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)
-        | ExprKind::TupleShapeExpr(items) => items.iter().all(|e| expr_is_pure(eval, e, caps)),
-        ExprKind::RecordLit(fields) => fields.iter().all(|f| expr_is_pure(eval, &f.value, caps)),
-        ExprKind::PredicateSet { domain, .. } => {
-            domain.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+        | ExprKind::TupleShapeExpr(items) => {
+            items.iter().all(|e| expr_is_pure(eval, e, caps, params))
         }
-        ExprKind::ShapeExpr { fields, .. } => {
-            fields.iter().all(|f| expr_is_pure(eval, &f.constraint, caps))
-        }
+        ExprKind::RecordLit(fields) => fields
+            .iter()
+            .all(|f| expr_is_pure(eval, &f.value, caps, params)),
+        ExprKind::PredicateSet { domain, .. } => domain
+            .as_ref()
+            .is_none_or(|d| expr_is_pure(eval, d, caps, params)),
+        ExprKind::ShapeExpr { fields, .. } => fields
+            .iter()
+            .all(|f| expr_is_pure(eval, &f.constraint, caps, params)),
         ExprKind::StructDef { slots, .. } => slots.iter().all(|s| {
-            expr_is_pure(eval, &s.constraint, caps)
-                && s.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+            expr_is_pure(eval, &s.constraint, caps, params)
+                && s.default
+                    .as_ref()
+                    .is_none_or(|d| expr_is_pure(eval, d, caps, params))
         }),
         ExprKind::TraitDef(td) => td.slots.iter().all(|s| {
-            expr_is_pure(eval, &s.constraint, caps)
-                && s.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+            expr_is_pure(eval, &s.constraint, caps, params)
+                && s.default
+                    .as_ref()
+                    .is_none_or(|d| expr_is_pure(eval, d, caps, params))
         }),
         ExprKind::Lambda {
-            params,
+            params: lparams,
             result_constraint,
             ..
         } => {
-            params.iter().all(|p| {
-                p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps))
-                    && p.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+            lparams.iter().all(|p| {
+                p.constraint
+                    .as_ref()
+                    .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+                    && p.default
+                        .as_ref()
+                        .is_none_or(|d| expr_is_pure(eval, d, caps, params))
             }) && result_constraint
                 .as_ref()
-                .is_none_or(|r| expr_is_pure(eval, r, caps))
+                .is_none_or(|r| expr_is_pure(eval, r, caps, params))
         }
-        ExprKind::Signature { params, result, .. } => {
-            params
-                .iter()
-                .all(|p| p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps)))
-                && result.as_ref().is_none_or(|r| expr_is_pure(eval, r, caps))
+        ExprKind::Signature {
+            params: sparams,
+            result,
+            ..
+        } => {
+            sparams.iter().all(|p| {
+                p.constraint
+                    .as_ref()
+                    .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+            }) && result
+                .as_ref()
+                .is_none_or(|r| expr_is_pure(eval, r, caps, params))
         }
         ExprKind::DoBlock {
             constraint,
@@ -150,44 +220,77 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
         } => {
             constraint
                 .as_ref()
-                .is_none_or(|c| expr_is_pure(eval, c, caps))
-                && entries.iter().all(|s| stmt_is_pure(eval, s, caps))
-                && tail.as_ref().is_none_or(|t| expr_is_pure(eval, t, caps))
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params))
+                && entries.iter().all(|s| stmt_is_pure(eval, s, caps, params))
+                && tail
+                    .as_ref()
+                    .is_none_or(|t| expr_is_pure(eval, t, caps, params))
         }
-        ExprKind::Return { value } | ExprKind::Break { value, .. } => {
-            value.as_ref().is_none_or(|v| expr_is_pure(eval, v, caps))
-        }
+        ExprKind::Return { value } | ExprKind::Break { value, .. } => value
+            .as_ref()
+            .is_none_or(|v| expr_is_pure(eval, v, caps, params)),
         ExprKind::Continue { .. } => true,
         ExprKind::IfExpr {
             cond,
             then_expr,
             else_expr,
         } => {
-            expr_is_pure(eval, cond, caps)
-                && expr_is_pure(eval, then_expr, caps)
-                && expr_is_pure(eval, else_expr, caps)
+            expr_is_pure(eval, cond, caps, params)
+                && expr_is_pure(eval, then_expr, caps, params)
+                && expr_is_pure(eval, else_expr, caps, params)
         }
         ExprKind::MatchExpr { subject, arms } => {
-            expr_is_pure(eval, subject, caps)
+            expr_is_pure(eval, subject, caps, params)
                 && arms.iter().all(|a| {
-                    expr_is_pure(eval, &a.selector, caps) && expr_is_pure(eval, &a.body, caps)
+                    expr_is_pure(eval, &a.selector, caps, params)
+                        && expr_is_pure(eval, &a.body, caps, params)
                 })
         }
         ExprKind::Call { callee, args } => {
             let args_pure = match args {
                 CallArgs::Empty => true,
-                CallArgs::Single(e) => expr_is_pure(eval, e, caps),
-                CallArgs::Named(fs) => fs.iter().all(|f| expr_is_pure(eval, &f.value, caps)),
+                CallArgs::Single(e) => expr_is_pure(eval, e, caps, params),
+                CallArgs::Named(fs) => fs
+                    .iter()
+                    .all(|f| expr_is_pure(eval, &f.value, caps, params)),
             };
-            if !args_pure || !expr_is_pure(eval, callee, caps) {
+            if !args_pure || !expr_is_pure(eval, callee, caps, params) {
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
-                if let Some(cap_v) = caps.get(name.as_str()) {
-                    return is_callee_value_pure(eval, cap_v);
-                }
-                if let Some(b) = eval.env.globals.get(name) {
-                    return is_callee_value_pure(eval, &b.value);
+                let target_val = caps
+                    .get(name.as_str())
+                    .copied()
+                    .or_else(|| eval.env.globals.get(name).map(|b| &b.value));
+                if let Some(tv) = target_val {
+                    if is_callee_value_pure(eval, tv) {
+                        return true;
+                    }
+                    // Nominal definition factories (`_make_struct`, `_make_enum`, `_make_trait`)
+                    // are pure when supplied an explicit `origin` established to belong to `_origin`.
+                    if let Value::Computation(comp) = tv {
+                        if matches!(
+                            comp.as_ref(),
+                            Computation::Native {
+                                id: NativeId::NaturesMakeStruct
+                                    | NativeId::NaturesMakeEnum
+                                    | NativeId::TraitsMake,
+                                ..
+                            }
+                        ) {
+                            if let CallArgs::Named(fs) = args {
+                                if let Some(origin_arg) = fs.iter().find(|f| f.name == "origin") {
+                                    return expr_is_established_origin(
+                                        eval,
+                                        &origin_arg.value,
+                                        caps,
+                                        params,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    return false;
                 }
             }
             // Curried `_interface_of(T)(N)` is pure when `T` is pure
@@ -759,8 +862,12 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
                 Value::Bool(false),
             ]))),
         ]))),
+        NativeId::OriginsMint => Value::Nature(Nature::Origin),
+        NativeId::ShapesMake => Value::Nature(Nature::Shape),
+        NativeId::TraitsMake => Value::Nature(Nature::Trait),
         NativeId::NaturesNatureOf
-        | NativeId::TraitsMake
+        | NativeId::NaturesMakeStruct
+        | NativeId::NaturesMakeEnum
         | NativeId::NaturesResultSpace
         | NativeId::IntrinsicSetInterfaceFactory
         | NativeId::IntrinsicCallableInterfaceFactory => Value::Nature(Nature::Nature),

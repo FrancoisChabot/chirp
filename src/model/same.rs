@@ -34,8 +34,9 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::FiniteValue(x), Value::FiniteValue(y)) => {
             x.nature.id == y.nature.id && x.index == y.index
         }
-        (Value::Trait(x), Value::Trait(y)) => same_computation(&x.factory, &y.factory),
+        (Value::Trait(x), Value::Trait(y)) => same_trait(x, y),
         (Value::Computation(x), Value::Computation(y)) => same_computation(x, y),
+        (Value::Origin(x), Value::Origin(y)) => x == y,
         (Value::EnumeratedSet(x), Value::EnumeratedSet(y)) => {
             // EnumeratedSet is deduplicated under `same` at construction time.
             x.0.len() == y.0.len()
@@ -85,6 +86,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::Nature, Nature::Nature)
         | (Nature::Trait, Nature::Trait)
         | (Nature::Computation, Nature::Computation)
+        | (Nature::Origin, Nature::Origin)
         | (Nature::List, Nature::List)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
@@ -111,6 +113,10 @@ pub fn same_struct_def(a: &StructDef, b: &StructDef) -> bool {
 
 pub fn same_enum_def(a: &EnumDef, b: &EnumDef) -> bool {
     a.origin == b.origin && a.symbols == b.symbols
+}
+
+pub fn same_trait(a: &crate::model::value::Trait, b: &crate::model::value::Trait) -> bool {
+    a.origin == b.origin && same_computation(&a.factory, &b.factory)
 }
 
 pub fn same_record(a: &Record, b: &Record) -> bool {
@@ -289,11 +295,16 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
         }
         Value::Trait(t) => {
             11u8.hash(state);
+            t.origin.hash(state);
             hash_computation(&t.factory, state);
         }
         Value::Computation(c) => {
             12u8.hash(state);
             hash_computation(c, state);
+        }
+        Value::Origin(o) => {
+            25u8.hash(state);
+            o.hash(state);
         }
         Value::EnumeratedSet(s) => {
             13u8.hash(state);
@@ -404,6 +415,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::Nature => 5u8.hash(state),
         Nature::Trait => 6u8.hash(state),
         Nature::Computation => 7u8.hash(state),
+        Nature::Origin => 24u8.hash(state),
         Nature::List => 8u8.hash(state),
         Nature::EnumeratedSet => 9u8.hash(state),
         Nature::Shape => 10u8.hash(state),

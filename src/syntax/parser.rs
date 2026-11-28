@@ -1057,7 +1057,10 @@ impl<'a> Parser<'a> {
     }
 
     fn is_argument_label(kind: &TokenKind) -> bool {
-        matches!(kind, TokenKind::Ident(_) | TokenKind::Trait | TokenKind::Impl)
+        matches!(
+            kind,
+            TokenKind::Ident(_) | TokenKind::Trait | TokenKind::Impl | TokenKind::Shape
+        )
     }
 
     fn expect_argument_label(&mut self) -> Result<(String, Span), Trap> {
@@ -1065,6 +1068,7 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(s) => Ok((s, self.bump().span)),
             TokenKind::Trait => Ok(("trait".to_string(), self.bump().span)),
             TokenKind::Impl => Ok(("impl".to_string(), self.bump().span)),
+            TokenKind::Shape => Ok(("shape".to_string(), self.bump().span)),
             other => Err(Trap::error(
                 format!("expected identifier, found {}", other.description()),
                 Some(self.peek().span),
@@ -1520,12 +1524,14 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::LParen)?;
         let (self_param, _) = self.expect_ident()?;
         self.expect(&TokenKind::RParen)?;
+        let trait_origin = self.fresh_origin();
         let factory_origin = self.fresh_origin();
         let struct_origin = self.fresh_origin();
         let (slots, predicate, end) = self.parse_struct_body()?;
         Ok(Expr {
             span: start.merge(end),
             kind: ExprKind::TraitDef(Box::new(TraitDef {
+                trait_origin,
                 factory_origin,
                 struct_origin,
                 self_param,

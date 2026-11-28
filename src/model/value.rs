@@ -25,6 +25,11 @@ pub enum NativeId {
     NaturesConstructionDefaults,
     NaturesResultSpace,
     NaturesConstruct,
+    NaturesMakeStruct,
+    NaturesMakeEnum,
+
+    OriginsMint,
+    ShapesMake,
 
     TraitsMake,
     TraitsInterface,
@@ -102,6 +107,10 @@ impl NativeId {
             NativeId::Import
             | NativeId::SystemRegister
             | NativeId::NaturesMintFinite
+            | NativeId::OriginsMint
+            | NativeId::NaturesMakeStruct
+            | NativeId::NaturesMakeEnum
+            | NativeId::TraitsMake
             | NativeId::TraitsImplement
             | NativeId::TraitsSeal
             | NativeId::TraitsExclude
@@ -125,7 +134,7 @@ impl NativeId {
             | NativeId::NaturesConstructionDefaults
             | NativeId::NaturesResultSpace
             | NativeId::NaturesConstruct
-            | NativeId::TraitsMake
+            | NativeId::ShapesMake
             | NativeId::TraitsInterface
             | NativeId::TraitsInterfaceCurried
             | NativeId::TraitsImplements
@@ -178,6 +187,8 @@ impl NativeId {
             // Interface resolution or custom set belonging inside sets.* / traits.* might call user code
             NativeId::TraitsInterface
             | NativeId::TraitsInterfaceCurried
+            | NativeId::NaturesMakeStruct
+            | NativeId::NaturesMakeEnum
             | NativeId::SetsCoextensive
             | NativeId::SetsIsSet
             | NativeId::BuiltinSetBelongs
@@ -219,6 +230,10 @@ impl NativeId {
             NativeId::NaturesConstructionDefaults => "natures.construction_defaults",
             NativeId::NaturesResultSpace => "natures.result_space",
             NativeId::NaturesConstruct => "natures.construct",
+            NativeId::NaturesMakeStruct => "_make_struct",
+            NativeId::NaturesMakeEnum => "_make_enum",
+            NativeId::OriginsMint => "_mint_origin",
+            NativeId::ShapesMake => "_make_shape",
             NativeId::TraitsMake => "_make_trait",
             NativeId::TraitsInterface => "_interface_of",
             NativeId::TraitsInterfaceCurried => "_interface_of(T)",
@@ -346,6 +361,7 @@ impl Computation {
 /// A first-class trait descriptor (`_trait` nature).
 #[derive(Debug, Clone)]
 pub struct Trait {
+    pub origin: OriginId,
     pub factory: Rc<Computation>,
 }
 
@@ -386,6 +402,7 @@ pub enum Value {
     Nature(Nature),
     Trait(Rc<Trait>),
     Computation(Rc<Computation>),
+    Origin(OriginId),
     EnumeratedSet(Rc<EnumeratedSet>),
     Shape(Rc<Shape>),
     TupleShape(Rc<TupleShape>),
@@ -415,6 +432,7 @@ impl Value {
             Value::Nature(_) => Nature::Nature,
             Value::Trait(_) => Nature::Trait,
             Value::Computation(_) => Nature::Computation,
+            Value::Origin(_) => Nature::Origin,
             Value::EnumeratedSet(_) => Nature::EnumeratedSet,
             Value::Shape(_) => Nature::Shape,
             Value::TupleShape(_) => Nature::TupleShape,
@@ -474,11 +492,12 @@ impl fmt::Display for Value {
             Value::EnumValue(e) => write!(f, "{}.{}", Nature::Enum(e.def.clone()), e.symbol),
             Value::FiniteValue(fv) => write!(f, "finite#{}[{}]", fv.nature.id.0, fv.index),
             Value::Nature(n) => write!(f, "{n}"),
-            Value::Trait(t) => write!(f, "trait@{}", t.factory.origin()),
+            Value::Trait(t) => write!(f, "trait@{}", t.origin),
             Value::Computation(c) => match c.as_ref() {
                 Computation::Native { id, .. } => write!(f, "<native {}>", id.name()),
                 _ => write!(f, "<lambda@{}>", c.origin()),
             },
+            Value::Origin(id) => write!(f, "<origin:{id}>"),
             Value::EnumeratedSet(s) => {
                 write!(f, "{{")?;
                 for (idx, v) in s.0.iter().enumerate() {

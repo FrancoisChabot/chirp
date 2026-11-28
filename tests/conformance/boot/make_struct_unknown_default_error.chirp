@@ -1,0 +1,3 @@
+// `_make_struct` rejects a default key that is not a declared field of `shape`.
+let S = _make_shape({ x = int });
+let bad = _make_struct(shape = S, defaults = { y = 1 });

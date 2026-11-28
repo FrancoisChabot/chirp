@@ -1,0 +1,5 @@
+// `_mint_origin()` is impure and MUST NOT be called inside a `_make_trait` interface factory.
+let bad = _make_trait(fn(Self: _nature) => _make_struct(
+    shape = _make_shape({ x = Self }),
+    origin = _mint_origin(),
+));

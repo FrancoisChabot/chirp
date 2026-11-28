@@ -1,0 +1,137 @@
+// Constructive definition factories and origin tokens (`_origin`, `_mint_origin`, `_label`,
+// `_make_shape`, `_make_struct`, `_make_enum`, `_make_trait` with optional `origin`).
+
+// 1. `_origin` and `_mint_origin()`
+let o1 = _mint_origin();
+let o2 = _mint_origin();
+_expect(_origin ∈ _nature);
+_expect(o1 ∈ _origin);
+_expect(o2 ∈ _origin);
+_expect(_nature_of(o1) == _origin);
+_expect(o1 == o1);
+_expect(o1 != o2);
+_expect(1 ∉ _origin);
+_expect(o1 ∉ _Set);
+_expect(!_is_pure(_mint_origin));
+
+// 2. `_label`
+_expect(_label ∈ _nature);
+_expect(.red ∈ _label);
+_expect(_nature_of(.red) == _label);
+_expect(.red == .red);
+_expect(.red != .green);
+_expect("red" ∉ _label);
+
+// 3. `_make_shape` (pure, with and without invariant)
+_expect(_is_pure(_make_shape));
+let empty_s = _make_shape(_empty_record);
+_expect(empty_s == shape {});
+_expect(empty_s ∈ _shape);
+
+let pt_shape = _make_shape({ x = int, y = int });
+_expect(pt_shape == shape { x: int, y: int });
+_expect({ x = 1, y = 2 } ∈ pt_shape);
+_expect({ x = 1, y = "bad" } ∉ pt_shape);
+
+let pos_shape = _make_shape(
+    fields = { x = int, y = int },
+    invariant = fn(x: int, y: int) => x >= 0 && y >= 0,
+);
+_expect(pos_shape ∈ _shape);
+_expect({ x = 3, y = 4 } ∈ pos_shape);
+_expect({ x = -1, y = 4 } ∉ pos_shape);
+
+// 4. `_make_struct` (nominal by default, deduplicating with explicit `origin`)
+_expect(!_is_pure(_make_struct));
+let S1 = _make_struct(pt_shape);
+let S2 = _make_struct(pt_shape);
+_expect(S1 ∈ _struct_nature);
+_expect(S1 != S2);
+
+let Point = _make_struct(shape = pos_shape, defaults = { x = 0, y = 0 });
+let p = Point({ x = 3 });
+_expect(p ∈ Point);
+_expect(p.x == 3);
+_expect(p.y == 0);
+
+let vec2_origin = _mint_origin();
+let Vec2(T: _nature) => _make_struct(
+    shape = _make_shape({ x = T, y = T }),
+    origin = vec2_origin,
+);
+_expect(_is_pure(Vec2));
+_expect(Vec2(int) == Vec2(int));
+_expect(Vec2(int) != Vec2(char));
+let v1 = Vec2(int)({ x = 1, y = 2 });
+let v2 = Vec2(int)({ x = 3, y = 4 });
+_expect(_nature_of(v1) == _nature_of(v2));
+
+let impure_vec2(T: _nature) => _make_struct(_make_shape({ x = T, y = T }));
+_expect(!_is_pure(impure_vec2));
+
+// Pure parameterized `_make_struct` can serve as a trait interface factory.
+let box_origin = _mint_origin();
+let BoxInterface(Self: _nature) => _make_struct(
+    shape = _make_shape({ value = Self }),
+    origin = box_origin,
+);
+_expect(_is_pure(BoxInterface));
+let Boxed = _make_trait(BoxInterface);
+impl Boxed for int { value = 42 }
+_expect(Boxed[int].value == 42);
+
+// 5. `_make_enum` (nominal by default, set algebra on `_label`, empty enum, explicit `origin`)
+_expect(!_is_pure(_make_enum));
+let ColorA = _make_enum({ .red, .green, .blue });
+let ColorB = _make_enum({ .red, .green, .blue });
+_expect(ColorA != ColorB);
+_expect(ColorA.red ∈ ColorA);
+_expect(ColorA.red ∉ ColorB);
+
+let Primary = { .red, .green, .blue };
+let Extended = _make_enum(Primary ∪ { .alpha });
+_expect(Extended.alpha ∈ Extended);
+_expect(Extended.red ∈ Extended);
+_expect(Extended.alpha ∈ .alpha);
+
+let EmptyEnum = _make_enum({});
+_expect(EmptyEnum ∈ _nature);
+_expect(_is_finite(EmptyEnum));
+_expect(_is_enumerable(EmptyEnum));
+
+let enum_origin = _mint_origin();
+let mk_enum(syms: _Set) => _make_enum(symbols = syms, origin = enum_origin);
+_expect(_is_pure(mk_enum));
+_expect(mk_enum({ .a, .b }) == mk_enum({ .b, .a }));
+_expect(mk_enum({ .a, .b }) != mk_enum({ .a }));
+
+// Distinct nature kinds remain disjoint even with the same origin token.
+let shared_origin = _mint_origin();
+let SharedStruct = _make_struct(shape = shape {}, origin = shared_origin);
+let SharedEnum = _make_enum(symbols = {}, origin = shared_origin);
+_expect(SharedStruct != SharedEnum);
+
+// 6. `_make_trait` (nominal by default, deduplicating with explicit `origin`)
+_expect(!_is_pure(_make_trait));
+let f_iface = fn(Self: _nature) => struct { tag: Self };
+let T1 = _make_trait(f_iface);
+let T2 = _make_trait(f_iface);
+_expect(T1 != T2);
+
+let trait_origin = _mint_origin();
+let mk_trait(f) => _make_trait(factory = f, origin = trait_origin);
+_expect(_is_pure(mk_trait));
+let T3 = mk_trait(f_iface);
+let T4 = mk_trait(f_iface);
+_expect(T3 == T4);
+_expect(T3 != T1);
+
+// 7. `struct` evaluates all slot constraints in declaration order before all slot defaults.
+let mut order: string = "";
+let OrderedStruct = struct {
+    a: do { order = "c1"; int } = do { _expect(order == "c2"); order = "d1"; 1 },
+    b: do { _expect(order == "c1"); order = "c2"; int } = do { _expect(order == "d1"); order = "d2"; 2 },
+};
+_expect(order == "d2");
+let os = OrderedStruct();
+_expect(os.a == 1 && os.b == 2);

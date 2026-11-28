@@ -1,0 +1,5 @@
+// `_make_shape` rejects an invariant whose parameter space does not match `fields`.
+let bad = _make_shape(
+    fields = { x = int, y = int },
+    invariant = fn(x: int) => x > 0,
+);

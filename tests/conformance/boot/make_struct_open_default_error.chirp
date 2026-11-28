@@ -1,0 +1,4 @@
+// `_make_struct` enforces registry stability on defaults when the trait registry is open.
+let OpenT = _make_trait(fn(Self: _nature) => struct { tag: int });
+let S = _make_shape({ x = ~OpenT });
+let bad = _make_struct(shape = S, defaults = { x = 1 });

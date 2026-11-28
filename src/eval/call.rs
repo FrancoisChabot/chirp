@@ -972,9 +972,38 @@ fn invoke_native(
             eval.io.borrow_mut().write(&v.to_string());
             Ok(Completion::NoValue)
         }
+        NativeId::OriginsMint => Ok(Completion::Value(Value::Origin(eval.mint_origin()))),
+        NativeId::ShapesMake => {
+            let fields = rec.0.get("fields").unwrap().clone();
+            let inv_raw = rec.0.get("invariant").unwrap().clone();
+            let inv = if same(&inv_raw, &crate::boot::intrinsics::absent_invariant_sentinel()) {
+                None
+            } else {
+                Some(inv_raw)
+            };
+            let sh = eval.make_shape(fields, inv, span)?;
+            Ok(Completion::Value(Value::Shape(sh)))
+        }
+        NativeId::NaturesMakeStruct => {
+            let shape = rec.0.get("shape").unwrap().clone();
+            let defaults = rec.0.get("defaults").unwrap().clone();
+            let origin_val = rec.0.get("origin").unwrap();
+            let origin = eval.resolve_origin_arg(origin_val, "_make_struct", span)?;
+            let def = eval.make_struct(shape, defaults, Some(origin), span)?;
+            Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
+        }
+        NativeId::NaturesMakeEnum => {
+            let symbols = rec.0.get("symbols").unwrap().clone();
+            let origin_val = rec.0.get("origin").unwrap();
+            let origin = eval.resolve_origin_arg(origin_val, "_make_enum", span)?;
+            let def = eval.make_enum(symbols, Some(origin), span)?;
+            Ok(Completion::Value(Value::Nature(Nature::Enum(def))))
+        }
         NativeId::TraitsMake => {
-            let factory = rec.0.values().next().unwrap().clone();
-            let tr = eval.make_trait(factory, span)?;
+            let factory = rec.0.get("factory").unwrap().clone();
+            let origin_val = rec.0.get("origin").unwrap();
+            let origin = eval.resolve_origin_arg(origin_val, "_make_trait", span)?;
+            let tr = eval.make_trait(factory, Some(origin), span)?;
             Ok(Completion::Value(Value::Trait(tr)))
         }
         NativeId::TraitsInterface => {

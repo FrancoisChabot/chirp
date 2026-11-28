@@ -6,7 +6,7 @@ Trace startup from the privileged `__chirp_boot` import format through protocol 
 
 ## Values, natures, and traits
 
-Cover sameness, the empty *record* binding (`_empty_record`, `values.empty_record`), nature queries, finite nature creation, and the primitives for creating traits, registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `shape { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
+Cover sameness, the empty *record* binding (`_empty_record`, `values.empty_record`), the *origin nature* (`_origin`, `natures.origin`) and origin minting (`_mint_origin`, `origins.mint`), the *label nature* (`_label`, `_nature_of(.a)`), constructive definition factories (`_make_shape`, `shapes.make`; `_make_struct`, `natures.make_struct`; `_make_enum`, `natures.make_enum`; `_make_trait`, `traits.make`, accepting an optional `origin`), nature queries, finite nature creation, and the primitives for registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `shape { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
 
 ## Membership and set queries
 

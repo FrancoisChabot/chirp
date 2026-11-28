@@ -89,8 +89,16 @@ let pub final _nature = _nature_of(bool);
 let pub final _record = _nature_of({a=1});
 let pub final _empty_record = _import(key="values.empty_record", format="__chirp_boot");
 let pub final _shape = _nature_of(shape {});
+let pub final _origin = _import(key="natures.origin", format="__chirp_boot");
+let pub _mint_origin = _import(key="origins.mint", format="__chirp_boot");
+let pub final _label = _nature_of(.a);
 
 let pub _struct_nature = {v: _nature | _is_struct_nature(v)};
+
+// Constructive definition factories
+let pub _make_shape = _import(key="shapes.make", format="__chirp_boot");
+let pub _make_struct = _import(key="natures.make_struct", format="__chirp_boot");
+let pub _make_enum = _import(key="natures.make_enum", format="__chirp_boot");
 
 // ------------------ Computation, part 1 ------------------ //
 

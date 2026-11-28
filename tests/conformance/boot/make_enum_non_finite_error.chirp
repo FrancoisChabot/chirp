@@ -1,0 +1,2 @@
+// `_make_enum` rejects sets that are not established finite and enumerable.
+let bad = _make_enum(int);

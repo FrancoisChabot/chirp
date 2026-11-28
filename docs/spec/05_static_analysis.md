@@ -10,6 +10,7 @@ Trace expression constraints through belonging tests, comparison sets and one-si
 
 - **Result-space bounding:** For any *computation* formed with inline result *constraint* `R`, once established to satisfy `R`, its *value-range* over any valid argument *subset* `P` is bounded by `body_range(P) ∩ R`.
 - **Target disjointness:** If `A` and `B` are established disjoint (`A ∩ B` is *coextensive* with `{}`), then `(@A) ∩ (@B)` is established disjoint.
+- **Constructive factories and origins:** Static Chirp MUST recognize that invoking `_make_struct`, `_make_enum`, or `_make_trait` with an `origin` argument established to *belong* to `_origin` is *pure* (no generative *side-effect*), whereas omitting `origin` (or passing the fresh sentinel) is impure. When factory arguments (including `origin`) are statically known, Static Chirp may track the resulting *shape*, *struct-definition*, *enum-definition*, or *trait* directly; distinct syntactic definition sites and distinct `_mint_origin()` calls are statically established to yield non-*same* `_origin` *values*.
 
 ## Control-flow refinement
 

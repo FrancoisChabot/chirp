@@ -1,0 +1,2 @@
+// `_make_enum` rejects sets containing non-`_label` values.
+let bad = _make_enum({ .red, 42 });

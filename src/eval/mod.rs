@@ -75,6 +75,7 @@ pub struct Evaluator {
     pub stability: StabilityTracker,
     pub call_stack: Vec<StackFrame>,
     pub next_mint_id: u64,
+    pub next_origin_id: u64,
     pub next_module_id: u32,
     pub in_boot_mode: bool,
     pub loaded_modules: HashMap<PathBuf, Value>,
@@ -105,6 +106,7 @@ impl Evaluator {
             stability: StabilityTracker::new(),
             call_stack: Vec::new(),
             next_mint_id: 1,
+            next_origin_id: 1,
             next_module_id: 0,
             in_boot_mode: false,
             loaded_modules: HashMap::new(),
@@ -199,8 +201,11 @@ impl Evaluator {
             ("_trait", Value::Nature(Nature::Trait)),
             ("_lambda", Value::Nature(Nature::Computation)),
             ("_record", Value::Nature(Nature::Record)),
+            ("_empty_record", Value::Record(Rc::new(Record::empty()))),
             ("_shape", Value::Nature(Nature::Shape)),
             ("_signature", Value::Nature(Nature::Signature)),
+            ("_origin", Value::Nature(Nature::Origin)),
+            ("_label", Value::Nature(Nature::LabelSet)),
             ("_Set", Value::Trait(set_trait.clone())),
             ("_Callable", Value::Trait(callable_trait)),
         ];
@@ -237,7 +242,7 @@ impl Evaluator {
         let make_sig_ps = {
             let mut m = std::collections::BTreeMap::new();
             m.insert("input".to_string(), Value::Nature(Nature::Shape));
-            m.insert("result".to_string(), Value::Trait(set_trait));
+            m.insert("result".to_string(), Value::Trait(set_trait.clone()));
             Rc::new(Shape {
                 fields: m,
                 predicate: None,
@@ -258,7 +263,6 @@ impl Evaluator {
             ("_coextensive", crate::model::NativeId::SetsCoextensive, two_any("left", "right")),
             ("_is_enumerable", crate::model::NativeId::SetsEnumerable, one_any("s")),
             ("_is_finite", crate::model::NativeId::SetsFinite, one_any("s")),
-            ("_make_trait", crate::model::NativeId::TraitsMake, one_any("factory")),
             ("_interface_of", crate::model::NativeId::TraitsInterface, one_any("trait")),
             ("_seal_trait", crate::model::NativeId::TraitsSeal, one_any("trait")),
             ("_exclude", crate::model::NativeId::TraitsExclude, two_any("trait", "on")),
@@ -269,6 +273,85 @@ impl Evaluator {
             ("_make_signature", crate::model::NativeId::ComputeMakeSignature, make_sig_ps),
             ("_make_procedure_signature", crate::model::NativeId::ComputeMakeProcedureSignature, make_proc_sig_ps),
         ];
+        // Seed constructive factories and `_mint_origin` with their default sentinels.
+        let factories = [
+            (
+                "_mint_origin",
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::OriginsMint,
+                    81,
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "_make_shape",
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::ShapesMake,
+                    82,
+                    &[
+                        ("fields", Value::Nature(Nature::Record)),
+                        ("invariant", Value::UniversalSet),
+                    ],
+                    &[(
+                        "invariant",
+                        crate::boot::intrinsics::absent_invariant_sentinel(),
+                    )],
+                ),
+            ),
+            (
+                "_make_struct",
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::NaturesMakeStruct,
+                    83,
+                    &[
+                        ("shape", Value::Nature(Nature::Shape)),
+                        ("defaults", Value::Nature(Nature::Record)),
+                        ("origin", crate::boot::intrinsics::origin_param_constraint()),
+                    ],
+                    &[
+                        ("defaults", Value::Record(Rc::new(Record::empty()))),
+                        ("origin", crate::boot::intrinsics::fresh_origin_sentinel()),
+                    ],
+                ),
+            ),
+            (
+                "_make_enum",
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::NaturesMakeEnum,
+                    84,
+                    &[
+                        ("symbols", Value::Trait(set_trait)),
+                        ("origin", crate::boot::intrinsics::origin_param_constraint()),
+                    ],
+                    &[("origin", crate::boot::intrinsics::fresh_origin_sentinel())],
+                ),
+            ),
+            (
+                "_make_trait",
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::TraitsMake,
+                    18,
+                    &[
+                        ("factory", Value::UniversalSet),
+                        ("origin", crate::boot::intrinsics::origin_param_constraint()),
+                    ],
+                    &[("origin", crate::boot::intrinsics::fresh_origin_sentinel())],
+                ),
+            ),
+        ];
+        for (name, val) in factories {
+            self.env.globals.insert(
+                name.to_string(),
+                Binding {
+                    constraint: Value::Nature(Nature::Computation),
+                    value: val,
+                    is_mut: false,
+                    is_final: true,
+                    is_pub: true,
+                },
+            );
+        }
         // `_implement` takes 3 args: trait, on, impl
         let mut impl_fields = std::collections::BTreeMap::new();
         impl_fields.insert("trait".to_string(), Value::UniversalSet);
@@ -360,8 +443,184 @@ impl Evaluator {
         Ok(last)
     }
 
+    pub fn mint_origin(&mut self) -> OriginId {
+        let id = OriginId::Minted(self.next_origin_id);
+        self.next_origin_id += 1;
+        id
+    }
+
+    pub fn resolve_origin_arg(
+        &mut self,
+        origin_val: &Value,
+        fn_name: &str,
+        span: Option<Span>,
+    ) -> Result<OriginId, Signal> {
+        if crate::model::same(origin_val, &crate::boot::intrinsics::fresh_origin_sentinel()) {
+            Ok(self.mint_origin())
+        } else if let Value::Origin(oid) = origin_val {
+            Ok(*oid)
+        } else {
+            Err(self.trap_error(
+                format!("`{fn_name}` `origin` must be an `_origin`, got {}", origin_val.nature()),
+                span,
+            ))
+        }
+    }
+
+    pub fn make_shape(
+        &mut self,
+        fields_val: Value,
+        invariant_val: Option<Value>,
+        span: Option<Span>,
+    ) -> Result<Rc<Shape>, Signal> {
+        let Value::Record(rec) = fields_val else {
+            return Err(self.trap_error(
+                format!("`_make_shape` `fields` must be a `_record`, got {}", fields_val.nature()),
+                span,
+            ));
+        };
+        for (k, v) in &rec.0 {
+            if let Err(sig) = sets::require_set(self, v, span) {
+                let _ = k;
+                return Err(sig);
+            }
+        }
+        let base_shape = Shape {
+            fields: rec.0.clone(),
+            predicate: None,
+        };
+        let predicate = match invariant_val {
+            None => None,
+            Some(inv) => {
+                if !analysis::is_predicate(self, &inv) {
+                    return Err(self.trap_error(
+                        "`_make_shape` `invariant` must be a predicate",
+                        span,
+                    ));
+                }
+                let Value::Computation(comp) = inv else {
+                    return Err(self.trap_error(
+                        format!("`_make_shape` `invariant` must be a computation predicate, got {}", inv.nature()),
+                        span,
+                    ));
+                };
+                if !crate::model::same::same_shape(comp.param_space(), &base_shape) {
+                    return Err(self.trap_error(
+                        "`_make_shape` `invariant` parameter space must be the same shape as `fields`",
+                        span,
+                    ));
+                }
+                Some(comp)
+            }
+        };
+        Ok(Rc::new(Shape {
+            fields: rec.0.clone(),
+            predicate,
+        }))
+    }
+
+    pub fn make_struct(
+        &mut self,
+        shape_val: Value,
+        defaults_val: Value,
+        origin: Option<OriginId>,
+        span: Option<Span>,
+    ) -> Result<Rc<StructDef>, Signal> {
+        let Value::Shape(shape) = shape_val else {
+            return Err(self.trap_error(
+                format!("`_make_struct` `shape` must be a `_shape`, got {}", shape_val.nature()),
+                span,
+            ));
+        };
+        let Value::Record(defaults) = defaults_val else {
+            return Err(self.trap_error(
+                format!("`_make_struct` `defaults` must be a `_record`, got {}", defaults_val.nature()),
+                span,
+            ));
+        };
+        for (k, d_val) in &defaults.0 {
+            let Some(c) = shape.fields.get(k) else {
+                return Err(self.trap_error(
+                    format!("`_make_struct` default key `{k}` is not a declared field of `shape`"),
+                    span,
+                ));
+            };
+            self.stability.push(stability::StabilityMode::Strict);
+            let ok = sets::belongs(self, d_val, c, span);
+            let stab = self.stability.finish_strict(span);
+            if !ok? {
+                return Err(self.trap_error(
+                    format!(
+                        "default value {d_val} for slot `{k}` does not belong to its constraint {c}"
+                    ),
+                    span,
+                ));
+            }
+            stab?;
+        }
+        let origin = match origin {
+            Some(oid) => oid,
+            None => self.mint_origin(),
+        };
+        Ok(Rc::new(StructDef {
+            origin,
+            shape,
+            defaults,
+        }))
+    }
+
+    pub fn make_enum(
+        &mut self,
+        symbols_val: Value,
+        origin: Option<OriginId>,
+        span: Option<Span>,
+    ) -> Result<Rc<EnumDef>, Signal> {
+        sets::require_set(self, &symbols_val, span)?;
+        if !sets::is_finite(self, &symbols_val) || !sets::is_enumerable(self, &symbols_val) {
+            return Err(self.trap_error(
+                "`_make_enum` `symbols` must be established finite and enumerable",
+                span,
+            ));
+        }
+        self.stability.push(stability::StabilityMode::Strict);
+        let enum_res: Result<std::collections::BTreeSet<String>, Signal> = (|| {
+            let mut iter = sets::make_set_iter(self, &symbols_val, span)?;
+            let mut syms = std::collections::BTreeSet::new();
+            while let Some(elem) = iter.next_item(self, span)? {
+                match elem {
+                    Value::LabelSet(ls) => {
+                        syms.insert(ls.0.clone());
+                    }
+                    other => {
+                        return Err(self.trap_error(
+                            format!(
+                                "`_make_enum` `symbols` elements must belong to `_label`, got {}",
+                                other.nature()
+                            ),
+                            span,
+                        ));
+                    }
+                }
+            }
+            Ok(syms)
+        })();
+        let stab = self.stability.finish_strict(span);
+        let symbols = enum_res?;
+        stab?;
+        let origin = match origin {
+            Some(oid) => oid,
+            None => self.mint_origin(),
+        };
+        Ok(Rc::new(EnumDef { origin, symbols }))
+    }
+
     /// Evaluates a predicate-lambda expression or statement body inside a fresh frame.
-    pub fn make_trait(&mut self, factory: Value, span: Option<Span>) -> Result<Rc<Trait>, Signal> {
+    pub fn make_trait(
+        &mut self,
+        factory: Value,
+        origin: Option<OriginId>,
+        span: Option<Span>,
+    ) -> Result<Rc<Trait>, Signal> {
         let comp = match factory {
             Value::Computation(c) => c,
             other => {
@@ -393,7 +652,14 @@ impl Evaluator {
                 span,
             ));
         }
-        Ok(Rc::new(Trait { factory: comp }))
+        let origin = match origin {
+            Some(oid) => oid,
+            None => self.mint_origin(),
+        };
+        Ok(Rc::new(Trait {
+            origin,
+            factory: comp,
+        }))
     }
 
     pub fn resolve_interface(
@@ -409,7 +675,7 @@ impl Evaluator {
             return Err(self.trap_error(
                 format!(
                     "cyclic interface resolution for trait@{} and nature {nat}",
-                    tr.factory.origin()
+                    tr.origin
                 ),
                 span,
             ));
