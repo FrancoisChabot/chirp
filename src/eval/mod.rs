@@ -354,7 +354,7 @@ impl Evaluator {
         analysis::validate_module_control_flow(module, self.in_boot_mode).map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
         for stmt in &module.entries {
-            warnings::check_stmt_disjoint_warnings(self, stmt);
+            warnings::check_stmt_warnings(self, stmt);
             last = self.eval_stmt(stmt)?;
         }
         Ok(last)
