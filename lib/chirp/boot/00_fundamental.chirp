@@ -87,6 +87,7 @@ let pub _implementation = _import(key="traits.implementation", format="__chirp_b
 // ------------------ Fundamental values ------------------ //
 let pub final _nature = _nature_of(bool);
 let pub final _record = _nature_of({a=1});
+let pub final _empty_record = _import(key="values.empty_record", format="__chirp_boot");
 let pub final _shape = _nature_of(shape {});
 
 let pub _struct_nature = {v: _nature | _is_struct_nature(v)};

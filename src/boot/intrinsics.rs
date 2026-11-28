@@ -403,6 +403,7 @@ pub fn resolve_boot_intrinsic(
             &[("left", u.clone()), ("right", u.clone())],
             &[],
         ),
+        "values.empty_record" => Value::Record(Rc::new(Record::empty())),
         "natures.nature_of" => native_fn(NativeId::NaturesNatureOf, 12, &[("v", u.clone())], &[]),
         "natures.mint_finite" => {
             native_fn(NativeId::NaturesMintFinite, 13, &[("count", i.clone())], &[])

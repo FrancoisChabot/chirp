@@ -70,6 +70,8 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
     expect_error("let true = false;");
     expect_error("let int = 1;");
     expect_error("let _any = 1;");
+    expect_error("let _empty_record = 1;");
+    expect_error("_empty_record = 1;");
 
     // User scripts cannot use `__chirp_boot` or define underscore-prefixed bindings
     expect_error(r#"_import(key="values.same", format="__chirp_boot");"#);

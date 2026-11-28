@@ -1,0 +1,3 @@
+// `{}` is the empty set, not the empty record, so `_invoke` rejects it as `params`.
+let ping() => "pong";
+_invoke(self=ping, params={});

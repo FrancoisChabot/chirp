@@ -1,0 +1,37 @@
+// Bootstrap empty record binding (`_empty_record`).
+_expect(_empty_record ∈ _record);
+_expect(_empty_record ∈ shape {});
+_expect({} ∉ _record);
+_expect({} ∉ shape {});
+_expect(_empty_record != {});
+_expect(_nature_of(_empty_record) == _record);
+
+// `_empty_record` is the same as internally produced empty records (such as `param_defaults`).
+let id(x: int) => x;
+_expect(_Callable[_lambda].param_defaults(id) == _empty_record);
+
+// `_invoke` on a zero-parameter callable succeeds with `params = _empty_record`.
+let ping() => "pong";
+_expect(_invoke(self=ping, params=_empty_record) == "pong");
+
+// Custom `_Callable` with no defaulted parameters returns `_empty_record`.
+let Greeter = struct { msg: string };
+impl _Callable for Greeter {
+    param_space(self: Greeter) => shape {},
+    param_defaults(self: Greeter) => _empty_record,
+    result_space(self: Greeter, params: _Set) => string,
+    invoke(self: Greeter, params) => self.msg,
+}
+let g = Greeter({ msg = "hi" });
+_expect(g() == "hi");
+
+// Singleton value-range for `_empty_record`.
+let get_empty() => _empty_record;
+_expect(get_empty ∈ sig(-> {_empty_record}));
+
+// `record` remains a regular user identifier.
+let record = "sweet";
+let use_record(record: string) => record;
+let record_fn() => record;
+_expect(use_record(record=record) == "sweet");
+_expect(record_fn() == "sweet");

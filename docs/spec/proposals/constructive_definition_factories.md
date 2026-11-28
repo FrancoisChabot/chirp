@@ -58,7 +58,7 @@ The execution model provides the following intrinsic definition-factory operatio
 - Yields the *shape* (of *nature* `_shape`) with the declared fields and *constraints* of `fields`, and with `invariant` as its *whole-record predicate* when supplied (or no *whole-record predicate* when omitted).
 - *Pure* (may perform *pure* registry reads when establishing that `invariant` is a *predicate*).
 
-#### `_make_struct(shape, defaults = {}, origin = <fresh>)`
+#### `_make_struct(shape, defaults = _empty_record, origin = <fresh>)`
 
 - `shape` MUST have intrinsic *nature* `_shape`.
 - `defaults` MUST be a *record*.
