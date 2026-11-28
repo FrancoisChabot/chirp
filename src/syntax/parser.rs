@@ -159,26 +159,6 @@ impl<'a> Parser<'a> {
     fn parse_statement(&mut self) -> Result<ParsedStmt, Trap> {
         match self.peek_kind() {
             TokenKind::Let => self.parse_let(),
-            TokenKind::Break => {
-                let sp = self.bump().span;
-                Ok(ParsedStmt::Action {
-                    stmt: Stmt {
-                        span: sp,
-                        kind: StmtKind::Break,
-                    },
-                    brace_ended: false,
-                })
-            }
-            TokenKind::Continue => {
-                let sp = self.bump().span;
-                Ok(ParsedStmt::Action {
-                    stmt: Stmt {
-                        span: sp,
-                        kind: StmtKind::Continue,
-                    },
-                    brace_ended: false,
-                })
-            }
             TokenKind::While => self.parse_while(),
             TokenKind::For => self.parse_for(),
             TokenKind::Do => match self.parse_do()? {
@@ -221,7 +201,7 @@ impl<'a> Parser<'a> {
 
     fn parse_control_body(&mut self) -> Result<ParsedStmt, Trap> {
         match self.peek_kind() {
-            TokenKind::LBrace => self.parse_braced_block(None),
+            TokenKind::LBrace => self.parse_braced_block(None, None, None),
             TokenKind::If => self.parse_if(),
             TokenKind::While => self.parse_while(),
             TokenKind::For => self.parse_for(),
@@ -334,8 +314,18 @@ impl<'a> Parser<'a> {
         Ok(mods)
     }
 
+    fn parse_opt_label(&mut self) -> Option<String> {
+        if let TokenKind::Label(_) = self.peek_kind() {
+            if let TokenKind::Label(ref name) = self.bump().kind {
+                return Some(name.clone());
+            }
+        }
+        None
+    }
+
     fn parse_while(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::While)?;
+        let label = self.parse_opt_label();
         self.expect(&TokenKind::LParen)?;
         let cond = self.parse_expression()?;
         self.expect(&TokenKind::RParen)?;
@@ -345,6 +335,7 @@ impl<'a> Parser<'a> {
             stmt: Stmt {
                 span,
                 kind: StmtKind::While {
+                    label,
                     cond,
                     body: Box::new(body.into_stmt()),
                 },
@@ -355,6 +346,7 @@ impl<'a> Parser<'a> {
 
     fn parse_for(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::For)?;
+        let label = self.parse_opt_label();
         self.expect(&TokenKind::LParen)?;
         let (var, _) = self.expect_ident()?;
         self.expect(&TokenKind::In)?;
@@ -366,6 +358,7 @@ impl<'a> Parser<'a> {
             stmt: Stmt {
                 span,
                 kind: StmtKind::For {
+                    label,
                     var,
                     source,
                     body: Box::new(body.into_stmt()),
@@ -377,10 +370,21 @@ impl<'a> Parser<'a> {
 
     fn parse_do(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Do)?;
-        self.parse_braced_block(Some(start))
+        let label = self.parse_opt_label();
+        let constraint = if self.eat(&TokenKind::Colon) {
+            Some(Box::new(self.parse_or()?))
+        } else {
+            None
+        };
+        self.parse_braced_block(Some(start), label, constraint)
     }
 
-    fn parse_braced_block(&mut self, prefix_start: Option<Span>) -> Result<ParsedStmt, Trap> {
+    fn parse_braced_block(
+        &mut self,
+        prefix_start: Option<Span>,
+        label: Option<String>,
+        constraint: Option<Box<Expr>>,
+    ) -> Result<ParsedStmt, Trap> {
         let lbrace = self.expect(&TokenKind::LBrace)?;
         let start = prefix_start.unwrap_or(lbrace);
         let mut entries = Vec::new();
@@ -403,8 +407,10 @@ impl<'a> Parser<'a> {
                     ParsedStmt::Expr(expr) => Ok(ParsedStmt::Expr(Expr {
                         span,
                         kind: ExprKind::DoBlock {
+                            label,
+                            constraint,
                             entries,
-                            tail: Box::new(expr),
+                            tail: Some(Box::new(expr)),
                         },
                     })),
                     ParsedStmt::Action {
@@ -412,13 +418,29 @@ impl<'a> Parser<'a> {
                         brace_ended: true,
                     } => {
                         entries.push(stmt);
-                        Ok(ParsedStmt::Action {
-                            stmt: Stmt {
+                        let is_value_do = constraint.is_some()
+                            || label
+                                .as_deref()
+                                .is_some_and(|l| stmts_have_targeted_value_break(&entries, l));
+                        if is_value_do {
+                            Ok(ParsedStmt::Expr(Expr {
                                 span,
-                                kind: StmtKind::Block { entries },
-                            },
-                            brace_ended: true,
-                        })
+                                kind: ExprKind::DoBlock {
+                                    label,
+                                    constraint,
+                                    entries,
+                                    tail: None,
+                                },
+                            }))
+                        } else {
+                            Ok(ParsedStmt::Action {
+                                stmt: Stmt {
+                                    span,
+                                    kind: StmtKind::Block { label, entries },
+                                },
+                                brace_ended: true,
+                            })
+                        }
                     }
                     ParsedStmt::Action {
                         stmt,
@@ -447,13 +469,30 @@ impl<'a> Parser<'a> {
         }
 
         let end = self.expect(&TokenKind::RBrace)?;
-        Ok(ParsedStmt::Action {
-            stmt: Stmt {
-                span: start.merge(end),
-                kind: StmtKind::Block { entries },
-            },
-            brace_ended: true,
-        })
+        let span = start.merge(end);
+        let is_value_do = constraint.is_some()
+            || label
+                .as_deref()
+                .is_some_and(|l| stmts_have_targeted_value_break(&entries, l));
+        if is_value_do {
+            Ok(ParsedStmt::Expr(Expr {
+                span,
+                kind: ExprKind::DoBlock {
+                    label,
+                    constraint,
+                    entries,
+                    tail: None,
+                },
+            }))
+        } else {
+            Ok(ParsedStmt::Action {
+                stmt: Stmt {
+                    span,
+                    kind: StmtKind::Block { label, entries },
+                },
+                brace_ended: true,
+            })
+        }
     }
 
     fn parse_if(&mut self) -> Result<ParsedStmt, Trap> {
@@ -603,11 +642,94 @@ impl<'a> Parser<'a> {
         self.parse_or_from(lhs)
     }
 
-    fn parse_expression(&mut self) -> Result<Expr, Trap> {
-        if self.at(&TokenKind::Fn) {
-            return self.parse_lambda_expr_in_expr_pos();
+    fn can_start_expr(&self) -> bool {
+        !matches!(
+            self.peek_kind(),
+            TokenKind::Semi
+                | TokenKind::Comma
+                | TokenKind::RBrace
+                | TokenKind::RParen
+                | TokenKind::RBracket
+                | TokenKind::Else
+                | TokenKind::Eof
+        )
+    }
+
+    fn parse_jump_expr(&mut self) -> Result<Expr, Trap> {
+        match self.peek_kind() {
+            TokenKind::Return => {
+                let start = self.bump().span;
+                if self.can_start_expr() {
+                    let val = self.parse_expression()?;
+                    let span = start.merge(val.span);
+                    Ok(Expr {
+                        span,
+                        kind: ExprKind::Return {
+                            value: Some(Box::new(val)),
+                        },
+                    })
+                } else {
+                    Ok(Expr {
+                        span: start,
+                        kind: ExprKind::Return { value: None },
+                    })
+                }
+            }
+            TokenKind::Break => {
+                let start = self.bump().span;
+                let mut end = start;
+                let label = if let TokenKind::Label(_) = self.peek_kind() {
+                    let tok = self.bump();
+                    end = tok.span;
+                    if let TokenKind::Label(ref name) = tok.kind {
+                        Some(name.clone())
+                    } else {
+                        unreachable!()
+                    }
+                } else {
+                    None
+                };
+                let value = if label.is_some() && self.can_start_expr() {
+                    let val = self.parse_expression()?;
+                    end = val.span;
+                    Some(Box::new(val))
+                } else {
+                    None
+                };
+                Ok(Expr {
+                    span: start.merge(end),
+                    kind: ExprKind::Break { label, value },
+                })
+            }
+            TokenKind::Continue => {
+                let start = self.bump().span;
+                let mut end = start;
+                let label = if let TokenKind::Label(_) = self.peek_kind() {
+                    let tok = self.bump();
+                    end = tok.span;
+                    if let TokenKind::Label(ref name) = tok.kind {
+                        Some(name.clone())
+                    } else {
+                        unreachable!()
+                    }
+                } else {
+                    None
+                };
+                Ok(Expr {
+                    span: start.merge(end),
+                    kind: ExprKind::Continue { label },
+                })
+            }
+            _ => unreachable!(),
         }
-        self.parse_or()
+    }
+
+    fn parse_expression(&mut self) -> Result<Expr, Trap> {
+        match self.peek_kind() {
+            TokenKind::Fn => self.parse_lambda_expr_in_expr_pos(),
+            TokenKind::Return | TokenKind::Break | TokenKind::Continue => self.parse_jump_expr(),
+            _ => self.parse_or(),
+        }
     }
 
     fn parse_lambda_expr_in_expr_pos(&mut self) -> Result<Expr, Trap> {
@@ -1004,24 +1126,41 @@ impl<'a> Parser<'a> {
             TokenKind::Shape => self.parse_shape_expr(),
             TokenKind::Do => match self.parse_do()? {
                 ParsedStmt::Expr(expr) => Ok(expr),
-                ParsedStmt::Action { stmt, .. } => Err(Trap::error(
-                    "expected an expression, found a statement `do` block (did you put `;` on the last expression?)",
-                    Some(stmt.span),
-                )),
+                ParsedStmt::Action { stmt, .. } => match stmt.kind {
+                    StmtKind::Block { label, entries } => Ok(Expr {
+                        span: stmt.span,
+                        kind: ExprKind::DoBlock {
+                            label,
+                            constraint: None,
+                            entries,
+                            tail: None,
+                        },
+                    }),
+                    _ => Err(Trap::error(
+                        "expected an expression, found a statement `do` block",
+                        Some(stmt.span),
+                    )),
+                },
             },
             TokenKind::If => match self.parse_if()? {
                 ParsedStmt::Expr(expr) => Ok(expr),
-                ParsedStmt::Action { stmt, .. } => Err(Trap::error(
-                    "expected an expression, found an `if` statement without a value in both branches",
-                    Some(stmt.span),
-                )),
+                ParsedStmt::Action { stmt, .. } => {
+                    stmt_into_value_expr(stmt).map_err(|sp| {
+                        Trap::error(
+                            "expected an expression, found an `if` statement without a value in both branches",
+                            Some(sp),
+                        )
+                    })
+                }
             },
             TokenKind::Match => match self.parse_match()? {
                 ParsedStmt::Expr(expr) => Ok(expr),
-                ParsedStmt::Action { stmt, .. } => Err(Trap::error(
-                    "expected an expression, found a statement `match`",
-                    Some(stmt.span),
-                )),
+                ParsedStmt::Action { stmt, .. } => stmt_into_value_expr(stmt).map_err(|sp| {
+                    Trap::error(
+                        "expected an expression, found a statement `match`",
+                        Some(sp),
+                    )
+                }),
             },
             other => Err(Trap::error(
                 format!("expected expression, found {}", other.description()),
@@ -1393,6 +1532,212 @@ impl<'a> Parser<'a> {
             span: start.merge(end),
             kind: ExprKind::ShapeExpr { fields, predicate },
         })
+    }
+}
+
+fn stmt_into_value_expr(stmt: Stmt) -> Result<Expr, Span> {
+    let span = stmt.span;
+    match stmt.kind {
+        StmtKind::Expr(e) => Ok(e),
+        StmtKind::Block { label, entries } => Ok(Expr {
+            span,
+            kind: ExprKind::DoBlock {
+                label,
+                constraint: None,
+                entries,
+                tail: None,
+            },
+        }),
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch: Some(else_branch),
+        } => {
+            let then_expr = stmt_into_value_expr(*then_branch)?;
+            let else_expr = stmt_into_value_expr(*else_branch)?;
+            Ok(Expr {
+                span,
+                kind: ExprKind::IfExpr {
+                    cond: Box::new(cond),
+                    then_expr: Box::new(then_expr),
+                    else_expr: Box::new(else_expr),
+                },
+            })
+        }
+        StmtKind::Match { subject, arms } => {
+            let mut expr_arms = Vec::with_capacity(arms.len());
+            for arm in arms {
+                let body = stmt_into_value_expr(arm.body)?;
+                expr_arms.push(MatchExprArm {
+                    span: arm.span,
+                    selector: arm.selector,
+                    body,
+                });
+            }
+            Ok(Expr {
+                span,
+                kind: ExprKind::MatchExpr {
+                    subject: Box::new(subject),
+                    arms: expr_arms,
+                },
+            })
+        }
+        _ => Err(span),
+    }
+}
+
+fn stmts_have_targeted_value_break(stmts: &[Stmt], label: &str) -> bool {
+    stmts.iter().any(|s| stmt_has_targeted_value_break(s, label))
+}
+
+fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
+    match &stmt.kind {
+        StmtKind::Let {
+            constraint, init, ..
+        } => {
+            constraint
+                .as_ref()
+                .is_some_and(|c| expr_has_targeted_value_break(c, label))
+                || expr_has_targeted_value_break(init, label)
+        }
+        StmtKind::Assign { value, .. } => expr_has_targeted_value_break(value, label),
+        StmtKind::Expr(e) => expr_has_targeted_value_break(e, label),
+        StmtKind::Block {
+            label: inner_lbl,
+            entries,
+        } => {
+            if inner_lbl.as_deref() == Some(label) {
+                false
+            } else {
+                stmts_have_targeted_value_break(entries, label)
+            }
+        }
+        StmtKind::While {
+            label: inner_lbl,
+            cond,
+            body,
+        } => {
+            expr_has_targeted_value_break(cond, label)
+                || (inner_lbl.as_deref() != Some(label)
+                    && stmt_has_targeted_value_break(body, label))
+        }
+        StmtKind::For {
+            label: inner_lbl,
+            source,
+            body,
+            ..
+        } => {
+            expr_has_targeted_value_break(source, label)
+                || (inner_lbl.as_deref() != Some(label)
+                    && stmt_has_targeted_value_break(body, label))
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            expr_has_targeted_value_break(cond, label)
+                || stmt_has_targeted_value_break(then_branch, label)
+                || else_branch
+                    .as_ref()
+                    .is_some_and(|e| stmt_has_targeted_value_break(e, label))
+        }
+        StmtKind::Match { subject, arms } => {
+            expr_has_targeted_value_break(subject, label)
+                || arms.iter().any(|a| {
+                    expr_has_targeted_value_break(&a.selector, label)
+                        || stmt_has_targeted_value_break(&a.body, label)
+                })
+        }
+    }
+}
+
+fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
+    match &expr.kind {
+        ExprKind::Break {
+            label: Some(l),
+            value: Some(_),
+        } if l == label => true,
+        ExprKind::Break { value, .. } | ExprKind::Return { value } => value
+            .as_ref()
+            .is_some_and(|v| expr_has_targeted_value_break(v, label)),
+        ExprKind::Continue { .. }
+        | ExprKind::Ident(_)
+        | ExprKind::LabelSet(_)
+        | ExprKind::IntLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::StringLit(_)
+        | ExprKind::EnumDef { .. }
+        | ExprKind::Lambda { .. }
+        | ExprKind::Signature { .. } => false,
+        ExprKind::Unary { expr: inner, .. } => expr_has_targeted_value_break(inner, label),
+        ExprKind::Binary { left, right, .. } => {
+            expr_has_targeted_value_break(left, label) || expr_has_targeted_value_break(right, label)
+        }
+        ExprKind::Member { object, .. } => expr_has_targeted_value_break(object, label),
+        ExprKind::Index { object, index } => {
+            expr_has_targeted_value_break(object, label)
+                || expr_has_targeted_value_break(index, label)
+        }
+        ExprKind::Call { callee, args } => {
+            expr_has_targeted_value_break(callee, label)
+                || match args {
+                    CallArgs::Empty => false,
+                    CallArgs::Single(e) => expr_has_targeted_value_break(e, label),
+                    CallArgs::Named(fs) => fs
+                        .iter()
+                        .any(|f| expr_has_targeted_value_break(&f.value, label)),
+                }
+        }
+        ExprKind::EnumeratedSet(items) => items
+            .iter()
+            .any(|e| expr_has_targeted_value_break(e, label)),
+        ExprKind::RecordLit(fs) => fs
+            .iter()
+            .any(|f| expr_has_targeted_value_break(&f.value, label)),
+        ExprKind::PredicateSet { domain, .. } => domain
+            .as_ref()
+            .is_some_and(|d| expr_has_targeted_value_break(d, label)),
+        ExprKind::StructDef { slots, .. } => slots.iter().any(|s| {
+            expr_has_targeted_value_break(&s.constraint, label)
+                || s.default
+                    .as_ref()
+                    .is_some_and(|d| expr_has_targeted_value_break(d, label))
+        }),
+        ExprKind::ShapeExpr { fields, .. } => fields
+            .iter()
+            .any(|f| expr_has_targeted_value_break(&f.constraint, label)),
+        ExprKind::DoBlock {
+            label: inner_lbl,
+            constraint,
+            entries,
+            tail,
+        } => {
+            constraint
+                .as_ref()
+                .is_some_and(|c| expr_has_targeted_value_break(c, label))
+                || (inner_lbl.as_deref() != Some(label)
+                    && (stmts_have_targeted_value_break(entries, label)
+                        || tail
+                            .as_ref()
+                            .is_some_and(|t| expr_has_targeted_value_break(t, label))))
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_has_targeted_value_break(cond, label)
+                || expr_has_targeted_value_break(then_expr, label)
+                || expr_has_targeted_value_break(else_expr, label)
+        }
+        ExprKind::MatchExpr { subject, arms } => {
+            expr_has_targeted_value_break(subject, label)
+                || arms.iter().any(|a| {
+                    expr_has_targeted_value_break(&a.selector, label)
+                        || expr_has_targeted_value_break(&a.body, label)
+                })
+        }
     }
 }
 

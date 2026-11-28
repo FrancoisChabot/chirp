@@ -56,17 +56,18 @@ pub enum StmtKind {
         target: String,
         value: Expr,
     },
-    Break,
-    Continue,
     Expr(Expr),
     Block {
+        label: Option<String>,
         entries: Vec<Stmt>,
     },
     While {
+        label: Option<String>,
         cond: Expr,
         body: Box<Stmt>,
     },
     For {
+        label: Option<String>,
         var: String,
         source: Expr,
         body: Box<Stmt>,
@@ -257,8 +258,20 @@ pub enum ExprKind {
         result: Option<Box<Expr>>,
     },
     DoBlock {
+        label: Option<String>,
+        constraint: Option<Box<Expr>>,
         entries: Vec<Stmt>,
-        tail: Box<Expr>,
+        tail: Option<Box<Expr>>,
+    },
+    Return {
+        value: Option<Box<Expr>>,
+    },
+    Break {
+        label: Option<String>,
+        value: Option<Box<Expr>>,
+    },
+    Continue {
+        label: Option<String>,
     },
     IfExpr {
         cond: Box<Expr>,
@@ -313,20 +326,26 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str(&format!("Assign({target})\n"));
             dump_expr(value, depth + 1, out);
         }
-        StmtKind::Break => out.push_str("Break\n"),
-        StmtKind::Continue => out.push_str("Continue\n"),
         StmtKind::Expr(e) => {
             out.push_str("ExprStmt\n");
             dump_expr(e, depth + 1, out);
         }
-        StmtKind::Block { entries } => {
-            out.push_str("BlockStmt\n");
+        StmtKind::Block { label, entries } => {
+            if let Some(lbl) = label {
+                out.push_str(&format!("BlockStmt(#{lbl})\n"));
+            } else {
+                out.push_str("BlockStmt\n");
+            }
             for s in entries {
                 dump_stmt(s, depth + 1, out);
             }
         }
-        StmtKind::While { cond, body } => {
-            out.push_str("While\n");
+        StmtKind::While { label, cond, body } => {
+            if let Some(lbl) = label {
+                out.push_str(&format!("While(#{lbl})\n"));
+            } else {
+                out.push_str("While\n");
+            }
             indent(depth + 1, out);
             out.push_str("cond:\n");
             dump_expr(cond, depth + 2, out);
@@ -334,8 +353,17 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
-        StmtKind::For { var, source, body } => {
-            out.push_str(&format!("For(var={var})\n"));
+        StmtKind::For {
+            label,
+            var,
+            source,
+            body,
+        } => {
+            if let Some(lbl) = label {
+                out.push_str(&format!("For(#{lbl}, var={var})\n"));
+            } else {
+                out.push_str(&format!("For(var={var})\n"));
+            }
             indent(depth + 1, out);
             out.push_str("source:\n");
             dump_expr(source, depth + 2, out);
@@ -555,14 +583,53 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(r, depth + 2, out);
             }
         }
-        ExprKind::DoBlock { entries, tail } => {
-            out.push_str("DoBlock\n");
+        ExprKind::DoBlock {
+            label,
+            constraint,
+            entries,
+            tail,
+        } => {
+            out.push_str("DoBlock");
+            if let Some(lbl) = label {
+                out.push_str(&format!("(#{lbl})"));
+            }
+            out.push('\n');
+            if let Some(c) = constraint {
+                indent(depth + 1, out);
+                out.push_str("constraint:\n");
+                dump_expr(c, depth + 2, out);
+            }
             for s in entries {
                 dump_stmt(s, depth + 1, out);
             }
-            indent(depth + 1, out);
-            out.push_str("tail:\n");
-            dump_expr(tail, depth + 2, out);
+            if let Some(t) = tail {
+                indent(depth + 1, out);
+                out.push_str("tail:\n");
+                dump_expr(t, depth + 2, out);
+            }
+        }
+        ExprKind::Return { value } => {
+            out.push_str("Return\n");
+            if let Some(v) = value {
+                dump_expr(v, depth + 1, out);
+            }
+        }
+        ExprKind::Break { label, value } => {
+            if let Some(lbl) = label {
+                out.push_str(&format!("Break(#{lbl})\n"));
+            } else {
+                out.push_str("Break\n");
+            }
+            if let Some(v) = value {
+                dump_expr(v, depth + 1, out);
+            }
+        }
+        ExprKind::Continue { label } => {
+            if let Some(lbl) = label {
+                out.push_str(&format!("Continue(#{lbl})\n"));
+            } else {
+                out.push_str("Continue\n");
+            }
         }
         ExprKind::IfExpr {
             cond,

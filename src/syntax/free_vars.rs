@@ -65,22 +65,23 @@ impl FreeVarCollector {
                 self.record_ref(target);
                 self.visit_expr(value);
             }
-            StmtKind::Break | StmtKind::Continue => {}
             StmtKind::Expr(e) => self.visit_expr(e),
-            StmtKind::Block { entries } => {
+            StmtKind::Block { entries, .. } => {
                 self.push_scope();
                 for s in entries {
                     self.visit_stmt(s);
                 }
                 self.pop_scope();
             }
-            StmtKind::While { cond, body } => {
+            StmtKind::While { cond, body, .. } => {
                 self.visit_expr(cond);
                 self.push_scope();
                 self.visit_stmt(body);
                 self.pop_scope();
             }
-            StmtKind::For { var, source, body } => {
+            StmtKind::For {
+                var, source, body, ..
+            } => {
                 self.visit_expr(source);
                 self.push_scope();
                 self.declare(var);
@@ -275,14 +276,30 @@ impl FreeVarCollector {
                     self.visit_expr(r);
                 }
             }
-            ExprKind::DoBlock { entries, tail } => {
+            ExprKind::DoBlock {
+                constraint,
+                entries,
+                tail,
+                ..
+            } => {
+                if let Some(c) = constraint {
+                    self.visit_expr(c);
+                }
                 self.push_scope();
                 for s in entries {
                     self.visit_stmt(s);
                 }
-                self.visit_expr(tail);
+                if let Some(t) = tail {
+                    self.visit_expr(t);
+                }
                 self.pop_scope();
             }
+            ExprKind::Return { value } | ExprKind::Break { value, .. } => {
+                if let Some(v) = value {
+                    self.visit_expr(v);
+                }
+            }
+            ExprKind::Continue { .. } => {}
             ExprKind::IfExpr {
                 cond,
                 then_expr,

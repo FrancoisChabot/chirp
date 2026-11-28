@@ -22,9 +22,11 @@ pub enum TokenKind {
     While,
     Break,
     Continue,
+    Return,
 
     // Literals & identifiers
     Ident(String),
+    Label(String),
     Integer(String),
     Char(char),
     String(String),
@@ -97,7 +99,9 @@ impl TokenKind {
             TokenKind::While => "`while`",
             TokenKind::Break => "`break`",
             TokenKind::Continue => "`continue`",
+            TokenKind::Return => "`return`",
             TokenKind::Ident(_) => "identifier",
+            TokenKind::Label(_) => "label",
             TokenKind::Integer(_) => "integer literal",
             TokenKind::Char(_) => "character literal",
             TokenKind::String(_) => "string literal",

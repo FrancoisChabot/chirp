@@ -376,6 +376,119 @@ pub fn invoke_value_direct(
     }
 }
 
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn invoke_user_lambda(
+    eval: &mut Evaluator,
+    origin: crate::syntax::OriginId,
+    param_space: &Shape,
+    captures: &[(String, Value)],
+    result_constraint: Option<&Value>,
+    body: &crate::syntax::ast::Stmt,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    let Value::Record(rec) = &arg_record else {
+        return Err(eval.trap_error("expected record argument for lambda", span));
+    };
+    eval.call_stack.push(StackFrame {
+        name: format!("lambda@{origin}"),
+        span,
+    });
+    eval.env.push_frame();
+    for (cname, cval) in captures {
+        let constraint = eval
+            .env
+            .globals
+            .get(cname)
+            .map(|b| b.constraint.clone())
+            .unwrap_or_else(|| Value::Nature(cval.nature()));
+        eval.env.declare_internal(
+            cname.clone(),
+            Binding {
+                value: cval.clone(),
+                constraint,
+                is_mut: false,
+                is_final: false,
+                is_pub: false,
+            },
+        );
+    }
+    for (pname, pconstraint) in &param_space.fields {
+        let pval = rec
+            .0
+            .get(pname)
+            .ok_or_else(|| eval.trap_error(format!("missing parameter `{pname}`"), span))?
+            .clone();
+        eval.env.declare_internal(
+            pname.clone(),
+            Binding {
+                value: pval,
+                constraint: pconstraint.clone(),
+                is_mut: false,
+                is_final: false,
+                is_pub: false,
+            },
+        );
+    }
+
+    let res = eval.eval_lambda_body_stmt(body);
+    eval.env.pop_frame();
+    let normalized = match res {
+        Ok(c) => Ok(c),
+        Err(Signal::Return(r)) => Ok(match r.value {
+            Some(v) => Completion::Value(v),
+            None => Completion::NoValue,
+        }),
+        Err(sig @ (Signal::Break(_) | Signal::Continue(_))) => {
+            let trap = eval.finish_trap(sig);
+            eval.call_stack.pop();
+            return Err(Signal::Trap(trap));
+        }
+        Err(e @ Signal::Trap(_)) => Err(e),
+    };
+    match (normalized, result_constraint) {
+        (Err(sig), _) => {
+            eval.call_stack.pop();
+            Err(sig)
+        }
+        (Ok(Completion::NoValue), Some(rc)) => {
+            let err = eval.trap_error(
+                format!(
+                    "result-constrained lambda@{origin} completed normally without yielding a value (expected value in {rc})"
+                ),
+                span,
+            );
+            eval.call_stack.pop();
+            Err(err)
+        }
+        (Ok(Completion::Value(v)), Some(rc)) => match sets::belongs(eval, &v, rc, span) {
+            Ok(true) => {
+                eval.call_stack.pop();
+                Ok(Completion::Value(v))
+            }
+            Ok(false) => {
+                let err = eval.trap_error(
+                    format!(
+                        "value {v} returned by lambda@{origin} does not belong to inline result constraint {rc}"
+                    ),
+                    span,
+                );
+                eval.call_stack.pop();
+                Err(err)
+            }
+            Err(sig) => {
+                eval.call_stack.pop();
+                Err(sig)
+            }
+        },
+        (Ok(completion), None) => {
+            eval.call_stack.pop();
+            Ok(completion)
+        }
+    }
+}
+
 /// Executes a `Computation` directly given a validated `arg_record` (does NOT re-check `param_space`).
 pub fn invoke_computation_raw(
     eval: &mut Evaluator,
@@ -401,94 +514,16 @@ pub fn invoke_computation_raw(
             result_constraint,
             body,
             ..
-        } => {
-            let Value::Record(rec) = &arg_record else {
-                return Err(eval.trap_error("expected record argument for lambda", span));
-            };
-            eval.call_stack.push(StackFrame {
-                name: format!("lambda@{origin}"),
-                span,
-            });
-            eval.env.push_frame();
-            for (cname, cval) in captures {
-                let constraint = eval
-                    .env
-                    .globals
-                    .get(cname)
-                    .map(|b| b.constraint.clone())
-                    .unwrap_or_else(|| Value::Nature(cval.nature()));
-                eval.env.declare_internal(
-                    cname.clone(),
-                    Binding {
-                        value: cval.clone(),
-                        constraint,
-                        is_mut: false,
-                        is_final: false,
-                        is_pub: false,
-                    },
-                );
-            }
-            for (pname, pconstraint) in &param_space.fields {
-                let pval = rec
-                    .0
-                    .get(pname)
-                    .ok_or_else(|| eval.trap_error(format!("missing parameter `{pname}`"), span))?
-                    .clone();
-                eval.env.declare_internal(
-                    pname.clone(),
-                    Binding {
-                        value: pval,
-                        constraint: pconstraint.clone(),
-                        is_mut: false,
-                        is_final: false,
-                        is_pub: false,
-                    },
-                );
-            }
-
-            let res = eval.eval_lambda_body_stmt(body);
-            eval.env.pop_frame();
-            match (res, result_constraint.as_deref()) {
-                (Err(sig), _) => {
-                    eval.call_stack.pop();
-                    Err(sig)
-                }
-                (Ok(Completion::NoValue), Some(rc)) => {
-                    let err = eval.trap_error(
-                        format!(
-                            "result-constrained lambda@{origin} completed normally without yielding a value (expected value in {rc})"
-                        ),
-                        span,
-                    );
-                    eval.call_stack.pop();
-                    Err(err)
-                }
-                (Ok(Completion::Value(v)), Some(rc)) => match sets::belongs(eval, &v, rc, span) {
-                    Ok(true) => {
-                        eval.call_stack.pop();
-                        Ok(Completion::Value(v))
-                    }
-                    Ok(false) => {
-                        let err = eval.trap_error(
-                            format!(
-                                "value {v} returned by lambda@{origin} does not belong to inline result constraint {rc}"
-                            ),
-                            span,
-                        );
-                        eval.call_stack.pop();
-                        Err(err)
-                    }
-                    Err(sig) => {
-                        eval.call_stack.pop();
-                        Err(sig)
-                    }
-                },
-                (Ok(completion), None) => {
-                    eval.call_stack.pop();
-                    Ok(completion)
-                }
-            }
-        }
+        } => invoke_user_lambda(
+            eval,
+            *origin,
+            param_space,
+            captures,
+            result_constraint.as_deref(),
+            body,
+            arg_record,
+            span,
+        ),
         Computation::PredicateLambda {
             origin,
             param_space,
@@ -536,7 +571,12 @@ pub fn invoke_computation_raw(
             let res = eval.eval_value(expr).map(Completion::Value);
             eval.env.pop_frame();
             eval.call_stack.pop();
-            res
+            match res {
+                Err(sig @ (Signal::Return(_) | Signal::Break(_) | Signal::Continue(_))) => {
+                    Err(Signal::Trap(eval.finish_trap(sig)))
+                }
+                other => other,
+            }
         }
         Computation::Native { id, captures, .. } => {
             eval.call_stack.push(StackFrame {

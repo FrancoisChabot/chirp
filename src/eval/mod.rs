@@ -30,9 +30,29 @@ pub enum Completion {
 
 /// Non-local control flow or runtime trap.
 #[derive(Debug, Clone)]
+pub struct ReturnSignal {
+    pub span: Span,
+    pub value: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BreakSignal {
+    pub span: Span,
+    pub label: Option<String>,
+    pub value: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ContinueSignal {
+    pub span: Span,
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub enum Signal {
-    Break(Span),
-    Continue(Span),
+    Return(Box<ReturnSignal>),
+    Break(Box<BreakSignal>),
+    Continue(Box<ContinueSignal>),
     Trap(Trap),
 }
 
@@ -118,8 +138,17 @@ impl Evaluator {
                 }
                 t
             }
-            Signal::Break(sp) => Trap::error("`break` used outside loop", Some(sp)),
-            Signal::Continue(sp) => Trap::error("`continue` used outside loop", Some(sp)),
+            Signal::Return(r) => Trap::error("`return` used outside lambda", Some(r.span)),
+            Signal::Break(b) => match b.label {
+                None => Trap::error("`break` used outside loop", Some(b.span)),
+                Some(l) => Trap::error(format!("undefined label `#{l}` in `break`"), Some(b.span)),
+            },
+            Signal::Continue(c) => match c.label {
+                None => Trap::error("`continue` used outside loop", Some(c.span)),
+                Some(l) => {
+                    Trap::error(format!("undefined label `#{l}` in `continue`"), Some(c.span))
+                }
+            },
         }
     }
 
@@ -300,6 +329,7 @@ impl Evaluator {
     }
 
     pub fn eval_module(&mut self, module: &ast::Module) -> EvalResult {
+        analysis::validate_module_control_flow(module, self.in_boot_mode).map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
         for stmt in &module.entries {
             last = self.eval_stmt(stmt)?;

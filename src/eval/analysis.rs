@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use crate::diag::Span;
+use crate::diag::{Span, Trap};
 use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::set::DerefSet;
 use crate::model::{
     same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
     Nature, RangeKind, RangeSet, Record, Shape, Signature, Value,
 };
-use crate::syntax::ast::{BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
+use crate::syntax::ast::{self, BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
 /// Conservative purity check (`_is_pure`).
 pub fn is_pure(eval: &Evaluator, v: &Value) -> bool {
@@ -63,10 +63,9 @@ fn stmt_is_pure(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> 
             // In Chirp, captures are by-value so any reassignable binding is local to this invocation!
             expr_is_pure(eval, value, caps)
         }
-        StmtKind::Break | StmtKind::Continue => true,
         StmtKind::Expr(e) => expr_is_pure(eval, e, caps),
-        StmtKind::Block { entries } => entries.iter().all(|s| stmt_is_pure(eval, s, caps)),
-        StmtKind::While { cond, body } => {
+        StmtKind::Block { entries, .. } => entries.iter().all(|s| stmt_is_pure(eval, s, caps)),
+        StmtKind::While { cond, body, .. } => {
             expr_is_pure(eval, cond, caps) && stmt_is_pure(eval, body, caps)
         }
         StmtKind::For { source, body, .. } => {
@@ -136,9 +135,22 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
                 .all(|p| p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps)))
                 && result.as_ref().is_none_or(|r| expr_is_pure(eval, r, caps))
         }
-        ExprKind::DoBlock { entries, tail } => {
-            entries.iter().all(|s| stmt_is_pure(eval, s, caps)) && expr_is_pure(eval, tail, caps)
+        ExprKind::DoBlock {
+            constraint,
+            entries,
+            tail,
+            ..
+        } => {
+            constraint
+                .as_ref()
+                .is_none_or(|c| expr_is_pure(eval, c, caps))
+                && entries.iter().all(|s| stmt_is_pure(eval, s, caps))
+                && tail.as_ref().is_none_or(|t| expr_is_pure(eval, t, caps))
         }
+        ExprKind::Return { value } | ExprKind::Break { value, .. } => {
+            value.as_ref().is_none_or(|v| expr_is_pure(eval, v, caps))
+        }
+        ExprKind::Continue { .. } => true,
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -252,9 +264,8 @@ fn stmt_is_terminating(
                 && expr_is_terminating(eval, init, caps, params)
         }
         StmtKind::Assign { value, .. } => expr_is_terminating(eval, value, caps, params),
-        StmtKind::Break | StmtKind::Continue => true,
         StmtKind::Expr(e) => expr_is_terminating(eval, e, caps, params),
-        StmtKind::Block { entries } => entries
+        StmtKind::Block { entries, .. } => entries
             .iter()
             .all(|s| stmt_is_terminating(eval, s, caps, params)),
         StmtKind::While { .. } | StmtKind::For { .. } => false,
@@ -424,13 +435,27 @@ fn expr_is_terminating(
                 .as_ref()
                 .is_none_or(|r| expr_is_terminating(eval, r, caps, params))
         }
-        ExprKind::DoBlock { entries, tail } => {
+        ExprKind::DoBlock {
+            constraint,
+            entries,
+            tail,
+            ..
+        } => {
             let empty_params = HashMap::new();
-            entries
-                .iter()
-                .all(|s| stmt_is_terminating(eval, s, caps, &empty_params))
-                && expr_is_terminating(eval, tail, caps, &empty_params)
+            constraint
+                .as_ref()
+                .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
+                && entries
+                    .iter()
+                    .all(|s| stmt_is_terminating(eval, s, caps, &empty_params))
+                && tail
+                    .as_ref()
+                    .is_none_or(|t| expr_is_terminating(eval, t, caps, &empty_params))
         }
+        ExprKind::Return { value } | ExprKind::Break { value, .. } => value
+            .as_ref()
+            .is_none_or(|v| expr_is_terminating(eval, v, caps, params)),
+        ExprKind::Continue { .. } => true,
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -520,7 +545,11 @@ fn classify_expr_value_producer(
     caps: &HashMap<&str, &Value>,
 ) -> Option<bool> {
     match &expr.kind {
-        ExprKind::DoBlock { tail, .. } => classify_expr_value_producer(eval, tail, caps),
+        ExprKind::DoBlock {
+            tail: Some(tail), ..
+        } => classify_expr_value_producer(eval, tail, caps),
+        ExprKind::DoBlock { tail: None, .. } => None,
+        ExprKind::Return { .. } | ExprKind::Break { .. } | ExprKind::Continue { .. } => None,
         ExprKind::IfExpr {
             then_expr,
             else_expr,
@@ -636,7 +665,16 @@ pub fn lambda_result_space(
                     .unwrap_or_else(|| pconstraint.clone());
                 env_constraints.insert(pname.clone(), narrowed);
             }
-            let body_range = stmt_range(eval, body, &mut env_constraints, 16);
+            let mut body_range = if stmt_always_diverges(body) {
+                Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+            } else {
+                stmt_range(eval, body, &mut env_constraints.clone(), 16)
+            };
+            let mut ret_ranges = Vec::new();
+            collect_lambda_return_ranges(eval, body, &mut env_constraints, 16, &mut ret_ranges);
+            for r in ret_ranges {
+                body_range = union_ranges(body_range, r);
+            }
             if let Some(rc) = result_constraint {
                 if matches!(body_range, Value::UniversalSet) {
                     return Ok(rc.as_ref().clone());
@@ -792,7 +830,7 @@ fn stmt_range(
             env.insert(target.clone(), v_range);
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
-        StmtKind::Block { entries } => {
+        StmtKind::Block { entries, .. } => {
             let mut assigned = Vec::new();
             collect_assigned_vars_stmts(entries, &mut assigned);
             for var in assigned {
@@ -841,7 +879,6 @@ fn stmt_range(
             }
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
-        _ => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
     }
 }
 
@@ -854,7 +891,7 @@ fn collect_assigned_vars_stmts(stmts: &[Stmt], out: &mut Vec<String>) {
 fn collect_assigned_vars_stmt(stmt: &Stmt, out: &mut Vec<String>) {
     match &stmt.kind {
         StmtKind::Assign { target, .. } => out.push(target.clone()),
-        StmtKind::Block { entries } => collect_assigned_vars_stmts(entries, out),
+        StmtKind::Block { entries, .. } => collect_assigned_vars_stmts(entries, out),
         StmtKind::While { body, .. } | StmtKind::For { body, .. } => {
             collect_assigned_vars_stmt(body, out)
         }
@@ -1132,12 +1169,78 @@ fn expr_range(
         ExprKind::StructDef { .. } | ExprKind::EnumDef { .. } => Value::Nature(Nature::Nature),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
         ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
-        ExprKind::DoBlock { entries, tail } => {
+        ExprKind::DoBlock {
+            label,
+            constraint,
+            entries,
+            tail,
+        } => {
             let mut inner_env = env.clone();
+            let mut unreachable = false;
             for s in entries {
+                if unreachable {
+                    break;
+                }
                 let _ = stmt_range(eval, s, &mut inner_env, depth - 1);
+                if stmt_always_diverges(s) {
+                    unreachable = true;
+                    break;
+                }
+                refine_after_conditional_jump(eval, s, &mut inner_env);
             }
-            expr_range(eval, tail, &mut inner_env, depth - 1)
+            let mut exits = if !unreachable {
+                if let Some(t) = tail {
+                    Some(expr_range(eval, t, &mut inner_env, depth - 1))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(lbl) = label {
+                let mut break_ranges = Vec::new();
+                collect_do_break_ranges(
+                    eval,
+                    entries,
+                    tail.as_deref(),
+                    lbl,
+                    &mut env.clone(),
+                    depth - 1,
+                    &mut break_ranges,
+                );
+                for br in break_ranges {
+                    exits = Some(match exits {
+                        None => br,
+                        Some(prev) => union_ranges(prev, br),
+                    });
+                }
+            }
+            let exits_union =
+                exits.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())));
+            if let Some(rc_expr) = constraint {
+                if let Some(rc) = eval_static_const(eval, rc_expr, env) {
+                    if matches!(exits_union, Value::UniversalSet) {
+                        return rc;
+                    }
+                    if matches!(
+                        sets::try_subset(eval, &exits_union, &rc, eval.config.proof_budget, None),
+                        Ok(Some(true))
+                    ) {
+                        return exits_union;
+                    }
+                    if matches!(
+                        sets::try_subset(eval, &rc, &exits_union, eval.config.proof_budget, None),
+                        Ok(Some(true))
+                    ) {
+                        return rc;
+                    }
+                    return Value::ComposedSet(Rc::new(ComposedSet::Intersection(exits_union, rc)));
+                }
+            }
+            exits_union
+        }
+        ExprKind::Return { .. } | ExprKind::Break { .. } | ExprKind::Continue { .. } => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
         ExprKind::IfExpr {
             cond,
@@ -1609,6 +1712,747 @@ fn add_sub_expr_range(
         });
     }
     acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ControlTargetKind {
+    Loop,
+    DoBlock,
+}
+
+struct ControlTarget {
+    name: Option<String>,
+    kind: ControlTargetKind,
+}
+
+struct ControlFlowValidator {
+    in_boot_mode: bool,
+    in_lambda: bool,
+    lambda_has_result_constraint: bool,
+    targets: Vec<ControlTarget>,
+}
+
+impl ControlFlowValidator {
+    fn validate_module(&mut self, module: &ast::Module) -> Result<(), Trap> {
+        for s in &module.entries {
+            self.validate_stmt(s)?;
+        }
+        Ok(())
+    }
+
+    fn check_label_reserved(&self, label: &Option<String>, span: Span) -> Result<(), Trap> {
+        if let Some(lbl) = label {
+            if lbl.starts_with('_') && !self.in_boot_mode {
+                return Err(Trap::error(
+                    format!("cannot define reserved label `#{lbl}` outside bootstrap"),
+                    Some(span),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_stmt(&mut self, stmt: &Stmt) -> Result<(), Trap> {
+        match &stmt.kind {
+            StmtKind::Let {
+                constraint, init, ..
+            } => {
+                if let Some(c) = constraint {
+                    self.validate_expr(c)?;
+                }
+                self.validate_expr(init)
+            }
+            StmtKind::Assign { value, .. } => self.validate_expr(value),
+            StmtKind::Expr(e) => self.validate_expr(e),
+            StmtKind::Block { label, entries } => {
+                self.check_label_reserved(label, stmt.span)?;
+                let pushed = if let Some(l) = label {
+                    self.targets.push(ControlTarget {
+                        name: Some(l.clone()),
+                        kind: ControlTargetKind::DoBlock,
+                    });
+                    true
+                } else {
+                    false
+                };
+                for s in entries {
+                    if let Err(e) = self.validate_stmt(s) {
+                        if pushed {
+                            self.targets.pop();
+                        }
+                        return Err(e);
+                    }
+                }
+                if pushed {
+                    self.targets.pop();
+                }
+                Ok(())
+            }
+            StmtKind::While { label, cond, body } => {
+                self.check_label_reserved(label, stmt.span)?;
+                self.validate_expr(cond)?;
+                self.targets.push(ControlTarget {
+                    name: label.clone(),
+                    kind: ControlTargetKind::Loop,
+                });
+                let res = self.validate_stmt(body);
+                self.targets.pop();
+                res
+            }
+            StmtKind::For {
+                label,
+                source,
+                body,
+                ..
+            } => {
+                self.check_label_reserved(label, stmt.span)?;
+                self.validate_expr(source)?;
+                self.targets.push(ControlTarget {
+                    name: label.clone(),
+                    kind: ControlTargetKind::Loop,
+                });
+                let res = self.validate_stmt(body);
+                self.targets.pop();
+                res
+            }
+            StmtKind::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
+                self.validate_expr(cond)?;
+                self.validate_stmt(then_branch)?;
+                if let Some(el) = else_branch {
+                    self.validate_stmt(el)?;
+                }
+                Ok(())
+            }
+            StmtKind::Match { subject, arms } => {
+                self.validate_expr(subject)?;
+                for arm in arms {
+                    self.validate_expr(&arm.selector)?;
+                    self.validate_stmt(&arm.body)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn validate_predicate(&mut self, pred: &ast::PredicateClause) -> Result<(), Trap> {
+        let saved_in_lambda = self.in_lambda;
+        let saved_has_rc = self.lambda_has_result_constraint;
+        let saved_targets = std::mem::take(&mut self.targets);
+        self.in_lambda = false;
+        self.lambda_has_result_constraint = false;
+        let res = self.validate_expr(&pred.expr);
+        self.in_lambda = saved_in_lambda;
+        self.lambda_has_result_constraint = saved_has_rc;
+        self.targets = saved_targets;
+        res
+    }
+
+    fn validate_expr(&mut self, expr: &Expr) -> Result<(), Trap> {
+        match &expr.kind {
+            ExprKind::Ident(_)
+            | ExprKind::LabelSet(_)
+            | ExprKind::IntLit(_)
+            | ExprKind::CharLit(_)
+            | ExprKind::StringLit(_)
+            | ExprKind::EnumDef { .. } => Ok(()),
+            ExprKind::Unary { expr: inner, .. } => self.validate_expr(inner),
+            ExprKind::Binary { left, right, .. } => {
+                self.validate_expr(left)?;
+                self.validate_expr(right)
+            }
+            ExprKind::Member { object, .. } => self.validate_expr(object),
+            ExprKind::Index { object, index } => {
+                self.validate_expr(object)?;
+                self.validate_expr(index)
+            }
+            ExprKind::Call { callee, args } => {
+                self.validate_expr(callee)?;
+                match args {
+                    CallArgs::Empty => Ok(()),
+                    CallArgs::Single(e) => self.validate_expr(e),
+                    CallArgs::Named(fs) => {
+                        for f in fs {
+                            self.validate_expr(&f.value)?;
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            ExprKind::EnumeratedSet(items) => {
+                for item in items {
+                    self.validate_expr(item)?;
+                }
+                Ok(())
+            }
+            ExprKind::RecordLit(fs) => {
+                for f in fs {
+                    self.validate_expr(&f.value)?;
+                }
+                Ok(())
+            }
+            ExprKind::PredicateSet {
+                domain, predicate, ..
+            } => {
+                if let Some(d) = domain {
+                    self.validate_expr(d)?;
+                }
+                self.validate_predicate(predicate)
+            }
+            ExprKind::StructDef {
+                slots, predicate, ..
+            } => {
+                for s in slots {
+                    self.validate_expr(&s.constraint)?;
+                    if let Some(d) = &s.default {
+                        self.validate_expr(d)?;
+                    }
+                }
+                if let Some(p) = predicate {
+                    self.validate_predicate(p)?;
+                }
+                Ok(())
+            }
+            ExprKind::ShapeExpr { fields, predicate } => {
+                for f in fields {
+                    self.validate_expr(&f.constraint)?;
+                }
+                if let Some(p) = predicate {
+                    self.validate_predicate(p)?;
+                }
+                Ok(())
+            }
+            ExprKind::Lambda {
+                params,
+                param_predicate,
+                result_constraint,
+                body,
+                ..
+            } => {
+                for p in params {
+                    if let Some(c) = &p.constraint {
+                        self.validate_expr(c)?;
+                    }
+                    if let Some(d) = &p.default {
+                        self.validate_expr(d)?;
+                    }
+                }
+                if let Some(pp) = param_predicate {
+                    self.validate_predicate(pp)?;
+                }
+                if let Some(rc) = result_constraint {
+                    self.validate_expr(rc)?;
+                }
+                let saved_in_lambda = self.in_lambda;
+                let saved_has_rc = self.lambda_has_result_constraint;
+                let saved_targets = std::mem::take(&mut self.targets);
+                self.in_lambda = true;
+                self.lambda_has_result_constraint = result_constraint.is_some();
+                let res = self.validate_stmt(body);
+                self.in_lambda = saved_in_lambda;
+                self.lambda_has_result_constraint = saved_has_rc;
+                self.targets = saved_targets;
+                res
+            }
+            ExprKind::Signature {
+                params,
+                param_predicate,
+                result,
+            } => {
+                for p in params {
+                    if let Some(c) = &p.constraint {
+                        self.validate_expr(c)?;
+                    }
+                }
+                if let Some(pp) = param_predicate {
+                    self.validate_predicate(pp)?;
+                }
+                if let Some(r) = result {
+                    self.validate_expr(r)?;
+                }
+                Ok(())
+            }
+            ExprKind::DoBlock {
+                label,
+                constraint,
+                entries,
+                tail,
+            } => {
+                self.check_label_reserved(label, expr.span)?;
+                if let Some(c) = constraint {
+                    self.validate_expr(c)?;
+                }
+                let pushed = if let Some(l) = label {
+                    self.targets.push(ControlTarget {
+                        name: Some(l.clone()),
+                        kind: ControlTargetKind::DoBlock,
+                    });
+                    true
+                } else {
+                    false
+                };
+                for s in entries {
+                    if let Err(e) = self.validate_stmt(s) {
+                        if pushed {
+                            self.targets.pop();
+                        }
+                        return Err(e);
+                    }
+                }
+                let res = if let Some(t) = tail {
+                    self.validate_expr(t)
+                } else {
+                    Ok(())
+                };
+                if pushed {
+                    self.targets.pop();
+                }
+                res
+            }
+            ExprKind::Return { value } => {
+                if !self.in_lambda {
+                    return Err(Trap::error("`return` used outside lambda", Some(expr.span)));
+                }
+                if value.is_none() && self.lambda_has_result_constraint {
+                    return Err(Trap::error(
+                        "bare `return` is not allowed in a result-constrained lambda",
+                        Some(expr.span),
+                    ));
+                }
+                if let Some(v) = value {
+                    self.validate_expr(v)?;
+                }
+                Ok(())
+            }
+            ExprKind::Break { label, value } => {
+                match label {
+                    None => {
+                        if !self
+                            .targets
+                            .iter()
+                            .rev()
+                            .any(|t| t.kind == ControlTargetKind::Loop)
+                        {
+                            return Err(Trap::error("`break` used outside loop", Some(expr.span)));
+                        }
+                    }
+                    Some(l) => {
+                        let Some(target) = self
+                            .targets
+                            .iter()
+                            .rev()
+                            .find(|t| t.name.as_deref() == Some(l.as_str()))
+                        else {
+                            return Err(Trap::error(
+                                format!("undefined label `#{l}` in `break`"),
+                                Some(expr.span),
+                            ));
+                        };
+                        if target.kind == ControlTargetKind::Loop && value.is_some() {
+                            return Err(Trap::error(
+                                format!("cannot `break #{l}` with a value from a loop"),
+                                Some(expr.span),
+                            ));
+                        }
+                    }
+                }
+                if let Some(v) = value {
+                    self.validate_expr(v)?;
+                }
+                Ok(())
+            }
+            ExprKind::Continue { label } => {
+                match label {
+                    None => {
+                        if !self
+                            .targets
+                            .iter()
+                            .rev()
+                            .any(|t| t.kind == ControlTargetKind::Loop)
+                        {
+                            return Err(Trap::error(
+                                "`continue` used outside loop",
+                                Some(expr.span),
+                            ));
+                        }
+                    }
+                    Some(l) => {
+                        let Some(target) = self
+                            .targets
+                            .iter()
+                            .rev()
+                            .find(|t| t.name.as_deref() == Some(l.as_str()))
+                        else {
+                            return Err(Trap::error(
+                                format!("undefined label `#{l}` in `continue`"),
+                                Some(expr.span),
+                            ));
+                        };
+                        if target.kind == ControlTargetKind::DoBlock {
+                            return Err(Trap::error(
+                                format!("cannot `continue #{l}` targeting a `do` block"),
+                                Some(expr.span),
+                            ));
+                        }
+                    }
+                }
+                Ok(())
+            }
+            ExprKind::IfExpr {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.validate_expr(cond)?;
+                self.validate_expr(then_expr)?;
+                self.validate_expr(else_expr)
+            }
+            ExprKind::MatchExpr { subject, arms } => {
+                self.validate_expr(subject)?;
+                for arm in arms {
+                    self.validate_expr(&arm.selector)?;
+                    self.validate_expr(&arm.body)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+pub fn validate_module_control_flow(module: &ast::Module, in_boot_mode: bool) -> Result<(), Trap> {
+    let mut v = ControlFlowValidator {
+        in_boot_mode,
+        in_lambda: false,
+        lambda_has_result_constraint: false,
+        targets: Vec::new(),
+    };
+    v.validate_module(module)
+}
+
+fn stmt_always_diverges(stmt: &Stmt) -> bool {
+    match &stmt.kind {
+        StmtKind::Expr(e) => expr_always_diverges(e),
+        StmtKind::Block { entries, .. } => entries.iter().any(stmt_always_diverges),
+        StmtKind::If {
+            then_branch,
+            else_branch: Some(el),
+            ..
+        } => stmt_always_diverges(then_branch) && stmt_always_diverges(el),
+        StmtKind::Match { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|a| stmt_always_diverges(&a.body))
+        }
+        _ => false,
+    }
+}
+
+fn expr_always_diverges(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Return { .. } | ExprKind::Break { .. } | ExprKind::Continue { .. } => true,
+        ExprKind::DoBlock { entries, tail, .. } => {
+            entries.iter().any(stmt_always_diverges)
+                || tail.as_ref().is_some_and(|t| expr_always_diverges(t))
+        }
+        ExprKind::IfExpr {
+            then_expr,
+            else_expr,
+            ..
+        } => expr_always_diverges(then_expr) && expr_always_diverges(else_expr),
+        ExprKind::MatchExpr { arms, .. } => {
+            !arms.is_empty() && arms.iter().all(|a| expr_always_diverges(&a.body))
+        }
+        _ => false,
+    }
+}
+
+fn refine_after_conditional_jump(
+    eval: &mut Evaluator,
+    stmt: &Stmt,
+    env: &mut HashMap<String, Value>,
+) {
+    if let StmtKind::If {
+        cond,
+        then_branch,
+        else_branch,
+    } = &stmt.kind
+    {
+        let then_div = stmt_always_diverges(then_branch);
+        let else_div = else_branch.as_ref().is_some_and(|e| stmt_always_diverges(e));
+        if then_div && !else_div {
+            refine_condition(eval, cond, false, env);
+        } else if !then_div && else_div {
+            refine_condition(eval, cond, true, env);
+        }
+    }
+}
+
+fn collect_lambda_return_ranges(
+    eval: &mut Evaluator,
+    stmt: &Stmt,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth == 0 {
+        return;
+    }
+    match &stmt.kind {
+        StmtKind::Let { .. } | StmtKind::Assign { .. } => {
+            let _ = stmt_range(eval, stmt, env, depth);
+        }
+        StmtKind::Expr(e) => collect_expr_return_ranges(eval, e, env, depth, out),
+        StmtKind::Block { entries, .. } => {
+            let mut inner_env = env.clone();
+            for s in entries {
+                collect_lambda_return_ranges(eval, s, &mut inner_env, depth - 1, out);
+                if stmt_always_diverges(s) {
+                    break;
+                }
+                refine_after_conditional_jump(eval, s, &mut inner_env);
+            }
+        }
+        StmtKind::While { cond, body, .. } => {
+            let mut body_env = env.clone();
+            refine_condition(eval, cond, true, &mut body_env);
+            collect_lambda_return_ranges(eval, body, &mut body_env, depth - 1, out);
+        }
+        StmtKind::For { body, .. } => {
+            let mut body_env = env.clone();
+            collect_lambda_return_ranges(eval, body, &mut body_env, depth - 1, out);
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            let mut then_env = env.clone();
+            refine_condition(eval, cond, true, &mut then_env);
+            collect_lambda_return_ranges(eval, then_branch, &mut then_env, depth - 1, out);
+            if let Some(el) = else_branch {
+                let mut else_env = env.clone();
+                refine_condition(eval, cond, false, &mut else_env);
+                collect_lambda_return_ranges(eval, el, &mut else_env, depth - 1, out);
+            }
+        }
+        StmtKind::Match { arms, .. } => {
+            for arm in arms {
+                let mut arm_env = env.clone();
+                collect_lambda_return_ranges(eval, &arm.body, &mut arm_env, depth - 1, out);
+            }
+        }
+    }
+}
+
+fn collect_expr_return_ranges(
+    eval: &mut Evaluator,
+    expr: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth == 0 {
+        return;
+    }
+    match &expr.kind {
+        ExprKind::Return { value: Some(v) } => {
+            collect_expr_return_ranges(eval, v, env, depth - 1, out);
+            out.push(expr_range(eval, v, env, depth - 1));
+        }
+        ExprKind::Return { value: None } => {}
+        ExprKind::Break { value: Some(v), .. } => {
+            collect_expr_return_ranges(eval, v, env, depth - 1, out);
+        }
+        ExprKind::DoBlock { entries, tail, .. } => {
+            let mut inner_env = env.clone();
+            for s in entries {
+                collect_lambda_return_ranges(eval, s, &mut inner_env, depth - 1, out);
+                if stmt_always_diverges(s) {
+                    return;
+                }
+                refine_after_conditional_jump(eval, s, &mut inner_env);
+            }
+            if let Some(t) = tail {
+                collect_expr_return_ranges(eval, t, &mut inner_env, depth - 1, out);
+            }
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let mut then_env = env.clone();
+            refine_condition(eval, cond, true, &mut then_env);
+            collect_expr_return_ranges(eval, then_expr, &mut then_env, depth - 1, out);
+            let mut else_env = env.clone();
+            refine_condition(eval, cond, false, &mut else_env);
+            collect_expr_return_ranges(eval, else_expr, &mut else_env, depth - 1, out);
+        }
+        ExprKind::MatchExpr { arms, .. } => {
+            for arm in arms {
+                let mut arm_env = env.clone();
+                collect_expr_return_ranges(eval, &arm.body, &mut arm_env, depth - 1, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_do_break_ranges(
+    eval: &mut Evaluator,
+    entries: &[Stmt],
+    tail: Option<&Expr>,
+    label: &str,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth == 0 {
+        return;
+    }
+    for s in entries {
+        collect_stmt_break_ranges(eval, s, label, env, depth, out);
+        if stmt_always_diverges(s) {
+            return;
+        }
+        refine_after_conditional_jump(eval, s, env);
+    }
+    if let Some(t) = tail {
+        collect_expr_break_ranges(eval, t, label, env, depth, out);
+    }
+}
+
+fn collect_stmt_break_ranges(
+    eval: &mut Evaluator,
+    stmt: &Stmt,
+    label: &str,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth == 0 {
+        return;
+    }
+    match &stmt.kind {
+        StmtKind::Let { .. } | StmtKind::Assign { .. } => {
+            let _ = stmt_range(eval, stmt, env, depth);
+        }
+        StmtKind::Expr(e) => collect_expr_break_ranges(eval, e, label, env, depth - 1, out),
+        StmtKind::Block {
+            label: inner_lbl,
+            entries,
+        } => {
+            if inner_lbl.as_deref() == Some(label) {
+                return;
+            }
+            let mut inner_env = env.clone();
+            collect_do_break_ranges(eval, entries, None, label, &mut inner_env, depth - 1, out);
+        }
+        StmtKind::While {
+            label: inner_lbl,
+            cond,
+            body,
+        } => {
+            if inner_lbl.as_deref() == Some(label) {
+                return;
+            }
+            let mut body_env = env.clone();
+            refine_condition(eval, cond, true, &mut body_env);
+            collect_stmt_break_ranges(eval, body, label, &mut body_env, depth - 1, out);
+        }
+        StmtKind::For {
+            label: inner_lbl,
+            body,
+            ..
+        } => {
+            if inner_lbl.as_deref() == Some(label) {
+                return;
+            }
+            let mut body_env = env.clone();
+            collect_stmt_break_ranges(eval, body, label, &mut body_env, depth - 1, out);
+        }
+        StmtKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            let mut then_env = env.clone();
+            refine_condition(eval, cond, true, &mut then_env);
+            collect_stmt_break_ranges(eval, then_branch, label, &mut then_env, depth - 1, out);
+            if let Some(el) = else_branch {
+                let mut else_env = env.clone();
+                refine_condition(eval, cond, false, &mut else_env);
+                collect_stmt_break_ranges(eval, el, label, &mut else_env, depth - 1, out);
+            }
+        }
+        StmtKind::Match { arms, .. } => {
+            for arm in arms {
+                let mut arm_env = env.clone();
+                collect_stmt_break_ranges(eval, &arm.body, label, &mut arm_env, depth - 1, out);
+            }
+        }
+    }
+}
+
+fn collect_expr_break_ranges(
+    eval: &mut Evaluator,
+    expr: &Expr,
+    label: &str,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+    out: &mut Vec<Value>,
+) {
+    if depth == 0 {
+        return;
+    }
+    match &expr.kind {
+        ExprKind::Break {
+            label: Some(l),
+            value: Some(v),
+        } if l == label => {
+            out.push(expr_range(eval, v, env, depth - 1));
+        }
+        ExprKind::DoBlock {
+            label: inner_lbl,
+            entries,
+            tail,
+            ..
+        } => {
+            if inner_lbl.as_deref() == Some(label) {
+                return;
+            }
+            let mut inner_env = env.clone();
+            collect_do_break_ranges(
+                eval,
+                entries,
+                tail.as_deref(),
+                label,
+                &mut inner_env,
+                depth - 1,
+                out,
+            );
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let mut then_env = env.clone();
+            refine_condition(eval, cond, true, &mut then_env);
+            collect_expr_break_ranges(eval, then_expr, label, &mut then_env, depth - 1, out);
+            let mut else_env = env.clone();
+            refine_condition(eval, cond, false, &mut else_env);
+            collect_expr_break_ranges(eval, else_expr, label, &mut else_env, depth - 1, out);
+        }
+        ExprKind::MatchExpr { arms, .. } => {
+            for arm in arms {
+                let mut arm_env = env.clone();
+                collect_expr_break_ranges(eval, &arm.body, label, &mut arm_env, depth - 1, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 pub(crate) fn callable_value_result_space(
@@ -2264,7 +3108,7 @@ fn collect_stmt_registrations(
 ) {
     match &stmt.kind {
         StmtKind::Expr(e) => collect_expr_registrations(eval, e, env, out),
-        StmtKind::Block { entries } => {
+        StmtKind::Block { entries, .. } => {
             for s in entries {
                 collect_stmt_registrations(eval, s, env, out);
             }
@@ -2280,11 +3124,13 @@ fn collect_expr_registrations(
     out: &mut Vec<(Rc<crate::model::Trait>, Nature)>,
 ) {
     match &expr.kind {
-        ExprKind::DoBlock { entries, tail } => {
+        ExprKind::DoBlock { entries, tail, .. } => {
             for s in entries {
                 collect_stmt_registrations(eval, s, env, out);
             }
-            collect_expr_registrations(eval, tail, env, out);
+            if let Some(t) = tail {
+                collect_expr_registrations(eval, t, env, out);
+            }
         }
         ExprKind::Call { callee, args } => {
             let is_impl = if let ExprKind::Ident(name) = &callee.kind {

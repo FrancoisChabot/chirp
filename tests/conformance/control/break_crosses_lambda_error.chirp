@@ -1,0 +1,3 @@
+do #outer {
+    let f = fn() => break #outer;
+}

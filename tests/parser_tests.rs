@@ -224,8 +224,9 @@ fn statement_vs_expression_blocks_and_dangling_else() {
     );
     assert_eq!(m.entries.len(), 5);
 
-    // Value block followed by semicolon is fine; without tail expression cannot be bound.
-    assert_parse_fails("let bad = do { let x = 1; };");
+    // Value block without tail expression parses as DoBlock (runtime/static error if control falls off end).
+    parse_src("let ok = do { return 1; };");
+    parse_src("let ok2 = do : int { let x = 1; x };");
     // Missing semicolon after simple statement.
     assert_parse_fails("let x = 1 let y = 2;");
     // Invalid modifier combination `pub mut`.
@@ -282,7 +283,7 @@ fn computes_free_variables_for_lambdas_and_predicates() {
             } => {
                 assert_eq!(free_vars, &vec!["global_var".to_string(), "int".to_string()]);
                 if let StmtKind::Expr(e) = &body.kind {
-                    if let ExprKind::DoBlock { tail, .. } = &e.kind {
+                    if let ExprKind::DoBlock { tail: Some(tail), .. } = &e.kind {
                         if let ExprKind::Lambda { free_vars, .. } = &tail.kind {
                             assert_eq!(
                                 free_vars,
@@ -838,4 +839,51 @@ fn dereference_sets_and_unary_deref_parsing() {
     // Old provisional `->S` syntax must be rejected outside `sig(... -> R)`
     assert_parse_fails("let old = ->int;");
     assert_parse_fails("let old = ->{'a'};");
+}
+
+#[test]
+fn early_exits_labels_and_constrained_do_blocks() {
+    let m = parse_src(
+        r#"
+        let f(x: int): int => do #out : int {
+            if (x < 0) { return 0; }
+            if (x == 0) { break #out 1; }
+            let mut s = 0;
+            for #outer (i ∈ 1..=3) {
+                while #inner (s < 10) {
+                    if (i == 2) { continue #outer; }
+                    if (s == 5) { break #inner; }
+                    s = s + 1;
+                }
+            }
+            s
+        };
+        let g() {
+            do #stmt_only {
+                break #stmt_only;
+            }
+            return;
+        }
+        let h(c: bool) => if (c) { 1 } else { return 2; };
+        let m(v: int) => match (v) {
+            {0} => return 10,
+            _any => 20,
+        };
+        let deref_break = do #b : _Set { break #b @int; };
+        "#,
+    );
+    assert_eq!(m.entries.len(), 5);
+
+    // Lexical errors for invalid labels
+    assert!(lex(chirp::diag::FileId(0), "do # {}").is_err());
+    assert!(lex(chirp::diag::FileId(0), "do #1 {}").is_err());
+    assert!(lex(chirp::diag::FileId(0), "do #_ {}").is_err());
+    assert!(lex(chirp::diag::FileId(0), "do #_1 {}").is_err());
+
+    // Unlabeled `break` cannot carry a value expression
+    assert_parse_fails("while (true) { break 42; }");
+    // Constrained `do` block in statement position still requires `;`
+    assert_parse_fails("do : int { 1 } let x = 2;");
+    // Labeled `do` with targeted value `break` requires `;`
+    assert_parse_fails("do #out { break #out 1; } let x = 2;");
 }

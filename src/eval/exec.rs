@@ -119,14 +119,20 @@ impl Evaluator {
                     .update_mut_value(target, val, Some(stmt.span))?;
                 Ok(Completion::NoValue)
             }
-            StmtKind::Break => Err(Signal::Break(stmt.span)),
-            StmtKind::Continue => Err(Signal::Continue(stmt.span)),
             StmtKind::Expr(expr) => {
                 // Statement context: evaluate and discard any yielded value.
                 let _ = self.eval_expr(expr)?;
                 Ok(Completion::NoValue)
             }
-            StmtKind::Block { entries } => {
+            StmtKind::Block { label, entries } => {
+                if let Some(lbl) = label {
+                    if lbl.starts_with('_') && !self.in_boot_mode {
+                        return Err(self.trap_error(
+                            format!("cannot define reserved label `#{lbl}` outside bootstrap"),
+                            Some(stmt.span),
+                        ));
+                    }
+                }
                 self.env.push_block();
                 let res = (|| -> EvalResult {
                     for s in entries {
@@ -135,9 +141,22 @@ impl Evaluator {
                     Ok(Completion::NoValue)
                 })();
                 self.env.pop_block();
-                res
+                match res {
+                    Err(Signal::Break(b)) if b.label.as_deref() == label.as_deref() && label.is_some() => {
+                        Ok(Completion::NoValue)
+                    }
+                    other => other,
+                }
             }
-            StmtKind::While { cond, body } => {
+            StmtKind::While { label, cond, body } => {
+                if let Some(lbl) = label {
+                    if lbl.starts_with('_') && !self.in_boot_mode {
+                        return Err(self.trap_error(
+                            format!("cannot define reserved label `#{lbl}` outside bootstrap"),
+                            Some(stmt.span),
+                        ));
+                    }
+                }
                 loop {
                     let cval = self.eval_value(cond)?;
                     if !sets::check_is_bool(self, &cval, Some(cond.span))? {
@@ -148,14 +167,49 @@ impl Evaluator {
                     self.env.pop_block();
                     match step {
                         Ok(_) => {}
-                        Err(Signal::Continue(_)) => continue,
-                        Err(Signal::Break(_)) => break,
-                        Err(e @ Signal::Trap(_)) => return Err(e),
+                        Err(Signal::Continue(c))
+                            if c.label.is_none()
+                                || (label.is_some() && c.label.as_deref() == label.as_deref()) =>
+                        {
+                            continue
+                        }
+                        Err(Signal::Break(b))
+                            if (b.label.is_none()
+                                || (label.is_some() && b.label.as_deref() == label.as_deref()))
+                                && b.value.is_none() =>
+                        {
+                            break
+                        }
+                        Err(Signal::Break(b))
+                            if label.is_some()
+                                && b.label.as_deref() == label.as_deref()
+                                && b.value.is_some() =>
+                        {
+                            let l = b.label.as_deref().unwrap();
+                            return Err(self.trap_error(
+                                format!("cannot `break #{l}` with a value from a `while` loop"),
+                                Some(b.span),
+                            ));
+                        }
+                        Err(other) => return Err(other),
                     }
                 }
                 Ok(Completion::NoValue)
             }
-            StmtKind::For { var, source, body } => {
+            StmtKind::For {
+                label,
+                var,
+                source,
+                body,
+            } => {
+                if let Some(lbl) = label {
+                    if lbl.starts_with('_') && !self.in_boot_mode {
+                        return Err(self.trap_error(
+                            format!("cannot define reserved label `#{lbl}` outside bootstrap"),
+                            Some(stmt.span),
+                        ));
+                    }
+                }
                 if var.starts_with('_') && !self.in_boot_mode {
                     return Err(self.trap_error(
                         format!("cannot define reserved underscore-prefixed loop variable `{var}` outside bootstrap"),
@@ -186,9 +240,31 @@ impl Evaluator {
                     self.env.pop_block();
                     match step {
                         Ok(_) => {}
-                        Err(Signal::Continue(_)) => continue,
-                        Err(Signal::Break(_)) => break,
-                        Err(e @ Signal::Trap(_)) => return Err(e),
+                        Err(Signal::Continue(c))
+                            if c.label.is_none()
+                                || (label.is_some() && c.label.as_deref() == label.as_deref()) =>
+                        {
+                            continue
+                        }
+                        Err(Signal::Break(b))
+                            if (b.label.is_none()
+                                || (label.is_some() && b.label.as_deref() == label.as_deref()))
+                                && b.value.is_none() =>
+                        {
+                            break
+                        }
+                        Err(Signal::Break(b))
+                            if label.is_some()
+                                && b.label.as_deref() == label.as_deref()
+                                && b.value.is_some() =>
+                        {
+                            let l = b.label.as_deref().unwrap();
+                            return Err(self.trap_error(
+                                format!("cannot `break #{l}` with a value from a `for` loop"),
+                                Some(b.span),
+                            ));
+                        }
+                        Err(other) => return Err(other),
                     }
                 }
                 Ok(Completion::NoValue)
@@ -531,16 +607,44 @@ impl Evaluator {
                 param_predicate,
                 result,
             } => self.eval_signature_expr(params, param_predicate.as_ref(), result.as_deref()),
-            ExprKind::DoBlock { entries, tail } => {
-                self.env.push_block();
-                let res = (|| -> EvalResult {
-                    for s in entries {
-                        let _ = self.eval_stmt(s)?;
-                    }
-                    self.eval_expr(tail)
-                })();
-                self.env.pop_block();
-                res
+            ExprKind::DoBlock {
+                label,
+                constraint,
+                entries,
+                tail,
+            } => self.eval_do_block_expr(
+                label.as_deref(),
+                constraint.as_deref(),
+                entries,
+                tail.as_deref(),
+                expr.span,
+            ),
+            ExprKind::Return { value } => {
+                let val = match value {
+                    Some(v_expr) => Some(self.eval_value(v_expr)?),
+                    None => None,
+                };
+                Err(Signal::Return(Box::new(crate::eval::ReturnSignal {
+                    span: expr.span,
+                    value: val,
+                })))
+            }
+            ExprKind::Break { label, value } => {
+                let val = match value {
+                    Some(v_expr) => Some(self.eval_value(v_expr)?),
+                    None => None,
+                };
+                Err(Signal::Break(Box::new(crate::eval::BreakSignal {
+                    span: expr.span,
+                    label: label.clone(),
+                    value: val,
+                })))
+            }
+            ExprKind::Continue { label } => {
+                Err(Signal::Continue(Box::new(crate::eval::ContinueSignal {
+                    span: expr.span,
+                    label: label.clone(),
+                })))
             }
             ExprKind::IfExpr {
                 cond,
@@ -994,6 +1098,95 @@ impl Evaluator {
                 Some(span),
             )),
         }
+    }
+
+    #[inline(never)]
+    fn eval_do_block_expr(
+        &mut self,
+        label: Option<&str>,
+        constraint: Option<&Expr>,
+        entries: &[Stmt],
+        tail: Option<&Expr>,
+        span: Span,
+    ) -> EvalResult {
+        if let Some(lbl) = label {
+            if lbl.starts_with('_') && !self.in_boot_mode {
+                return Err(self.trap_error(
+                    format!("cannot define reserved label `#{lbl}` outside bootstrap"),
+                    Some(span),
+                ));
+            }
+        }
+        let explicit_constraint = match constraint {
+            Some(c_expr) => {
+                let c_val = self.eval_value(c_expr)?;
+                sets::require_set(self, &c_val, Some(c_expr.span))?;
+                Some(c_val)
+            }
+            None => None,
+        };
+        self.env.push_block();
+        let res = (|| -> EvalResult {
+            for s in entries {
+                let _ = self.eval_stmt(s)?;
+            }
+            match tail {
+                Some(t) => self.eval_expr(t),
+                None => Ok(Completion::NoValue),
+            }
+        })();
+        self.env.pop_block();
+        let completion = match res {
+            Ok(c) => c,
+            Err(Signal::Break(b)) if label.is_some() && b.label.as_deref() == label => {
+                match b.value {
+                    Some(v) => Completion::Value(v),
+                    None => Completion::NoValue,
+                }
+            }
+            Err(other) => return Err(other),
+        };
+        if let Some(rc) = explicit_constraint {
+            match completion {
+                Completion::NoValue => {
+                    return Err(self.trap_error(
+                        format!(
+                            "constrained `do` block completed normally without yielding a value (expected value in {rc})"
+                        ),
+                        Some(span),
+                    ));
+                }
+                Completion::Value(v) => {
+                    let is_transient =
+                        self.stability.mode() == StabilityMode::TransientPredicate;
+                    if !is_transient {
+                        self.stability.push(StabilityMode::Strict);
+                    }
+                    let ok = sets::belongs(self, &v, &rc, Some(span));
+                    if !is_transient {
+                        let stab = self.stability.finish_strict(Some(span));
+                        if !ok? {
+                            return Err(self.trap_error(
+                                format!(
+                                    "value {v} yielded by `do` block does not belong to constraint {rc}"
+                                ),
+                                Some(span),
+                            ));
+                        }
+                        stab?;
+                    } else if !ok? {
+                        return Err(self.trap_error(
+                            format!(
+                                "value {v} yielded by `do` block does not belong to constraint {rc}"
+                            ),
+                            Some(span),
+                        ));
+                    }
+                    return Ok(Completion::Value(v));
+                }
+            }
+        }
+        Ok(completion)
     }
 
     #[inline(never)]

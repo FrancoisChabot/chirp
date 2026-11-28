@@ -231,6 +231,7 @@ impl<'a> Lexer<'a> {
                 }
                 '\'' => self.lex_char(start)?,
                 '"' => self.lex_string(start)?,
+                '#' => self.lex_label(start)?,
                 c if c.is_ascii_digit() => self.lex_integer(start),
                 '_' => self.lex_word(start, true)?,
                 c if is_xid_start(c) => self.lex_word(start, false)?,
@@ -284,6 +285,50 @@ impl<'a> Lexer<'a> {
         TokenKind::Integer(self.src[start..self.pos].to_string())
     }
 
+    fn lex_label(&mut self, start: usize) -> Result<TokenKind, Trap> {
+        self.pos += 1; // '#'
+        let name_start = self.pos;
+        if self.peek_char() == Some('_') {
+            self.pos += 1;
+            let Some(next) = self.peek_char() else {
+                return Err(Trap::error(
+                    "label starting with `#_` must be followed by a letter or Unicode XID_Start character",
+                    Some(self.span(start, self.pos)),
+                ));
+            };
+            if !is_xid_start(next) {
+                return Err(Trap::error(
+                    format!("invalid character `{next}` after `#_` in label"),
+                    Some(self.span(start, self.pos + next.len_utf8())),
+                ));
+            }
+        } else {
+            let Some(first) = self.peek_char() else {
+                return Err(Trap::error(
+                    "expected label name after `#`",
+                    Some(self.span(start, self.pos)),
+                ));
+            };
+            if !is_xid_start(first) {
+                return Err(Trap::error(
+                    format!("invalid character `{first}` after `#` in label"),
+                    Some(self.span(start, self.pos + first.len_utf8())),
+                ));
+            }
+        }
+
+        let first = self.bump_char().expect("XID_Start expected");
+        debug_assert!(is_xid_start(first));
+        while let Some(c) = self.peek_char() {
+            if is_xid_continue(c) {
+                self.pos += c.len_utf8();
+            } else {
+                break;
+            }
+        }
+        Ok(TokenKind::Label(self.src[name_start..self.pos].to_string()))
+    }
+
     fn lex_word(&mut self, start: usize, leading_underscore: bool) -> Result<TokenKind, Trap> {
         if leading_underscore {
             self.pos += 1;
@@ -332,6 +377,7 @@ impl<'a> Lexer<'a> {
             "while" => TokenKind::While,
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,
+            "return" => TokenKind::Return,
             "_in" => TokenKind::In,
             "_notin" => TokenKind::NotIn,
             "_union" => TokenKind::Union,
