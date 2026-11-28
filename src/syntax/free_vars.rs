@@ -215,6 +215,7 @@ impl FreeVarCollector {
             ExprKind::Lambda {
                 params,
                 param_predicate,
+                result_constraint,
                 body,
                 free_vars,
                 ..
@@ -231,6 +232,9 @@ impl FreeVarCollector {
                 }
                 if let Some(p) = param_predicate {
                     self.visit_predicate_clause(&param_names, p);
+                }
+                if let Some(rc) = result_constraint {
+                    self.visit_expr(rc);
                 }
 
                 // Body runs in a fresh lexical scope containing only the lambda's parameters.

@@ -91,6 +91,23 @@ keep(T=int, x=3);       // the argument belongs to the parameter space
 keep(T=int, x="abc");   // error: the invariant `x ∈ T` does not hold
 ```
 
+### Forming and invoking a result-constrained lambda
+
+When a lambda literal `fn(params): R => body` (or control-bodied `fn(params): R <control-body>`) is evaluated:
+
+1. Its *parameter space* and *parameter defaults* are evaluated as usual (in declaration order, in the surrounding scope).
+2. The result *constraint* expression `R` is evaluated once in the surrounding scope (after the *parameter space* and *parameter defaults*, and before forming the *computation*). Parameter identifiers declared by `params` are NOT in scope inside `R`.
+3. `R` MUST yield a *set*.
+4. In Dynamic Chirp:
+   - Whenever the resulting *computation* is *invoked* and completes normally, it MUST yield a *value* `v` (completing normally without a *value* is an **error**), and `v` MUST *belong* to `R` (with [registry stability](#registry-stability-of-constraints) if the *trait registry* is open and the result is committed to a persistent context; the checked result itself MUST hold in `R_return`).
+   - If the *invocation* diverges or **panics**, that outcome propagates unchanged.
+5. In Static Chirp:
+   - The analyzer MUST establish at formation time that the *computation* *belongs* to the *signature* constructed by `_make_signature(input=P, result=R)`, where `P` is the *parameter space*. That is, for every valid *argument* *belonging* to its *parameter space*, the body is a *value producer* and its yielded *value* *belongs* to `R`.
+
+> [!Note]
+> - Requiring `R` to be evaluated in the surrounding scope matches signature expressions (`sig(params -> R)` in [03_core_language.md](03_core_language.md#lambdas-calls-and-signatures)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
+> - Because `result_space` of a validated result-constrained *computation* is always a *subset* of `R`, any caller immediately observes `R` as an upper bound on the call's *value-range* (and Static Chirp may still refine it further when the body yields a tighter *subset* of `R`).
+
 ### Side-effects and purity
 
 An *invocation* MAY produce *side-effects*.

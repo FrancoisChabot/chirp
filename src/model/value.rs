@@ -245,6 +245,7 @@ pub enum Computation {
         param_defaults: Rc<Record>,
         param_names: Vec<String>,
         captures: Vec<(String, Value)>,
+        result_constraint: Option<Box<Value>>,
         body: Rc<ast::Stmt>,
     },
     PredicateLambda {
@@ -284,6 +285,15 @@ impl Computation {
             Computation::UserLambda { param_defaults, .. }
             | Computation::Native { param_defaults, .. } => Some(param_defaults),
             Computation::PredicateLambda { .. } => None,
+        }
+    }
+
+    pub fn result_constraint(&self) -> Option<&Value> {
+        match self {
+            Computation::UserLambda {
+                result_constraint, ..
+            } => result_constraint.as_deref(),
+            Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
         }
     }
 }

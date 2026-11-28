@@ -120,10 +120,18 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
             expr_is_pure(eval, &s.constraint, caps)
                 && s.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
         }),
-        ExprKind::Lambda { params, .. } => params.iter().all(|p| {
-            p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps))
-                && p.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
-        }),
+        ExprKind::Lambda {
+            params,
+            result_constraint,
+            ..
+        } => {
+            params.iter().all(|p| {
+                p.constraint.as_ref().is_none_or(|c| expr_is_pure(eval, c, caps))
+                    && p.default.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
+            }) && result_constraint
+                .as_ref()
+                .is_none_or(|r| expr_is_pure(eval, r, caps))
+        }
         ExprKind::Signature { params, result, .. } => {
             params
                 .iter()
@@ -391,14 +399,22 @@ fn expr_is_terminating(
                     .as_ref()
                     .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
         }),
-        ExprKind::Lambda { params: lparams, .. } => lparams.iter().all(|p| {
-            p.constraint
-                .as_ref()
-                .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
-                && p.default
+        ExprKind::Lambda {
+            params: lparams,
+            result_constraint,
+            ..
+        } => {
+            lparams.iter().all(|p| {
+                p.constraint
                     .as_ref()
-                    .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
-        }),
+                    .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
+                    && p.default
+                        .as_ref()
+                        .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
+            }) && result_constraint
+                .as_ref()
+                .is_none_or(|r| expr_is_terminating(eval, r, caps, params))
+        }
         ExprKind::Signature {
             params: cparams,
             result,
@@ -613,6 +629,7 @@ pub fn lambda_result_space(
         Computation::UserLambda {
             param_space,
             captures,
+            result_constraint,
             body,
             ..
         } => {
@@ -628,8 +645,29 @@ pub fn lambda_result_space(
                     .unwrap_or_else(|| pconstraint.clone());
                 env_constraints.insert(pname.clone(), narrowed);
             }
-            let _ = span;
-            Ok(stmt_range(eval, body, &mut env_constraints, 16))
+            let body_range = stmt_range(eval, body, &mut env_constraints, 16);
+            if let Some(rc) = result_constraint {
+                if matches!(body_range, Value::UniversalSet) {
+                    return Ok(rc.as_ref().clone());
+                }
+                if matches!(
+                    sets::try_subset(eval, &body_range, rc, eval.config.proof_budget, span),
+                    Ok(Some(true))
+                ) {
+                    return Ok(body_range);
+                }
+                if matches!(
+                    sets::try_subset(eval, rc, &body_range, eval.config.proof_budget, span),
+                    Ok(Some(true))
+                ) {
+                    return Ok(rc.as_ref().clone());
+                }
+                return Ok(Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                    body_range,
+                    rc.as_ref().clone(),
+                ))));
+            }
+            Ok(body_range)
         }
     }
 }

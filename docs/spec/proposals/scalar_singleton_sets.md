@@ -21,7 +21,7 @@ After that prerequisite, shorthand in composed sets and existing constraint anno
 | --- | --- |
 | Bare set-based `match` selector | [Structural label sets and set-based matching](label_sets_and_match.md#match-selectors) |
 | `@` operand | [Dereference sets](dereference_and_iterators.md#dereference-sets) |
-| Inline result constraint on a lambda or named function | [Inline result constraints](inline_result_constraints.md) |
+| Inline result constraint on a lambda or named function | Adopted in [Core language](../03_core_language.md#lambdas-calls-and-signatures) |
 | Constrained `do` block | [Early exits and constrained `do` blocks](early_exits_and_constrained_blocks.md) |
 
 ## Motivation
@@ -87,7 +87,7 @@ A *scalar literal* `L` that forms the entire expression in one of the following 
    - Struct slot and *shape* field *constraints*: `struct { tag: L }`, `shape { tag: L }`
    - *Predicate-set* domain *constraints*: `{ x: L | pred }`
    - Signature result *constraints*: `sig(... -> L)`
-   - Inline result *constraints* on lambdas and named functions ([inline_result_constraints.md](inline_result_constraints.md)): `fn(...): L => ...`, `let f(...): L => ...;`
+   - Inline result *constraints* on lambdas and named functions ([Core language](../03_core_language.md#lambdas-calls-and-signatures)): `fn(...): L => ...`, `let f(...): L => ...;`
    - Constrained `do` block *constraints* ([early_exits_and_constrained_blocks.md](early_exits_and_constrained_blocks.md)): `do : L { ... }`
 
 Apply the rewrite at each eligible position independently, using the grouping and precedence of the original parse. `1 ∈ 0 ∪ 1` becomes `1 ∈ ({0} ∪ {1})` because both literals are operands of `∪`. In `~(0 ∪ 1)`, the operands of `∪` are eligible inside the group.

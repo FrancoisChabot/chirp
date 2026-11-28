@@ -48,10 +48,12 @@ A *computation* is a *value* that encapsulates executable behavior and can be [*
 - Every *computation* has:
   - A *parameter space*, which is a *shape* (with one field per parameter).
   - *Parameter defaults*, which is a *record* mapping a subset of the *parameter space*'s declared field identifiers to default *values*. Each default *value* MUST *belong* to its field's *constraint*.
+  - An optional *result constraint*, which, when present, MUST be a *set*.
 - Within a *computation*, each outer *binding* it refers to resolves to the *value* that *binding* held when the *computation* was created (its *captured value*), not the *binding* itself.
 - *Computations* use [sameness by origin and components](#sameness-by-origin-and-components). The compared components are:
   - The *parameter space*.
   - The *parameter defaults*.
+  - The optional *result constraint* (both omit it or both supply the *same* *result constraint*).
   - The sequence of *captured values* in a fixed order for that origin, one per outer *binding* it refers to.
 - The *computation nature* implements the *callable trait*.
 

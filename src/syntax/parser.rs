@@ -249,6 +249,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
+            let result_constraint = self.parse_opt_result_constraint()?;
             let origin = self.fresh_origin();
             let (body, brace_ended) = if self.eat(&TokenKind::FatArrow) {
                 (self.parse_statement()?.into_stmt(), false)
@@ -263,6 +264,7 @@ impl<'a> Parser<'a> {
                     origin,
                     params,
                     param_predicate,
+                    result_constraint,
                     body: Box::new(body),
                     free_vars: Vec::new(),
                 },
@@ -593,33 +595,6 @@ impl<'a> Parser<'a> {
 
     // ---- Expressions (Pratt / precedence climbing) ----
 
-    fn is_arrow_lambda_ahead(&self) -> bool {
-        if !matches!(self.peek_kind(), TokenKind::Fn) {
-            return false;
-        }
-        if !matches!(self.peek_n(1).kind, TokenKind::LParen) {
-            return false;
-        }
-        let mut depth = 0usize;
-        let mut i = self.pos + 1;
-        while i < self.tokens.len() {
-            match self.tokens[i].kind {
-                TokenKind::LParen => depth += 1,
-                TokenKind::RParen => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return i + 1 < self.tokens.len()
-                            && matches!(self.tokens[i + 1].kind, TokenKind::FatArrow);
-                    }
-                }
-                TokenKind::Eof => return false,
-                _ => {}
-            }
-            i += 1;
-        }
-        false
-    }
-
     fn continue_expr_from_primary(&mut self, primary: Expr) -> Result<Expr, Trap> {
         let lhs = self.parse_postfix_from(primary)?;
         let lhs = self.parse_product_from(lhs)?;
@@ -633,10 +608,47 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expression(&mut self) -> Result<Expr, Trap> {
-        if self.is_arrow_lambda_ahead() {
-            return self.parse_arrow_lambda_literal();
+        if self.at(&TokenKind::Fn) {
+            return self.parse_lambda_expr_in_expr_pos();
         }
         self.parse_or()
+    }
+
+    fn parse_lambda_expr_in_expr_pos(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Fn)?;
+        let (params, param_predicate, _) = self.parse_parameter_list()?;
+        let result_constraint = self.parse_opt_result_constraint()?;
+        let origin = self.fresh_origin();
+        if self.eat(&TokenKind::FatArrow) {
+            let body = self.parse_statement()?.into_stmt();
+            let span = start.merge(body.span);
+            Ok(Expr {
+                span,
+                kind: ExprKind::Lambda {
+                    origin,
+                    params,
+                    param_predicate,
+                    result_constraint,
+                    body: Box::new(body),
+                    free_vars: Vec::new(),
+                },
+            })
+        } else {
+            let body = self.parse_control_body()?.into_stmt();
+            let span = start.merge(body.span);
+            let lambda_expr = Expr {
+                span,
+                kind: ExprKind::Lambda {
+                    origin,
+                    params,
+                    param_predicate,
+                    result_constraint,
+                    body: Box::new(body),
+                    free_vars: Vec::new(),
+                },
+            };
+            self.continue_expr_from_primary(lambda_expr)
+        }
     }
 
     fn parse_or(&mut self) -> Result<Expr, Trap> {
@@ -1069,9 +1081,18 @@ impl<'a> Parser<'a> {
         Ok((params, param_predicate, start.merge(end)))
     }
 
+    fn parse_opt_result_constraint(&mut self) -> Result<Option<Box<Expr>>, Trap> {
+        if self.eat(&TokenKind::Colon) {
+            Ok(Some(Box::new(self.parse_or()?)))
+        } else {
+            Ok(None)
+        }
+    }
+
     fn parse_control_lambda_literal(&mut self) -> Result<Expr, Trap> {
         let start = self.expect(&TokenKind::Fn)?;
         let (params, param_predicate, _) = self.parse_parameter_list()?;
+        let result_constraint = self.parse_opt_result_constraint()?;
         if self.at(&TokenKind::FatArrow) {
             return Err(Trap::error(
                 "arrow-bodied lambda must be parenthesized here (use `(fn(...) => ...)`)",
@@ -1087,25 +1108,7 @@ impl<'a> Parser<'a> {
                 origin,
                 params,
                 param_predicate,
-                body: Box::new(body),
-                free_vars: Vec::new(),
-            },
-        })
-    }
-
-    fn parse_arrow_lambda_literal(&mut self) -> Result<Expr, Trap> {
-        let start = self.expect(&TokenKind::Fn)?;
-        let (params, param_predicate, _) = self.parse_parameter_list()?;
-        self.expect(&TokenKind::FatArrow)?;
-        let origin = self.fresh_origin();
-        let body = self.parse_statement()?.into_stmt();
-        let span = start.merge(body.span);
-        Ok(Expr {
-            span,
-            kind: ExprKind::Lambda {
-                origin,
-                params,
-                param_predicate,
+                result_constraint,
                 body: Box::new(body),
                 free_vars: Vec::new(),
             },

@@ -105,6 +105,7 @@ fn cyclic_interface_resolution_api_trap() {
         param_defaults: Rc::new(Record::empty()),
         param_names: vec!["Self".to_string()],
         captures: vec![],
+        result_constraint: None,
         body,
     });
     let tr = Rc::new(chirp::model::Trait { factory: comp });

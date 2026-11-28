@@ -85,7 +85,7 @@ Evaluating a `rec { ... }` expression resolves the *recursive group* eagerly in 
    - Attach `target_k` to each `_lambda` knot `k`.
    - With all `_struct_nature` shapes/defaults and `_Set` targets now resolved and inspectable, let `G` map each `_lambda` entry `j` to its declared *behavioral callable constraint* `C_j`:
      - If entry `j` declared `: C_j`, use `C_j`.
-     - Otherwise, if [inline result constraints](inline_result_constraints.md) are adopted and `target_j` carries an inline result *constraint* `R_j`, `C_j` is the intersection of the *signatures* admitted by `target_j`'s parameter space and defaults with result *constraint* `R_j`.
+     - Otherwise, if `target_j` carries an inline result *constraint* `R_j` ([02_exec_model.md](../02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)), `C_j` is the intersection of the *signatures* admitted by `target_j`'s parameter space and defaults with result *constraint* `R_j`.
      - Otherwise, `j` has no declared behavioral callable constraint (see [Unannotated recursive computations](#establishing-facts-for-recursive-definitions)).
    - For each `_lambda` entry `k` in source order that has a behavioral callable constraint `C_k`, `target_k` MUST be established to *belong* to `C_k` under the inductive assumption that each `_lambda` knot `j` with a declared constraint *belongs* to `C_j` (and satisfying registry stability when the *trait registry* is open).
 5. **Yield:**
@@ -212,7 +212,7 @@ let fib = rec {
         if (n <= 1) n else fib(n - 1) + fib(n - 2),
 }.fib;
 
-// With inline result constraint (inline_result_constraints.md):
+// With inline result constraint:
 let fib_inline = rec {
     fib = fn(n: u64): u64 =>
         if (n <= 1) n else fib(n - 1) + fib(n - 2),

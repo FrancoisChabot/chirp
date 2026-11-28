@@ -436,12 +436,14 @@ impl Evaluator {
                 origin,
                 params,
                 param_predicate,
+                result_constraint,
                 body,
                 free_vars,
             } => self.eval_lambda_expr(
                 *origin,
                 params,
                 param_predicate.as_ref(),
+                result_constraint.as_deref(),
                 body,
                 free_vars,
                 expr.span,
@@ -999,11 +1001,13 @@ impl Evaluator {
     }
 
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn eval_lambda_expr(
         &mut self,
         origin: crate::syntax::OriginId,
         params: &[ast::LambdaParam],
         param_predicate: Option<&PredicateClause>,
+        result_constraint: Option<&Expr>,
         body: &Stmt,
         free_vars: &[String],
         span: Span,
@@ -1050,6 +1054,14 @@ impl Evaluator {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
             None => None,
         };
+        let evaluated_result_constraint = match result_constraint {
+            Some(rc_expr) => {
+                let rv = self.eval_value(rc_expr)?;
+                sets::require_set(self, &rv, Some(rc_expr.span))?;
+                Some(Box::new(rv))
+            }
+            None => None,
+        };
         let captures = self.capture_vars(free_vars, span)?;
         let param_space = Rc::new(Shape {
             fields: field_map,
@@ -1061,6 +1073,7 @@ impl Evaluator {
             param_defaults: Rc::new(Record(defaults_map)),
             param_names,
             captures,
+            result_constraint: evaluated_result_constraint,
             body: Rc::new(body.clone()),
         });
         Ok(Completion::Value(Value::Computation(comp)))

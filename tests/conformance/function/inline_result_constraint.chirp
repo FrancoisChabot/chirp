@@ -1,0 +1,73 @@
+// Arrow and control forms, named and anonymous
+let square(x: int): int => x * x;
+_expect(square(5) == 25);
+
+let pub final clamp_u8(x: int): u8 {
+    if (x < 0) { 0 } else if (x > 255) { 255 } else { x }
+}
+_expect(clamp_u8(-10) == 0);
+_expect(clamp_u8(42) == 42);
+_expect(clamp_u8(999) == 255);
+
+let anon_arrow = fn(x: int): u8 ∪ {256} => x + 1;
+_expect(anon_arrow(255) == 256);
+
+let anon_ctrl = fn(x: int): int { x * 2 }(7);
+_expect(anon_ctrl == 14);
+
+let describe(v: int): string match (v) {
+    0 => "zero",
+    : _any => "nonzero",
+}
+_expect(describe(0) == "zero");
+_expect(describe(3) == "nonzero");
+
+// Result constraint is evaluated ONCE in surrounding scope at formation time
+_expect_stdout("eval_R\n");
+let make_result_set() => do {
+    _print("eval_R");
+    int
+};
+let tracked(x: int): make_result_set() => x;
+_expect(tracked(10) == 10);
+_expect(tracked(20) == 20);
+
+// Parameter names are NOT in scope in `: R` (surrounding binding is used)
+let x = int;
+let shadowed(x: string): x => 42;
+_expect(shadowed("ignored") == 42);
+
+// Later mut reassignment does not alter the captured result constraint
+let mut res_set: _Set = u8;
+let fixed_res(v: int): res_set => v;
+res_set = string;
+_expect(fixed_res(7) == 7);
+
+// Computation sameness includes the optional inline result constraint
+let make_id(R: _Set) => fn(v: int): R => v;
+let make_unconstrained() => fn(v: int) => v;
+_expect(make_id(int) == make_id(int));
+_expect(make_id(int) != make_id(u8));
+_expect(make_id(_any) != make_unconstrained());
+
+// Result-space bounding and signature belonging
+let unknown(v: _any) => v;
+let bounded(v: _any): u8 => unknown(v);
+_expect(bounded ∈ sig(v: _any -> u8));
+
+let tighter(v: u8): int => v;
+_expect(tighter ∈ sig(v: u8 -> u8));
+
+let callable_impl = _implementation(trait=_Callable, nature=_lambda);
+let rs_bounded = callable_impl.result_space(self=bounded, params=shape { v: _any });
+_expect(rs_bounded ⊆ u8);
+let rs_tighter = callable_impl.result_space(self=tighter, params=shape { v: u8 });
+_expect(rs_tighter ⊆ u8);
+
+// Open-trait result constraint succeeds in expression context, and persists after sealing
+let OpenT = _make_trait(fn(Self: _nature) => struct { tag: int });
+let ret_not_t(): ~OpenT => 42;
+_expect(ret_not_t() == 42);
+_seal_trait(OpenT);
+let kept: ~OpenT = ret_not_t();
+_expect(kept == 42);

@@ -616,3 +616,106 @@ fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
     assert_parse_fails("let x = match (v) { 0 { 1 }, : _any => 2 };");
     assert_parse_fails("let mut f(x) { x }");
 }
+
+#[test]
+fn inline_result_constraint_parsing_and_free_vars() {
+    let m = parse_src(
+        r#"
+        let square(x: int): int => x * x;
+        let pub final clamp(x: int): u8 {
+            if (x < 0) { 0 } else if (x > 255) { 255 } else { x }
+        }
+        let f1 = fn(x: int): u8 ∪ {256} => x;
+        let f2 = fn(x: int): {1, 2} { x };
+        let f3 = fn(x: int): sig(y: int -> int) => fn(y: int): int => x + y;
+        let f4 = fn(x: int): >=0 => x;
+        let f5 = fn(x: int): if (c) { int } else { string } => x;
+        let f6 = fn(x: int): make_set(a=1) match (x) { 0 => 1, : _any => 2 };
+        let call_ctrl = fn(x: int): int { x }(5) + 1;
+        let cmp_ctrl = fn(x: int): int match (x) { 0 => 1, : _any => 2 } == f;
+
+        let outer(R: _Set) => fn(x: int): R ∪ Extra => x;
+        "#,
+    );
+    assert_eq!(m.entries.len(), 11);
+
+    // `square` has result_constraint `int`
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Lambda {
+                result_constraint, ..
+            } => assert!(result_constraint.is_some()),
+            other => panic!("expected lambda, got {other:?}"),
+        },
+        other => panic!("expected let, got {other:?}"),
+    }
+
+    // `call_ctrl`: `(fn(x: int): int { x })(5) + 1`
+    match &m.entries[8].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Add,
+                left,
+                ..
+            } if matches!(
+                &left.kind,
+                ExprKind::Call { callee, .. } if matches!(
+                    &callee.kind,
+                    ExprKind::Lambda { result_constraint: Some(_), .. }
+                )
+            )
+        )),
+        other => panic!("expected let call_ctrl, got {other:?}"),
+    }
+
+    // `cmp_ctrl`: `(fn(x: int): int match (x) { ... }) == f`
+    match &m.entries[9].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Eq,
+                left,
+                ..
+            } if matches!(
+                &left.kind,
+                ExprKind::Lambda { result_constraint: Some(_), .. }
+            )
+        )),
+        other => panic!("expected let cmp_ctrl, got {other:?}"),
+    }
+
+    // Free variables: `R ∪ Extra` in `fn(x: int): R ∪ Extra => x` is evaluated in `outer`'s scope,
+    // so `outer` captures `Extra` and `int` (not `R`), and the inner lambda's `free_vars` is empty.
+    match &m.entries[10].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::Lambda {
+                free_vars, body, ..
+            } => {
+                assert_eq!(free_vars, &vec!["Extra".to_string(), "int".to_string()]);
+                if let StmtKind::Expr(e) = &body.kind {
+                    if let ExprKind::Lambda {
+                        free_vars: inner_free,
+                        result_constraint,
+                        ..
+                    } = &e.kind
+                    {
+                        assert!(result_constraint.is_some());
+                        assert!(inner_free.is_empty());
+                    } else {
+                        panic!("expected inner lambda");
+                    }
+                } else {
+                    panic!("expected expr body");
+                }
+            }
+            other => panic!("expected lambda, got {other:?}"),
+        },
+        other => panic!("expected let outer, got {other:?}"),
+    }
+
+    // Unparenthesized arrow lambda inside `: R` must be rejected cleanly
+    assert_parse_fails("let bad = fn(x: int): ==fn(y) => 1 => x;");
+    assert_parse_fails("let bad(x: int): fn(y) => 1 => x;");
+    assert_parse_fails("let bad = 1 + fn(x: int): int => x;");
+}

@@ -230,6 +230,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_defaults: Rc::new(Record::empty()),
         param_names: vec![],
         captures: vec![("delta".into(), int_val(5))],
+        result_constraint: None,
         body: body.clone(),
     }));
     let c5_dup = Value::Computation(Rc::new(Computation::UserLambda {
@@ -238,6 +239,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_defaults: Rc::new(Record::empty()),
         param_names: vec![],
         captures: vec![("delta".into(), int_val(5))],
+        result_constraint: None,
         body: body.clone(),
     }));
     let c6 = Value::Computation(Rc::new(Computation::UserLambda {
@@ -246,6 +248,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_defaults: Rc::new(Record::empty()),
         param_names: vec![],
         captures: vec![("delta".into(), int_val(6))],
+        result_constraint: None,
         body,
     }));
     assert!(same(&c5, &c5_dup));

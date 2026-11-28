@@ -1,0 +1,3 @@
+let bad(x: int): u8 => x;
+// Must trap even in statement position when the yielded value violates `: u8`
+bad(300);

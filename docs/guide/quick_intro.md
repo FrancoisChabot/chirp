@@ -315,20 +315,20 @@ if (x != 3) {
 
 # Lambdas and named functions
 
-- `fn(arg, ...) { ... }` or `fn(arg, ...) <control-flow>` (control body)
-- `fn(arg, ...) => statement` (arrow body)
-- `let [pub] [final] name(arg, ...) { ... }` (named function with control body; trailing `;` optional)
-- `let [pub] [final] name(arg, ...) => statement;` (named function with arrow body; trailing `;` required)
+- `fn(arg, ...) [: constraint] { ... }` or `fn(arg, ...) [: constraint] <control-flow>` (control body)
+- `fn(arg, ...) [: constraint] => statement` (arrow body)
+- `let [pub] [final] name(arg, ...) [: constraint] { ... }` (named function with control body; trailing `;` optional)
+- `let [pub] [final] name(arg, ...) [: constraint] => statement;` (named function with arrow body; trailing `;` required)
 
 Where `arg` is:
 - `id [: constraint] [= default]`
 
-All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `fn() => ...` the parameter space is `shape {}`. An omitted constraint admits any value (`_any`). A parameter list may end with a `| predicate` whole-record invariant over its parameters. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
+All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `fn() => ...` the parameter space is `shape {}`. An omitted constraint admits any value (`_any`). A parameter list may end with a `| predicate` whole-record invariant over its parameters. An optional inline `: constraint` after the parameter list is evaluated once in the surrounding scope and constrains the value yielded on normal completion. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
 
 Functions are just regular bindings with a lambda assigned to them.
 
 ```chirp
-let square(x : int) => x * x;
+let square(x : int): int => x * x;
 ```
 
 ## Calling lambdas

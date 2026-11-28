@@ -132,7 +132,7 @@ Add `<trait-definition>` to `<primary>` and `<impl-statement>` to `<action>` and
 
 ### Interactions with other proposals
 
-- **[Inline result constraints](inline_result_constraints.md):** Inserts `<opt-result-constraint>` into the callable-slot shorthand of `<impl-entry>`: `IDENT <parameter-list> <opt-result-constraint> <fn-body>`.
+- **[Inline result constraints](../03_core_language.md#lambdas-calls-and-signatures):** Inserts `<opt-result-constraint>` into the callable-slot shorthand of `<impl-entry>`: `IDENT <parameter-list> <opt-result-constraint> <fn-body>`.
 - **[Dereference sets, indexing, and read-only iterators](dereference_and_iterators.md):** Supplies the `_Indexable` trait and `base[idx]` semantics used by `T[N]`.
 - **[Leading unnamed arguments and the pipe operator](receiver_and_pipe_calls.md):** The call rules use `<named-arguments>` for both named-only calls and named arguments after a leading unnamed argument.
 - **[Value updates and destructuring](value_updates_and_destructuring.md):** Pairs directly with `T[N]` to unpack operations from an implementation without repeated indexing (e.g., `let { le } = _Orderable[T];`).

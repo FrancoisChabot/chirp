@@ -29,7 +29,7 @@
                             | <if-head> <value-body> "else" <action-body>
 <loop-statement>          ::= <loop-head> <statement-body>
 
-<brace-ended-named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <statement-body>
+<brace-ended-named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <opt-result-constraint> <statement-body>
 <brace-ended-statement>      ::= <statement-block> | <statement-match>
                                | <loop-statement> | <brace-ended-if>
                                | <brace-ended-named-function>
@@ -41,7 +41,7 @@
 
 <declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
                 | <named-function>
-<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <fn-body>
+<named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <opt-result-constraint> <fn-body>
 <modifiers> ::= ε | "mut" | "pub" | "final" | "pub" "final"
 <fn-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <constraint> ::= ε | ":" <expression>
@@ -79,8 +79,10 @@
             | <value-if> | <value-match>
             | <control-lambda-literal> | <signature-expression>
 
-<control-lambda-literal> ::= "fn" <parameter-list> <statement-body>
-<arrow-lambda-literal>   ::= "fn" <parameter-list> <arrow-statement-body>
+<opt-result-constraint>  ::= ε | ":" <result-constraint-expr>
+<result-constraint-expr> ::= <disjunction>
+<control-lambda-literal> ::= "fn" <parameter-list> <opt-result-constraint> <statement-body>
+<arrow-lambda-literal>   ::= "fn" <parameter-list> <opt-result-constraint> <arrow-statement-body>
 <lambda-literal>         ::= <control-lambda-literal> | <arrow-lambda-literal>
 <signature-expression> ::= "sig" "(" <signature-input> <signature-result> ")"
 <signature-input> ::= ε | <required-parameters> <record-tail>

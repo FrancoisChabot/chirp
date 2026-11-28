@@ -398,6 +398,7 @@ pub fn invoke_computation_raw(
             origin,
             param_space,
             captures,
+            result_constraint,
             body,
             ..
         } => {
@@ -447,8 +448,46 @@ pub fn invoke_computation_raw(
 
             let res = eval.eval_lambda_body_stmt(body);
             eval.env.pop_frame();
-            eval.call_stack.pop();
-            res
+            match (res, result_constraint.as_deref()) {
+                (Err(sig), _) => {
+                    eval.call_stack.pop();
+                    Err(sig)
+                }
+                (Ok(Completion::NoValue), Some(rc)) => {
+                    let err = eval.trap_error(
+                        format!(
+                            "result-constrained lambda@{origin} completed normally without yielding a value (expected value in {rc})"
+                        ),
+                        span,
+                    );
+                    eval.call_stack.pop();
+                    Err(err)
+                }
+                (Ok(Completion::Value(v)), Some(rc)) => match sets::belongs(eval, &v, rc, span) {
+                    Ok(true) => {
+                        eval.call_stack.pop();
+                        Ok(Completion::Value(v))
+                    }
+                    Ok(false) => {
+                        let err = eval.trap_error(
+                            format!(
+                                "value {v} returned by lambda@{origin} does not belong to inline result constraint {rc}"
+                            ),
+                            span,
+                        );
+                        eval.call_stack.pop();
+                        Err(err)
+                    }
+                    Err(sig) => {
+                        eval.call_stack.pop();
+                        Err(sig)
+                    }
+                },
+                (Ok(completion), None) => {
+                    eval.call_stack.pop();
+                    Ok(completion)
+                }
+            }
         }
         Computation::PredicateLambda {
             origin,

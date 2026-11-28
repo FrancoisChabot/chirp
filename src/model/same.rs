@@ -152,6 +152,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 param_space: psa,
                 param_defaults: pda,
                 captures: ca,
+                result_constraint: rca,
                 ..
             },
             Computation::UserLambda {
@@ -159,6 +160,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 param_space: psb,
                 param_defaults: pdb,
                 captures: cb,
+                result_constraint: rcb,
                 ..
             },
         ) => {
@@ -170,6 +172,11 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                     .iter()
                     .zip(cb.iter())
                     .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
+                && match (rca, rcb) {
+                    (None, None) => true,
+                    (Some(ra), Some(rb)) => same(ra, rb),
+                    _ => false,
+                }
         }
         (
             Computation::PredicateLambda {
@@ -438,6 +445,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             param_space,
             param_defaults,
             captures,
+            result_constraint,
             ..
         } => {
             0u8.hash(state);
@@ -447,6 +455,13 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             for (n, v) in captures {
                 n.hash(state);
                 same_hash(v, state);
+            }
+            match result_constraint {
+                None => 0u8.hash(state),
+                Some(rc) => {
+                    1u8.hash(state);
+                    same_hash(rc, state);
+                }
             }
         }
         Computation::PredicateLambda {

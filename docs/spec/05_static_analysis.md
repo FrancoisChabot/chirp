@@ -8,6 +8,8 @@ State what must hold on every reachable path, including assignment inclusion, fi
 
 Trace expression constraints through belonging tests, comparison sets and one-sided ranges (establishing that every possible bound's *nature* implements `_Orderable` for ordered prefixes, bounding candidate *natures* by the bound's *nature*, and reasoning from an unknown bound's *value-range*—such as disjointness or singleton equality for `==expr` and `!=expr`—while preserving operand evaluation and [registry-stability rules](02_exec_model.md#registry-stability-of-constraints)), member access, binary `+` and `-` (querying each possible left-operand nature's `_Add` or `_Sub` implementation `result_space` over `shape { self: L, rhs: R }` and requiring `R ⊆ impl.rhs_domain`), and calls using `belongs_range`, shape and struct constraints, and `result_space`. Identify the semantic obligations on which those approximations rely.
 
+- **Result-space bounding:** For any *computation* formed with inline result *constraint* `R`, once established to satisfy `R`, its *value-range* over any valid argument *subset* `P` is bounded by `body_range(P) ∩ R`.
+
 ## Control-flow refinement
 
 Describe how branch tests (including belonging `∈`, non-belonging `∉`, short-circuit `&&` and `||`, ordering comparisons `<`/`≤`/`>`/`≥`, and shape belonging tests) narrow bindings and member constraints, how reassignment changes available facts, and how reachable arms determine exhaustiveness and result constraints.

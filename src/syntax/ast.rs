@@ -251,6 +251,7 @@ pub enum ExprKind {
         origin: OriginId,
         params: Vec<LambdaParam>,
         param_predicate: Option<PredicateClause>,
+        result_constraint: Option<Box<Expr>>,
         body: Box<Stmt>,
         free_vars: Vec<String>,
     },
@@ -512,6 +513,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             origin,
             params,
             param_predicate,
+            result_constraint,
             body,
             free_vars,
         } => {
@@ -534,6 +536,11 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 indent(depth + 1, out);
                 out.push_str(&format!("param_predicate(free={:?}):\n", p.free_vars));
                 dump_expr(&p.expr, depth + 2, out);
+            }
+            if let Some(r) = result_constraint {
+                indent(depth + 1, out);
+                out.push_str("result_constraint:\n");
+                dump_expr(r, depth + 2, out);
             }
             indent(depth + 1, out);
             out.push_str("body:\n");

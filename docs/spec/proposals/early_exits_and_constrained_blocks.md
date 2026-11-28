@@ -6,7 +6,7 @@ STATUS: READY TO GO
 > This proposal is informational as a standalone design document; its sections are written in normative specification style to show how they integrate into Chapters 2–3, Chapter 5, and Appendices A–B once adopted.
 >
 > **Summary of approach:**
-> - **Lambda early exit (`return [expr]`, Layer 2 & 3):** Exits the innermost lexically enclosing *lambda* invocation immediately, either with a yielded *value* or without a *value*, enforcing any inline result *constraint* ([inline_result_constraints.md](inline_result_constraints.md)).
+> - **Lambda early exit (`return [expr]`, Layer 2 & 3):** Exits the innermost lexically enclosing *lambda* invocation immediately, either with a yielded *value* or without a *value*, enforcing any inline result *constraint* ([Forming and invoking a result-constrained lambda](../02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)).
 > - **Constrained `do` blocks (`do [: R] { ... }`, Layer 2 & 3):** Attaches an explicit result *constraint* `R` to a `do` block—using the same `:` syntax as bindings, parameters, and lambdas—to prevent accidental widening of a block's *value-range* and enforce belonging at the block boundary.
 > - **Labeled blocks and loops (`do #lbl [: R] { ... }`, `while #lbl (...)`, `for #lbl (...)`, Layer 2 & 3):** Allows `break #lbl [expr]` to exit a labeled `do` block (with or without a *value*) and `break #lbl` / `continue #lbl` to target outer loops, while keeping unlabeled `break` and `continue` strictly bound to the innermost enclosing loop so unlabeled `do` blocks remain completely transparent.
 > - **Diverging jump expressions (Layer 2, 3 & 5):** Permits `return`, `break`, and `continue` in expression positions with *constraint* `{}` (the empty *set*), allowing early-exit branches in `if` and `match` expressions without widening surviving branch *constraints*.
@@ -35,7 +35,7 @@ A *jump expression* (`return [expr]`, `break [#label] [expr]`, or `continue [#la
 - A `return` targets the innermost lexically enclosing *lambda* body. It MUST NOT cross a nested *lambda* or *invariant* boundary to target an outer *lambda*.
 - `return expr` evaluates `expr` in a value context to `v` and completes the target *lambda* *invocation* normally with *value* `v`.
 - Bare `return` completes the target *lambda* *invocation* normally without a *value*.
-- If the target *lambda* carries an inline result *constraint* `R` ([inline_result_constraints.md](inline_result_constraints.md)):
+- If the target *lambda* carries an inline result *constraint* `R` ([Forming and invoking a result-constrained lambda](../02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)):
   - Bare `return` is an **error**.
   - `return expr` MUST satisfy `v ∈ R` under the same rules as normal body completion (including [registry stability](../02_exec_model.md#registry-stability-of-constraints) when the *trait registry* is open and the result is committed to a persistent context; the checked result MUST hold in `R_return`).
 
@@ -115,7 +115,7 @@ Update `<expression>`, `<do-block>`, `<loop-head>`, and `<action>` in [appendix_
               | "for" <opt-label> "(" IDENT "∈" <expression> ")"
 ```
 
-Where `<block-constraint-expr>` matches any `<expression>` containing no unparenthesized `<lambda-literal>` (matching `<result-constraint-expr>` in [inline_result_constraints.md](inline_result_constraints.md)).
+Where `<block-constraint-expr>` matches `<disjunction>` (matching `<result-constraint-expr>` in [Appendix B](../appendix_b_grammar.bnf)).
 
 **Disambiguation and context rules:**
 
