@@ -4,6 +4,7 @@ pub mod env;
 pub mod exec;
 pub mod sets;
 pub mod stability;
+pub mod warnings;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -353,6 +354,7 @@ impl Evaluator {
         analysis::validate_module_control_flow(module, self.in_boot_mode).map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
         for stmt in &module.entries {
+            warnings::check_stmt_disjoint_warnings(self, stmt);
             last = self.eval_stmt(stmt)?;
         }
         Ok(last)

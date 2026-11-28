@@ -1344,7 +1344,7 @@ fn expr_range(
     }
 }
 
-fn union_ranges(a: Value, b: Value) -> Value {
+pub(crate) fn union_ranges(a: Value, b: Value) -> Value {
     if a.is_empty_enumerated_set() {
         return b;
     }
@@ -2152,7 +2152,7 @@ pub fn validate_module_control_flow(module: &ast::Module, in_boot_mode: bool) ->
     v.validate_module(module)
 }
 
-fn stmt_always_diverges(stmt: &Stmt) -> bool {
+pub(crate) fn stmt_always_diverges(stmt: &Stmt) -> bool {
     match &stmt.kind {
         StmtKind::Expr(e) => expr_always_diverges(e),
         StmtKind::Block { entries, .. } => entries.iter().any(stmt_always_diverges),
@@ -2521,7 +2521,7 @@ fn refine_var(env: &mut HashMap<String, Value>, var: &str, fact: Value) {
     env.insert(var.to_string(), narrowed);
 }
 
-fn intersect_constraints(a: Value, b: Value) -> Value {
+pub(crate) fn intersect_constraints(a: Value, b: Value) -> Value {
     if same(&a, &b) {
         return a;
     }
@@ -3235,7 +3235,7 @@ fn check_subset_with_registrations(
     }
 }
 
-fn constraint_depends_on_open_trait(eval: &Evaluator, v: &Value) -> bool {
+pub(crate) fn constraint_depends_on_open_trait(eval: &Evaluator, v: &Value) -> bool {
     match v {
         Value::Trait(t) => !eval.registry.is_trait_sealed(t),
         Value::DerefSet(ds) => constraint_depends_on_open_trait(eval, &ds.0),
