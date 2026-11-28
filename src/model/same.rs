@@ -66,6 +66,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         }
         (Value::StructInputSet(x), Value::StructInputSet(y)) => same_struct_def(&x.0, &y.0),
         (Value::DerefSet(x), Value::DerefSet(y)) => same(&x.0, &y.0),
+        (Value::LabelSet(x), Value::LabelSet(y)) => x.0 == y.0,
         (Value::UniversalSet, Value::UniversalSet) => true,
         _ => false,
     }
@@ -90,6 +91,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::RangeSet, Nature::RangeSet)
         | (Nature::StructInputSet, Nature::StructInputSet)
         | (Nature::DerefSet, Nature::DerefSet)
+        | (Nature::LabelSet, Nature::LabelSet)
         | (Nature::UniversalSet, Nature::UniversalSet) => true,
         (Nature::Struct(sa), Nature::Struct(sb)) => same_struct_def(sa, sb),
         (Nature::Enum(ea), Nature::Enum(eb)) => same_enum_def(ea, eb),
@@ -365,6 +367,10 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             20u8.hash(state);
             same_hash(&inner.0, state);
         }
+        Value::LabelSet(ls) => {
+            22u8.hash(state);
+            ls.0.hash(state);
+        }
         Value::UniversalSet => 21u8.hash(state),
     }
 }
@@ -388,6 +394,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::RangeSet => 14u8.hash(state),
         Nature::StructInputSet => 15u8.hash(state),
         Nature::DerefSet => 16u8.hash(state),
+        Nature::LabelSet => 21u8.hash(state),
         Nature::UniversalSet => 20u8.hash(state),
         Nature::Struct(s) => {
             17u8.hash(state);

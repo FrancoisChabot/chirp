@@ -2,8 +2,8 @@ let even = {x: int | x % 2 == 0};
 let odd = {x: int | x % 2 != 0};
 
 let parity(n: int) => match (n) {
-    : even => "even",
-    : odd => "odd"
+    even => "even",
+    odd => "odd"
 };
 
 _expect(parity(4) == "even");

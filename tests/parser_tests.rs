@@ -217,8 +217,8 @@ fn statement_vs_expression_blocks_and_dangling_else() {
             continue;
         }
         match (x) {
-            1 => y = 1,
-            : int => do { y = 2; }
+            {1} => y = 1,
+            int => do { y = 2; }
         }
         "#,
     );
@@ -240,10 +240,10 @@ fn parses_all_readme_and_spec_examples() {
 
         for (v ∈ 1..=100) {
             let out = match (v) {
-                : fizz ∩ buzz => "fizzbuzz",
-                : fizz        => "fizz",
-                : buzz        => "buzz",
-                : _any        => v
+                fizz ∩ buzz => "fizzbuzz",
+                fizz        => "fizz",
+                buzz        => "buzz",
+                _any        => v
             };
             _print(out);
         }
@@ -495,15 +495,15 @@ fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
         if (c) { 1 }
         if (c) { a(); } else { b(); }
         do { a(); }
-        match (x) { 0 => a = 1, : _any => b = 2 }
+        match (x) { {0} => a = 1, _any => b = 2 }
 
         let f(x: int) {
             let y = x + 1;
             y
         }
         let pub final describe(v: int) match (v) {
-            0 => "zero",
-            : _any => "nonzero",
+            {0} => "zero",
+            _any => "nonzero",
         }
         let noop = fn(node: Node) {};
         let unit_set(x: int) => { x };
@@ -513,9 +513,9 @@ fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
         let e1 = if (c) { 1 } else { 2 } + 3;
         let e2 = if (c) { f } else { g }(5);
         let e3 = fn(x) { x }(5);
-        let e4 = fn(x) match (x) { 0 => 1, : _any => 2 } == f;
+        let e4 = fn(x) match (x) { {0} => 1, _any => 2 } == f;
         let e5 = fn(x) => x(5);
-        let e6 = fn(x) => match (x) { 0 => 1, : _any => 2 } == f;
+        let e6 = fn(x) => match (x) { {0} => 1, _any => 2 } == f;
         let e7 = (fn(x) => x)(5);
         let e8 = (fn(x) => x) == f;
         let singleton = if (flag) { { 1 } } else { { 2 } };
@@ -599,11 +599,11 @@ fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
     // Reject missing `;` on non-brace-ended statements
     assert_parse_fails("let f = fn(x) { x } let y = 1;");
     assert_parse_fails("let f(x) => { x } let y = 1;");
-    assert_parse_fails("let f(x) => match (x) { 0 => 1, : _any => 2 } let y = 1;");
+    assert_parse_fails("let f(x) => match (x) { {0} => 1, _any => 2 } let y = 1;");
     assert_parse_fails("if (c) { 1 } else { 2 } let y = 1;");
     assert_parse_fails("if (c) { a(); } else { report(b) } let y = 1;");
     assert_parse_fails("do { 1 } let y = 1;");
-    assert_parse_fails("match (x) { 0 => 1, : _any => 2 } let y = 1;");
+    assert_parse_fails("match (x) { {0} => 1, _any => 2 } let y = 1;");
 
     // Reject bare `{ ... }` as a standalone statement block
     assert_parse_fails("{ a(); }");
@@ -613,7 +613,7 @@ fn brace_control_flow_and_fn_body_precedence_and_semicolons() {
     assert_parse_fails("let x = a == fn(y) => y;");
 
     // Reject `match` arm without `=>` and `let mut` named control function
-    assert_parse_fails("let x = match (v) { 0 { 1 }, : _any => 2 };");
+    assert_parse_fails("let x = match (v) { {0} { 1 }, _any => 2 };");
     assert_parse_fails("let mut f(x) { x }");
 }
 
@@ -630,9 +630,9 @@ fn inline_result_constraint_parsing_and_free_vars() {
         let f3 = fn(x: int): sig(y: int -> int) => fn(y: int): int => x + y;
         let f4 = fn(x: int): >=0 => x;
         let f5 = fn(x: int): if (c) { int } else { string } => x;
-        let f6 = fn(x: int): make_set(a=1) match (x) { 0 => 1, : _any => 2 };
+        let f6 = fn(x: int): make_set(a=1) match (x) { {0} => 1, _any => 2 };
         let call_ctrl = fn(x: int): int { x }(5) + 1;
-        let cmp_ctrl = fn(x: int): int match (x) { 0 => 1, : _any => 2 } == f;
+        let cmp_ctrl = fn(x: int): int match (x) { {0} => 1, _any => 2 } == f;
 
         let outer(R: _Set) => fn(x: int): R ∪ Extra => x;
         "#,
@@ -718,4 +718,39 @@ fn inline_result_constraint_parsing_and_free_vars() {
     assert_parse_fails("let bad = fn(x: int): ==fn(y) => 1 => x;");
     assert_parse_fails("let bad(x: int): fn(y) => 1 => x;");
     assert_parse_fails("let bad = 1 + fn(x: int): int => x;");
+}
+
+#[test]
+fn label_sets_and_set_based_match_selectors() {
+    let m = parse_src(
+        r#"
+        let l = .red;
+        let member = colors.red;
+        let subset = TokenKind ∩ (.Let ∪ .Pub);
+        let m1 = match (c) {
+            .red => 1,
+            .green ∪ .blue => 2,
+            (fn(x) => x ∈ colors) => 3,
+        };
+        "#,
+    );
+    assert_eq!(m.entries.len(), 4);
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::LabelSet(s) if s == "red"));
+        }
+        other => panic!("expected let l, got {other:?}"),
+    }
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::Member { field, .. } if field == "red"));
+        }
+        other => panic!("expected let member, got {other:?}"),
+    }
+
+    // Legacy `:` match selector prefix, unparenthesized arrow lambda selector, and bare `.` must fail.
+    assert_parse_fails("match (x) { : _any => 1 };");
+    assert_parse_fails("match (x) { fn(y) => y => 1 };");
+    assert_parse_fails("let bad = .;");
+    assert_parse_fails("let bad = .123;");
 }

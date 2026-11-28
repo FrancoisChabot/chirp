@@ -75,7 +75,7 @@ fn error_vs_panic_matrix() {
     expect_error("let mut x: u8 = 1; x = 300;");
     expect_error("let x = 1; x = 2;");
     expect_error("_promise(0);");
-    expect_error("match (10) { 1 => 1, 2 => 2 };");
+    expect_error("match (10) { {1} => 1, {2} => 2 };");
     expect_error("let f() => do {}; let v = f();");
     expect_error("break;");
     expect_error("continue;");

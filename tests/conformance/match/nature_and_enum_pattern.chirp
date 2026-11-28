@@ -1,12 +1,12 @@
 let Color = enum { Red, Green, Blue };
 
 let describe(v) => match (v) {
-    Color.Red => "red",
-    : Color => "other color",
-    : int => "integer",
-    : bool => "boolean",
-    : string => "text",
-    : _any => "unknown"
+    {Color.Red} => "red",
+    Color => "other color",
+    int => "integer",
+    bool => "boolean",
+    string => "text",
+    _any => "unknown"
 };
 
 _expect(describe(Color.Red) == "red");

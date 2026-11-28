@@ -99,9 +99,13 @@ fn builtin_set_natures_have_registered_set_implementations() {
         let nat_impl = _implementation(trait=_Set, nature=_nature);
         _print(nat_impl.belongs_range(self=int, candidates=1..=5));
         _print(nat_impl.belongs_range(self=int, candidates={"a", "b"}));
+
+        _print(_is_finite(.red));
+        _print(_is_enumerable(.red));
+        _print(_natures_in_set(.red) == _nature);
         "#,
     );
-    assert_eq!(out, "true\nfalse\n{true}\n{true}\n{false}\n{true}\n{false}\n");
+    assert_eq!(out, "true\nfalse\n{true}\n{true}\n{false}\n{true}\n{false}\nfalse\nfalse\ntrue\n");
 }
 
 #[test]
@@ -126,8 +130,8 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         let x: mult3 ∩ (0..=20) = 12;
         _print(x);
         let desc = match (15) {
-            : mult3 => "div3",
-            : _any => "other",
+            mult3 => "div3",
+            _any => "other",
         };
         _print(desc);
         "#,

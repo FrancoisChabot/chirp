@@ -86,9 +86,9 @@ fn enums_and_match_exhaustive() {
         _print(colors.green ∈ colors);
         _print(signals.red == colors.red);
         let describe(c: colors) => match (c) {
-            colors.red => "red",
-            colors.green => "green",
-            : colors => "blue",
+            .red => "red",
+            {colors.green} => "green",
+            colors => "blue",
         };
         _print(describe(colors.blue));
         "#,
@@ -99,18 +99,18 @@ fn enums_and_match_exhaustive() {
     expect_core_error(
         r#"
         match (42) {
-            1 => "one",
-            2 => "two",
+            {1} => "one",
+            {2} => "two",
         };
         "#,
     );
 
-    // Non-set `:` selector traps with error.
+    // Non-set selector traps with error.
     expect_core_error(
         r#"
         match (1) {
-            : 1 => "bad",
-            : _any => "ok",
+            1 => "bad",
+            _any => "ok",
         };
         "#,
     );
@@ -146,10 +146,10 @@ fn fizzbuzz_and_for_ordered_iteration_and_loops() {
 
         for (v ∈ 1..=15) do {
             let out = match (v) {
-                : fizz ∩ buzz => "fizzbuzz",
-                : fizz        => "fizz",
-                : buzz        => "buzz",
-                : _any        => v
+                fizz ∩ buzz => "fizzbuzz",
+                fizz        => "fizz",
+                buzz        => "buzz",
+                _any        => v
             };
             _print(out);
         }
@@ -400,9 +400,9 @@ fn comparison_sets_and_one_sided_ranges() {
         _print(5 ∉ between(lo=0, hi=5) && 4 ∈ between(lo=0, hi=5));
 
         let classify_len(n: int) => match (n) {
-            : ==0 => "empty",
-            : >6  => "overlong",
-            : _any => "ok",
+            ==0 => "empty",
+            >6  => "overlong",
+            _any => "ok",
         };
         _print(classify_len(0));
         _print(classify_len(4));
@@ -527,6 +527,90 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
                 invoke = fn(self: _lambda, params) => 0,
             })
         );
+        "#,
+    );
+}
+
+#[test]
+fn enum_label_sets_and_set_only_match_selectors() {
+    let out = run_core_stdout(
+        r#"
+        let colors = enum { red, green, blue };
+        let signals = enum { red, stop };
+        let sole = enum { only };
+        let Boxed = struct { red: int };
+
+        // Label-set sameness, nature, and `_Set` belonging
+        _print(.red == .red);
+        _print(.red != .green);
+        _print(_nature_of(.red) == _nature_of(.green));
+        _print(.red ∈ _Set);
+
+        // Stage 1 belonging: enum-values with symbol L only (not records, structs, or scalars)
+        _print(colors.red ∈ .red);
+        _print(signals.red ∈ .red);
+        _print(colors.green ∈ .red);
+        _print({ red = 1 } ∈ .red);
+        _print(Boxed({ red = 1 }) ∈ .red);
+        _print("red" ∈ .red);
+        _print(42 ∈ .red);
+
+        // Nominal subsetting and enumeration via intersection / difference
+        let warm = colors ∩ (.red ∪ .blue);
+        _print(_coextensive(left=warm, right={colors.red, colors.blue}));
+        _print(_coextensive(left=colors \ .blue, right={colors.red, colors.green}));
+        for (c ∈ warm) {
+            _print(c == colors.red || c == colors.blue);
+        }
+
+        // `belongs_range` on `.L`
+        let lbl_impl = _implementation(trait=_Set, nature=_nature_of(.red));
+        _print(lbl_impl.belongs_range(self=.red, candidates={colors.red, signals.red}));
+        _print(lbl_impl.belongs_range(self=.red, candidates={colors.green, 42}));
+        _print(lbl_impl.belongs_range(self=.red, candidates={colors.red, colors.green}));
+        _print(lbl_impl.belongs_range(self=.only, candidates=sole));
+        _print(lbl_impl.belongs_range(self=.red, candidates=colors));
+        _print(lbl_impl.belongs_range(self=.missing, candidates=colors));
+        _print(lbl_impl.belongs_range(self=.red, candidates=int));
+        _print(lbl_impl.belongs_range(self=.red, candidates=_record));
+        _print(lbl_impl.belongs_range(self=.red, candidates=Boxed));
+
+        // Registry stability with open `_Set`
+        let r_pick: .red = colors.red;
+        let not_red: ~.red = colors.green;
+        let rec_not_red: ~.red = { red = 1 };
+        _print(r_pick == colors.red);
+        _print(not_red == colors.green);
+        _print(rec_not_red.red);
+        "#,
+    );
+    assert_eq!(
+        out,
+        concat!(
+            "true\ntrue\ntrue\ntrue\n",
+            "true\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n",
+            "true\ntrue\ntrue\ntrue\n",
+            "{true}\n{false}\n{true, false}\n{true}\n{true, false}\n{false}\n{false}\n{false}\n{false}\n",
+            "true\ntrue\n1\n",
+        )
+    );
+
+    // Non-set match selector traps with error
+    expect_core_error(
+        r#"
+        match (1) {
+            1 => "bad",
+            _any => "ok",
+        };
+        "#,
+    );
+    expect_core_error(
+        r#"
+        let colors = enum { red, green };
+        match (colors.red) {
+            colors.red => "bad",
+            _any => "ok",
+        };
         "#,
     );
 }

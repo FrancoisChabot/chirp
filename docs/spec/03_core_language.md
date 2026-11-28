@@ -102,7 +102,7 @@ signals.red == colors.red; // false
 
 Cover enumerations, comprehensions, ranges, shapes, set algebra, belonging, and comparisons. Distinguish the meanings of braces in set, record, shape, and struct forms.
 
-The operand of complement (`~`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `:`-prefixed match arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+The operand of complement (`~`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
 
 ### Belonging and non-belonging
 
@@ -138,6 +138,19 @@ A *composed set* has a distinct built-in *nature* implementing the *set trait*. 
 > [!Note]
 > - `(A \ B) == (A ∩ (~B))` is true. Testing a value against either spelling skips `B` if the test against `A` yields `false`.
 > - If `D` has a universal domain and a predicate body that always diverges, `D` is empty. Both `D ∪ _any` and `_any ∪ D` are universal. An explicit test against the first diverges, while a test against the second yields `true`. Thus union gives a sound upper bound for alternative result ranges even when testing that bound may diverge.
+
+### Label sets
+
+A *label set* `.L` (written `.` followed by an identifier `L` without a binding lookup) has a distinct built-in *nature* implementing the *set trait*.
+
+- A *value* *belongs* to `.L` if and only if it is an *enum-value* with symbol `L`. The test examines immutable structure and always completes with a Boolean; its outcome (and that of `~.L`) is stable across *permitted extensions* of the *trait registry*.
+- Two *label sets* are the *same* if and only if their identifiers are the same under the lexical identifier rules.
+- For an *enum-definition* `E` declaring `L`, exactly one *value* of `E` *belongs* to `.L`.
+- For `.L`, `_natures_in_set(.L)` yields `_nature`, `_is_finite(.L)` and `_is_enumerable(.L)` yield `false`, and `belongs_range(self=.L, candidates=C)` yields:
+  - for an *enumerated set* `C` (within budget), the set of Boolean answers across its entries (`{false}` when empty);
+  - for an *enum-definition* `E`, `{false}` if `E` lacks symbol `L`, `{true}` if its sole symbol is `L`, and `{true, false}` otherwise;
+  - `{false}` for any other *nature* `N` (or when every possible candidate *nature* in `C` is known not to be an *enum-definition* declaring `L`);
+  - `{true, false}` (or a tighter sound answer) otherwise.
 
 ### Ordering and ranges
 
@@ -273,12 +286,12 @@ sum2(5);          // error: two parameters, zero non-default parameters
 
 An `if` or `else` branch and a `while` or `for` body each require a *control body* (`{ ... }` or a nested `if`, `while`, `for`, `match`, or `do`), and `else` associates with the nearest eligible `if`. Because every *control body* ends in `}`, a value-producing `if` expression ends at its closing `}` and any following postfix or binary operator binds outside it.
 
-A `match` arm body MUST be an *arrow body* (`selector => statement`). Evaluate the `match` subject once. Visit arms in source order and evaluate each reached selector once.
+A `match` arm body MUST be an *arrow body* (`selector => statement`), where `selector` is parsed as `<disjunction>`. Evaluate the `match` subject once in a value context and save the resulting *value*. Visit arms in source order:
 
-- A value arm (`v => body`) succeeds when the subject and `v` are the same under Chirp’s sameness rules. This applies even when `v` is itself a set.
-- A set arm (`: S => body`) requires `S` to yield a set and succeeds when the subject belongs to that set.
+- Evaluate each reached `selector` once in a value context. It MUST yield a *set*.
+- Test the saved subject *value* against that *set* once. On `true`, evaluate the arm body and end the search. On `false`, proceed to the next arm. (To match a single *value* `v` by *sameness*, write `{v}` or `==v`.)
 
-Evaluate the body of the first successful arm and end the search. The arms must be exhaustive over the subject's constraint.
+The arms must be exhaustive over the subject's constraint. Reaching the end without a match is an **error** in Dynamic Chirp.
 
 Cover `if` expressions and statements, `for` and `while` loops, and the targets of `break` and `continue`.
 

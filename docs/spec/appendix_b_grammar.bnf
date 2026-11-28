@@ -53,7 +53,7 @@
 <value-arms> ::= <value-arm> | <value-arm> "," <value-arms>
 <mixed-arms> ::= <action-arm> | <action-arm> "," <arms> | <value-arm> "," <mixed-arms>
 <arms> ::= <value-arms> | <mixed-arms>
-<match-selector> ::= <expression> | ":" <expression>
+<match-selector> ::= <disjunction>
 <value-arm> ::= <match-selector> <arrow-value-body>
 <action-arm> ::= <match-selector> <arrow-action-body>
 
@@ -73,7 +73,7 @@
 <comparison-prefix> ::= "==" | "!=" | "<" | "≤" | ">" | "≥"
 <postfix> ::= <primary> | <postfix> "." IDENT | <postfix> "[" <expression> "]"
             | <postfix> "(" <arguments> ")"
-<primary> ::= IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
+<primary> ::= IDENT | "." IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
             | <braced-literal> | <struct-definition> | <enum-definition>
             | <shape-expression> | <value-block>
             | <value-if> | <value-match>

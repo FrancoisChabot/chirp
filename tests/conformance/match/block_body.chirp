@@ -1,10 +1,10 @@
 let x = 3;
 let result = match (x) {
-    : {n: int | n > 0} => do {
+    {n: int | n > 0} => do {
         let doubled = x * 2;
         doubled
     },
-    : _any => 0
+    _any => 0
 };
 _expect_stdout("6\n");
 _print(result);

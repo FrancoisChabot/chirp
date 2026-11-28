@@ -17,10 +17,10 @@ _expect('a' != 'b');
 _expect('😀' == '😀');
 
 let classify_char(c: char) => match (c) {
-    'a' => "vowel-a",
-    'b' => "consonant-b",
-    '😀' => "happy",
-    : _any => "other"
+    {'a'} => "vowel-a",
+    {'b'} => "consonant-b",
+    {'😀'} => "happy",
+    _any => "other"
 };
 
 _expect(classify_char('a') == "vowel-a");

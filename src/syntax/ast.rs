@@ -85,20 +85,14 @@ pub enum StmtKind {
 #[derive(Debug, Clone)]
 pub struct MatchStmtArm {
     pub span: Span,
-    pub selector: MatchSelector,
+    pub selector: Expr,
     pub body: Stmt,
-}
-
-#[derive(Debug, Clone)]
-pub enum MatchSelector {
-    Value(Expr),
-    Set(Expr),
 }
 
 #[derive(Debug, Clone)]
 pub struct MatchExprArm {
     pub span: Span,
-    pub selector: MatchSelector,
+    pub selector: Expr,
     pub body: Expr,
 }
 
@@ -203,6 +197,7 @@ pub struct SignatureParam {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Ident(String),
+    LabelSet(String),
     IntLit(String),
     CharLit(char),
     StringLit(String),
@@ -371,23 +366,11 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             for arm in arms {
                 indent(depth + 1, out);
                 out.push_str("Arm\n");
-                dump_selector(&arm.selector, depth + 2, out);
+                indent(depth + 2, out);
+                out.push_str("Selector:\n");
+                dump_expr(&arm.selector, depth + 3, out);
                 dump_stmt(&arm.body, depth + 2, out);
             }
-        }
-    }
-}
-
-fn dump_selector(sel: &MatchSelector, depth: usize, out: &mut String) {
-    indent(depth, out);
-    match sel {
-        MatchSelector::Value(e) => {
-            out.push_str("ValueSelector:\n");
-            dump_expr(e, depth + 1, out);
-        }
-        MatchSelector::Set(e) => {
-            out.push_str("SetSelector:\n");
-            dump_expr(e, depth + 1, out);
         }
     }
 }
@@ -396,6 +379,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
     indent(depth, out);
     match &expr.kind {
         ExprKind::Ident(s) => out.push_str(&format!("Ident({s})\n")),
+        ExprKind::LabelSet(s) => out.push_str(&format!("LabelSet(.{s})\n")),
         ExprKind::IntLit(s) => out.push_str(&format!("Int({s})\n")),
         ExprKind::CharLit(c) => out.push_str(&format!("Char({c:?})\n")),
         ExprKind::StringLit(s) => out.push_str(&format!("String({s:?})\n")),
@@ -595,7 +579,9 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             for arm in arms {
                 indent(depth + 1, out);
                 out.push_str("Arm\n");
-                dump_selector(&arm.selector, depth + 2, out);
+                indent(depth + 2, out);
+                out.push_str("Selector:\n");
+                dump_expr(&arm.selector, depth + 3, out);
                 dump_expr(&arm.body, depth + 2, out);
             }
         }

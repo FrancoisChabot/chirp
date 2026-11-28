@@ -4,8 +4,8 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, NativeId, Nature,
-    RangeKind, RangeSet, Record, Shape, Signature, Value,
+    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
+    Nature, RangeKind, RangeSet, Record, Shape, Signature, Value,
 };
 use crate::syntax::ast::{BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
@@ -83,11 +83,7 @@ fn stmt_is_pure(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> 
         StmtKind::Match { subject, arms } => {
             expr_is_pure(eval, subject, caps)
                 && arms.iter().all(|a| {
-                    let sel_ok = match &a.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => expr_is_pure(eval, e, caps),
-                    };
-                    sel_ok && stmt_is_pure(eval, &a.body, caps)
+                    expr_is_pure(eval, &a.selector, caps) && stmt_is_pure(eval, &a.body, caps)
                 })
         }
     }
@@ -96,6 +92,7 @@ fn stmt_is_pure(eval: &Evaluator, stmt: &Stmt, caps: &HashMap<&str, &Value>) -> 
 fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> bool {
     match &expr.kind {
         ExprKind::Ident(_)
+        | ExprKind::LabelSet(_)
         | ExprKind::IntLit(_)
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
@@ -153,11 +150,7 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
         ExprKind::MatchExpr { subject, arms } => {
             expr_is_pure(eval, subject, caps)
                 && arms.iter().all(|a| {
-                    let sel_ok = match &a.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => expr_is_pure(eval, e, caps),
-                    };
-                    sel_ok && expr_is_pure(eval, &a.body, caps)
+                    expr_is_pure(eval, &a.selector, caps) && expr_is_pure(eval, &a.body, caps)
                 })
         }
         ExprKind::Call { callee, args } => {
@@ -278,13 +271,8 @@ fn stmt_is_terminating(
         StmtKind::Match { subject, arms } => {
             expr_is_terminating(eval, subject, caps, params)
                 && arms.iter().all(|a| {
-                    let sel_ok = match &a.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => {
-                            expr_is_terminating(eval, e, caps, params)
-                        }
-                    };
-                    sel_ok && stmt_is_terminating(eval, &a.body, caps, params)
+                    expr_is_terminating(eval, &a.selector, caps, params)
+                        && stmt_is_terminating(eval, &a.body, caps, params)
                 })
         }
     }
@@ -351,6 +339,7 @@ fn expr_is_terminating(
 ) -> bool {
     match &expr.kind {
         ExprKind::Ident(_)
+        | ExprKind::LabelSet(_)
         | ExprKind::IntLit(_)
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
@@ -447,13 +436,8 @@ fn expr_is_terminating(
         ExprKind::MatchExpr { subject, arms } => {
             expr_is_terminating(eval, subject, caps, params)
                 && arms.iter().all(|a| {
-                    let sel_ok = match &a.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => {
-                            expr_is_terminating(eval, e, caps, params)
-                        }
-                    };
-                    sel_ok && expr_is_terminating(eval, &a.body, caps, params)
+                    expr_is_terminating(eval, &a.selector, caps, params)
+                        && expr_is_terminating(eval, &a.body, caps, params)
                 })
         }
         ExprKind::Call { callee, args } => {
@@ -887,6 +871,7 @@ fn eval_static_const(
             eval.env.globals.get(n).map(|b| b.value.clone())
         }
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits).ok().map(Value::Int),
+        ExprKind::LabelSet(name) => Some(Value::LabelSet(Rc::new(LabelSet(name.clone())))),
         ExprKind::CharLit(c) => Some(Value::Char(crate::model::CodePoint::from_char(*c))),
         ExprKind::StringLit(s) => Some(Value::String(crate::model::ChirpString::from_str(s))),
         ExprKind::Unary {
@@ -1002,6 +987,9 @@ fn expr_range(
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits)
             .map(|n| Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(n)]))))
             .unwrap_or(Value::Nature(Nature::Int)),
+        ExprKind::LabelSet(name) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::LabelSet(Rc::new(LabelSet(name.clone()))),
+        ]))),
         ExprKind::CharLit(c) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Char(
             crate::model::CodePoint::from_char(*c),
         )]))),

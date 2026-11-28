@@ -516,7 +516,7 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::RParen)?;
         self.expect(&TokenKind::LBrace)?;
 
-        let mut arms: Vec<(Span, MatchSelector, ParsedStmt)> = Vec::new();
+        let mut arms: Vec<(Span, Expr, ParsedStmt)> = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at_eof() {
                 return Err(Trap::error(
@@ -525,11 +525,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             let sel_start = self.peek().span;
-            let selector = if self.eat(&TokenKind::Colon) {
-                MatchSelector::Set(self.parse_expression()?)
-            } else {
-                MatchSelector::Value(self.parse_expression()?)
-            };
+            let selector = self.parse_or()?;
             self.expect(&TokenKind::FatArrow)?;
             let body = self.parse_statement()?;
             let arm_span = sel_start.merge(body.span());
@@ -959,6 +955,14 @@ impl<'a> Parser<'a> {
                 Ok(Expr {
                     span,
                     kind: ExprKind::Ident(name),
+                })
+            }
+            TokenKind::Dot => {
+                let dot_sp = self.bump().span;
+                let (name, name_sp) = self.expect_ident()?;
+                Ok(Expr {
+                    span: dot_sp.merge(name_sp),
+                    kind: ExprKind::LabelSet(name),
                 })
             }
             TokenKind::Integer(digits) => {
@@ -1396,6 +1400,7 @@ fn can_start_expr(kind: &TokenKind) -> bool {
     matches!(
         kind,
         TokenKind::Ident(_)
+            | TokenKind::Dot
             | TokenKind::Integer(_)
             | TokenKind::Char(_)
             | TokenKind::String(_)

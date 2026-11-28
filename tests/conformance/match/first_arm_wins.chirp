@@ -1,5 +1,5 @@
 _expect_stdout("first\n");
 _print(match (42) {
-    : _any => "first",
-    : _any => "second"
+    _any => "first",
+    _any => "second"
 });

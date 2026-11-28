@@ -105,10 +105,7 @@ impl FreeVarCollector {
             StmtKind::Match { subject, arms } => {
                 self.visit_expr(subject);
                 for arm in arms {
-                    match &mut arm.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => self.visit_expr(e),
-                    }
+                    self.visit_expr(&mut arm.selector);
                     self.push_scope();
                     self.visit_stmt(&mut arm.body);
                     self.pop_scope();
@@ -143,7 +140,10 @@ impl FreeVarCollector {
     fn visit_expr(&mut self, expr: &mut Expr) {
         match &mut expr.kind {
             ExprKind::Ident(name) => self.record_ref(name),
-            ExprKind::IntLit(_) | ExprKind::CharLit(_) | ExprKind::StringLit(_) => {}
+            ExprKind::LabelSet(_)
+            | ExprKind::IntLit(_)
+            | ExprKind::CharLit(_)
+            | ExprKind::StringLit(_) => {}
             ExprKind::Unary { expr, .. } => self.visit_expr(expr),
             ExprKind::Binary { left, right, .. } => {
                 self.visit_expr(left);
@@ -295,10 +295,7 @@ impl FreeVarCollector {
             ExprKind::MatchExpr { subject, arms } => {
                 self.visit_expr(subject);
                 for arm in arms {
-                    match &mut arm.selector {
-                        crate::syntax::ast::MatchSelector::Value(e)
-                        | crate::syntax::ast::MatchSelector::Set(e) => self.visit_expr(e),
-                    }
+                    self.visit_expr(&mut arm.selector);
                     self.visit_expr(&mut arm.body);
                 }
             }

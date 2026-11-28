@@ -54,6 +54,7 @@ pub enum Nature {
     RangeSet,
     StructInputSet,
     DerefSet,
+    LabelSet,
     UniversalSet,
 
     // User-defined / minted natures
@@ -78,12 +79,13 @@ impl Nature {
                 | Nature::RangeSet
                 | Nature::StructInputSet
                 | Nature::DerefSet
+                | Nature::LabelSet
                 | Nature::UniversalSet
         )
     }
 
     /// All built-in set natures (for wiring `_Set` during bootstrap protocol registration).
-    pub fn all_builtin_set_natures() -> [Nature; 9] {
+    pub fn all_builtin_set_natures() -> [Nature; 10] {
         [
             Nature::EnumeratedSet,
             Nature::Shape,
@@ -93,6 +95,7 @@ impl Nature {
             Nature::RangeSet,
             Nature::StructInputSet,
             Nature::DerefSet,
+            Nature::LabelSet,
             Nature::UniversalSet,
         ]
     }
@@ -118,6 +121,7 @@ impl fmt::Display for Nature {
             Nature::RangeSet => write!(f, "_range_set"),
             Nature::StructInputSet => write!(f, "_struct_input_set"),
             Nature::DerefSet => write!(f, "_deref_set"),
+            Nature::LabelSet => write!(f, "_label"),
             Nature::UniversalSet => write!(f, "_universal_set"),
             Nature::Struct(s) => write!(f, "struct@{}", s.origin),
             Nature::Enum(e) => write!(f, "enum@{}", e.origin),

@@ -8,12 +8,11 @@ use crate::eval::stability::StabilityMode;
 use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, EnumDef, EnumValue,
-    EnumeratedSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape, Signature, StructDef,
-    Value,
+    EnumeratedSet, LabelSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape, Signature,
+    StructDef, Value,
 };
 use crate::syntax::ast::{
-    self, BinaryOp, CallArgs, Expr, ExprKind, MatchSelector, PredicateClause, Stmt, StmtKind,
-    UnaryOp,
+    self, BinaryOp, CallArgs, Expr, ExprKind, PredicateClause, Stmt, StmtKind, UnaryOp,
 };
 
 impl Evaluator {
@@ -247,6 +246,9 @@ impl Evaluator {
                     self.trap_error(format!("undefined binding `{name}`"), Some(expr.span))
                 })?;
                 Ok(Completion::Value(b.value.clone()))
+            }
+            ExprKind::LabelSet(name) => {
+                Ok(Completion::Value(Value::LabelSet(Rc::new(LabelSet(name.clone())))))
             }
             ExprKind::IntLit(digits) => {
                 let n = ChirpInt::from_decimal_str(digits)
@@ -536,20 +538,12 @@ impl Evaluator {
     fn eval_match_selector(
         &mut self,
         subject: &Value,
-        selector: &MatchSelector,
+        selector: &Expr,
         span: Span,
     ) -> Result<bool, Signal> {
-        match selector {
-            MatchSelector::Value(e) => {
-                let target = self.eval_value(e)?;
-                Ok(same(subject, &target))
-            }
-            MatchSelector::Set(s_expr) => {
-                let set_val = self.eval_value(s_expr)?;
-                sets::require_set(self, &set_val, Some(s_expr.span))?;
-                sets::belongs(self, subject, &set_val, Some(span))
-            }
-        }
+        let set_val = self.eval_value(selector)?;
+        sets::require_set(self, &set_val, Some(selector.span))?;
+        sets::belongs(self, subject, &set_val, Some(span))
     }
 
     fn eval_binary(

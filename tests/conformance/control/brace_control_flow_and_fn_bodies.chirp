@@ -6,8 +6,8 @@ let add_one(x: int) {
 }
 
 let describe(v: int) match (v) {
-    0 => "zero",
-    : _any => "nonzero",
+    {0} => "zero",
+    _any => "nonzero",
 }
 
 let classify(n: int) {

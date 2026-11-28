@@ -20,7 +20,7 @@ let bounded: mult3 ∩ (0..=20) = 12;
 _expect(bounded == 12);
 
 let label = match (15) {
-    : mult3 => "div3",
-    : _any => "other"
+    mult3 => "div3",
+    _any => "other"
 };
 _expect(label == "div3");

@@ -1,12 +1,12 @@
-// Plain `selector =>` tests sameness (`==`); `: selector =>` tests set belonging (`∈`).
+// Every `match` selector denotes a set; wrap a value in `{v}` or `==v` to match a single value.
 let zero = 0;
 let small = {1, 2};
 
 let describe(v) => match (v) {
-    zero => "zero",
-    : small => "one or two",
-    small => "the set {1, 2}",
-    : _any => "other"
+    ==zero => "zero",
+    small => "one or two",
+    {small} => "the set {1, 2}",
+    _any => "other"
 };
 
 _expect(describe(0) == "zero");

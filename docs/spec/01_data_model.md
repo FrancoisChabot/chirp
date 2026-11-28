@@ -247,7 +247,7 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 
 ### Set natures
 
-Enumerated sets, shapes, and signatures each have a distinct built-in *nature* implementing the *set trait*.
+Enumerated sets, shapes, and signatures each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).
 
 #### Enumerated sets
 

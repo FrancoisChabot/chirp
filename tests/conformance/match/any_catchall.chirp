@@ -1,6 +1,6 @@
 let x = 99;
 _expect_stdout("other\n");
 _print(match (x) {
-    1 => "one",
-    : _any => "other"
+    {1} => "one",
+    _any => "other"
 });

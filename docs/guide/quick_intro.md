@@ -13,10 +13,10 @@ let buzz = { x:int | x % 5 == 0 };
 
 for (v ∈ 1 ..= 100) {
     let out = match (v) {
-        : fizz ∩ buzz => "fizzbuzz",
-        : fizz => "fizz",
-        : buzz => "buzz",
-        : _any => v
+        fizz ∩ buzz => "fizzbuzz",
+        fizz => "fizz",
+        buzz => "buzz",
+        _any => v
     };
 
     _print(out);
@@ -179,7 +179,7 @@ Every trait acts as a set of all values whose nature implements that trait.
 
 Write `{v}` for the set containing exactly `v`. For example, `1 ∈ {1}` is true, `1 ∈ _Set` is false, and `1 ∈ 1` is an error. An exact-value constraint uses the same braces, as in `let x: {1} = 1;`.
 
-In a match, write `v => ...` to select a single value. Prefix a set with `:` to select any of its members.
+In a match, every arm selector is a set: write `{v} => ...` (or `==v => ...`) to select a single value, `S => ...` to select any member of `S`, and `.L => ...` to match an enum-value with symbol `L`.
 
 ```chirp
 let zero = 0;
@@ -187,10 +187,10 @@ let nonzero = int \ {zero};
 let small = {1, 2};
 
 let describe(v) => match (v) {
-    zero => "zero",
-    : small => "one or two",
-    small => "the set {1, 2}",
-    : _any => "other"
+    {zero} => "zero",
+    small => "one or two",
+    {small} => "the set {1, 2}",
+    _any => "other"
 };
 ```
 
@@ -429,21 +429,22 @@ for (x ∈ {3, 2, 1}) {
 
 ## match
 
-`match (expr) { value => stmt, : set => stmt, ... }`
+`match (expr) { set_expr => stmt, ... }`
 
+- Every arm selector must evaluate to a set (to match a single value `v`, wrap it as `{v}` or `==v`).
 - Matching must always be exhaustive against the set of values the match is being done against. 
-- Use `: _any => ...` as the last arm when you need a default.
-- The first successful arm wins. A plain selector tests for sameness with the subject. A selector prefixed with `:` tests for membership in the given set.
+- Use `_any => ...` as the last arm when you need a default.
+- The first successful arm wins: the selector evaluates to a set, and the arm succeeds when the subject belongs to that set.
 - If all branch statements are expressions, then the match itself is an expression. 
 - The constraint of a match expression is the union of the constraints of all branches that cannot be proven unreachable.
 - There is no special branch-composition syntax. Regular set composition operations are all you need. 
 
 ```chirp
 let v = match(value) {
-  12 => "twelve",
-  : int \ {1, 2, 3} => "number but not 1, 2 or 3",
-  "abc" => "b",
-  : _any => "error"
+  {12} => "twelve",
+  int \ {1, 2, 3} => "number but not 1, 2 or 3",
+  {"abc"} => "b",
+  _any => "error"
 };
 ```
 
@@ -495,10 +496,10 @@ let colors = enum {
 };
 
 match (some_color) {
-    colors.red => "red",
-    colors.green => "green",
+    .red => "red",
+    {colors.green} => "green",
 
-    : colors => "brown, probably"
+    colors => "brown, probably"
 };
 ```
 # Teasers

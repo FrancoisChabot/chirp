@@ -21,9 +21,9 @@ _expect(Color != OtherColor);
 _expect(Color.Red != OtherColor.Red);
 
 let get_name(c: Color) => match (c) {
-    Color.Red => "red",
-    Color.Green => "green",
-    Color.Blue => "blue"
+    .Red => "red",
+    {Color.Green} => "green",
+    ==Color.Blue => "blue"
 };
 
 _expect(get_name(Color.Red) == "red");
@@ -31,8 +31,8 @@ _expect(get_name(Color.Green) == "green");
 _expect(get_name(Color.Blue) == "blue");
 
 let is_color_variant(x) => match (x) {
-    : Color => true,
-    : _any => false
+    Color => true,
+    _any => false
 };
 
 _expect(is_color_variant(Color.Red) == true);

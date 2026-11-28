@@ -16,8 +16,8 @@ let anon_ctrl = fn(x: int): int { x * 2 }(7);
 _expect(anon_ctrl == 14);
 
 let describe(v: int): string match (v) {
-    0 => "zero",
-    : _any => "nonzero",
+    {0} => "zero",
+    _any => "nonzero",
 }
 _expect(describe(0) == "zero");
 _expect(describe(3) == "nonzero");

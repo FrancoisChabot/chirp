@@ -178,3 +178,7 @@ pub struct StructInputSet(pub Rc<StructDef>);
 /// Prefix dereference set `->S`.
 #[derive(Debug, Clone)]
 pub struct DerefSet(pub Value);
+
+/// Structural/enum label set `.L`.
+#[derive(Debug, Clone)]
+pub struct LabelSet(pub String);

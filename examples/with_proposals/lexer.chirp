@@ -129,11 +129,11 @@ let make_token(
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
-) : Token => Token({
+) : Token => Token(
     kind   = kind,
-    span   = Span({ start = start.pos, end = end.pos }),
+    span   = Span(start = start.pos, end = end.pos),
     lexeme = start..end |> str.slice_range,
-});
+);
 
 let make_error(
     kind:    LexErrorKind,
@@ -141,21 +141,21 @@ let make_error(
     end:     str.Iter,
     message: string
     | start.src == end.src && start.pos <= end.pos
-) : LexError => LexError({
+) : LexError => LexError(
     kind    = kind,
-    span    = Span({ start = start.pos, end = end.pos }),
+    span    = Span(start = start.pos, end = end.pos),
     message = message,
-});
+);
 
 let emit(
     kind:  TokenKind,
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
-) : StepOutcome => StepOutcome({
+) : StepOutcome => StepOutcome(
     item = make_token(kind, start=start, end=end),
     next = end,
-});
+);
 
 let emit_error(
     kind:    LexErrorKind,
@@ -163,10 +163,10 @@ let emit_error(
     end:     str.Iter,
     message: string
     | start.src == end.src && start.pos <= end.pos
-) : StepOutcome => StepOutcome({
+) : StepOutcome => StepOutcome(
     item = make_error(kind, start=start, end=end, message=message),
     next = end,
-});
+);
 
 // ============================================================================
 // Whitespace and line comments
@@ -360,7 +360,7 @@ let scan_char_literal(start: str.Iter) : StepOutcome {
             @'\\' => do {
                 let esc = scan_escape(cur1, lit_start=start);
                 match (esc) {
-                    LexError => return StepOutcome({ item = esc, next = cur1 + 1 }),
+                    LexError => return StepOutcome(item = esc, next = cur1 + 1),
                     str.Iter => break #body esc,
                 }
             },
@@ -395,7 +395,7 @@ let scan_string_literal(start: str.Iter) : StepOutcome {
             @'\\' => do {
                 let esc = scan_escape(cur, lit_start=start);
                 cur = match (esc) {
-                    LexError => return StepOutcome({ item = esc, next = cur + 1 }),
+                    LexError => return StepOutcome(item = esc, next = cur + 1),
                     str.Iter => esc,
                 };
             },
@@ -517,11 +517,11 @@ let scan_next(raw_cur: str.Iter) : StepOutcome {
 // ============================================================================
 
 let pub lex(src: string) : LexResult {
-    let mut cur: str.Iter = str.Iter({ src = src });
-    let mut out: LexResult = LexResult({
+    let mut cur: str.Iter = str.Iter(src = src);
+    let mut out: LexResult = LexResult(
         tokens = vec.empty(Token),
         errors = vec.empty(LexError),
-    });
+    );
 
     while (true) {
         let { item, next } = cur |> scan_next;

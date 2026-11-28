@@ -11,8 +11,8 @@ pub use codepoint::{ChirpString, CodePoint};
 pub use nature::{EnumDef, FiniteNature, MintId, Nature, StructDef};
 pub use same::{same, same_hash, same_nature, SameKey};
 pub use set::{
-    ComposedSet, EnumeratedSet, PredicateSet, RangeBound, RangeKind, RangeSet, Record, Shape,
-    Signature,
+    ComposedSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeKind, RangeSet, Record,
+    Shape, Signature,
 };
 pub use traits::{FrozenWorld, TraitRegistry};
 pub use value::{Computation, EnumValue, FiniteValue, NativeId, StructValue, Trait, Value};

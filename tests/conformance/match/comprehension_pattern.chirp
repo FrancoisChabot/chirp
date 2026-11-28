@@ -1,6 +1,6 @@
 let classify(n: int) => match (n) {
-    : {x: int | x > 0} => "positive",
-    : _any => "non-positive"
+    {x: int | x > 0} => "positive",
+    _any => "non-positive"
 };
 
 _expect_stdout("positive\nnon-positive\n");

@@ -16,7 +16,7 @@ Describe how branch tests (including belonging `∈`, non-belonging `∉`, short
 
 Use the frozen registry for refinements from branch tests, promises, and `belongs_range`. For example, if `x ∈ T` yields `false` for a trait `T`, the result holds across compiled calls for that value of `x`. Apply the [staging refinement rule](02_exec_model.md#bindings-and-constraints) to any facts carried forward from before freeze.
 
-For reachability and exhaustiveness, a value arm with selector value `v` covers the singleton `{v}`. A set arm with selector set `S` covers `S`. When using `belongs_range`, use the corresponding set as the receiver and the remaining subject candidates as its argument.
+For reachability and exhaustiveness, every `match` arm selector evaluates to a *set* `S` covering `S` (to match a single *value* `v`, use `{v}` or `==v`). When using `belongs_range`, use the selector *set* as the receiver and the remaining subject candidates as its argument. For a known selector *set* `S` and remainder `R`, a successful arm narrows the body to `R ∩ S` and a failed test leaves `R \ S` for subsequent arms; for a *label set* `.L` over a subset `R` of an *enum-definition* `E`, a successful arm retains `E.L` if declared (and none otherwise), while a failed test removes only `E.L`.
 
 ## Promises
 

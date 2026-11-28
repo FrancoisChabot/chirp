@@ -140,6 +140,7 @@ fn belongs_inner(
             "`_Dereferenceable` deref sets are not yet supported in this version",
             span,
         )),
+        Value::LabelSet(ls) => Ok(matches!(candidate, Value::EnumValue(ev) if ev.symbol == ls.0)),
         other => {
             // User-defined `_Set` implementation (or `_any` after registration).
             if let Some(set_trait) = eval.registry.set_trait.clone() {
@@ -320,6 +321,7 @@ fn is_pure_builtin_check(v: &Value) -> bool {
         Value::Nature(_)
             | Value::EnumeratedSet(_)
             | Value::RangeSet(_)
+            | Value::LabelSet(_)
             | Value::UniversalSet
     )
 }
@@ -561,7 +563,7 @@ pub fn natures_in_set(
                 Ok(Value::Nature(Nature::Nature))
             }
         }
-        // Shapes, Signatures, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
+        // Shapes, Signatures, LabelSets, UniversalSet, custom sets can contain user-defined structs or arbitrary natures.
         _ => Ok(Value::Nature(Nature::Nature)),
     }
 }
@@ -816,6 +818,69 @@ pub fn belongs_range(
             } else {
                 Ok(BelongsRange::Unknown)
             }
+        }
+        Value::LabelSet(ls) => {
+            if let Value::EnumeratedSet(cands) = candidates {
+                if cands.0.len() <= budget {
+                    let mut saw_t = false;
+                    let mut saw_f = false;
+                    for c in &cands.0 {
+                        if matches!(c, Value::EnumValue(ev) if ev.symbol == ls.0) {
+                            saw_t = true;
+                        } else {
+                            saw_f = true;
+                        }
+                    }
+                    return Ok(match (saw_t, saw_f) {
+                        (true, false) => BelongsRange::AlwaysTrue,
+                        (false, true) => BelongsRange::AlwaysFalse,
+                        _ => BelongsRange::Unknown,
+                    });
+                }
+            }
+            if let Value::Nature(cand_nat) = candidates {
+                return Ok(match cand_nat {
+                    Nature::Enum(ed) => {
+                        if !ed.symbols.contains(&ls.0) {
+                            BelongsRange::AlwaysFalse
+                        } else if ed.symbols.len() == 1 {
+                            BelongsRange::AlwaysTrue
+                        } else {
+                            BelongsRange::Unknown
+                        }
+                    }
+                    _ => BelongsRange::AlwaysFalse,
+                });
+            }
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            if let Value::EnumeratedSet(es) = ns {
+                let mut saw_possible_match = false;
+                let mut all_exact_single = !es.0.is_empty();
+                for n_val in &es.0 {
+                    match n_val {
+                        Value::Nature(Nature::Enum(ed)) if ed.symbols.contains(&ls.0) => {
+                            saw_possible_match = true;
+                            if ed.symbols.len() != 1 {
+                                all_exact_single = false;
+                            }
+                        }
+                        Value::Nature(_) => {
+                            all_exact_single = false;
+                        }
+                        _ => {
+                            saw_possible_match = true;
+                            all_exact_single = false;
+                        }
+                    }
+                }
+                if !saw_possible_match {
+                    return Ok(BelongsRange::AlwaysFalse);
+                }
+                if all_exact_single {
+                    return Ok(BelongsRange::AlwaysTrue);
+                }
+            }
+            Ok(BelongsRange::Unknown)
         }
         _ => Ok(BelongsRange::Unknown),
     }
@@ -1485,6 +1550,28 @@ pub fn try_subset(
                         return Ok(Some(ans));
                     }
                 }
+                let can_filter_x = small_finite_enumerable_len(eval, x, budget).is_some()
+                    && is_set_belongs_terminating(eval, y);
+                let can_filter_y = small_finite_enumerable_len(eval, y, budget).is_some()
+                    && is_set_belongs_terminating(eval, x);
+                if can_filter_x || can_filter_y {
+                    let mut it = make_set_iter(eval, a, span)?;
+                    let mut steps = 0;
+                    let mut ok = true;
+                    while let Some(elem) = it.next_item(eval, span)? {
+                        steps += 1;
+                        if steps > budget {
+                            ok = false;
+                            break;
+                        }
+                        if !belongs(eval, &elem, b, span)? {
+                            return Ok(Some(false));
+                        }
+                    }
+                    if ok {
+                        return Ok(Some(true));
+                    }
+                }
             }
             ComposedSet::Complement(_) => {}
         }
@@ -1525,15 +1612,48 @@ pub fn try_subset(
     Ok(None)
 }
 
+fn small_finite_enumerable_len(eval: &Evaluator, set: &Value, max: usize) -> Option<usize> {
+    match set {
+        Value::EnumeratedSet(es) => (es.0.len() <= max).then_some(es.0.len()),
+        Value::Nature(Nature::Bool) => (2 <= max).then_some(2),
+        Value::Nature(Nature::Enum(ed)) => (ed.symbols.len() <= max).then_some(ed.symbols.len()),
+        Value::Nature(Nature::Finite(fin)) => (fin.count <= max).then_some(fin.count),
+        Value::RangeSet(rs) => small_range_len(rs, max),
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) => {
+                let la = small_finite_enumerable_len(eval, a, max)?;
+                let lb = small_finite_enumerable_len(eval, b, max)?;
+                la.checked_add(lb).filter(|&n| n <= max)
+            }
+            ComposedSet::Intersection(a, b) => small_finite_enumerable_len(eval, a, max)
+                .filter(|_| is_set_belongs_terminating(eval, b))
+                .or_else(|| {
+                    small_finite_enumerable_len(eval, b, max)
+                        .filter(|_| is_set_belongs_terminating(eval, a))
+                }),
+            ComposedSet::Complement(_) => None,
+        },
+        _ => None,
+    }
+}
+
 fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
     if is_universal_value(eval, set) {
         return true;
     }
     if matches!(
         set,
-        Value::Nature(_) | Value::Trait(_) | Value::EnumeratedSet(_)
+        Value::Nature(_) | Value::Trait(_) | Value::EnumeratedSet(_) | Value::LabelSet(_)
     ) {
         return true;
+    }
+    if let Value::ComposedSet(cs) = set {
+        return match cs.as_ref() {
+            ComposedSet::Union(a, b) | ComposedSet::Intersection(a, b) => {
+                is_set_belongs_terminating(eval, a) && is_set_belongs_terminating(eval, b)
+            }
+            ComposedSet::Complement(inner) => is_set_belongs_terminating(eval, inner),
+        };
     }
     if let Value::RangeSet(rs) = set {
         let nat = rs.bound_nature();

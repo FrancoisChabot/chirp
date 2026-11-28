@@ -6,8 +6,8 @@ use crate::model::bigint::ChirpInt;
 use crate::model::codepoint::{ChirpString, CodePoint};
 use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
 use crate::model::set::{
-    ComposedSet, DerefSet, EnumeratedSet, PredicateSet, RangeSet, Record, Shape, Signature,
-    StructInputSet,
+    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeSet, Record, Shape,
+    Signature, StructInputSet,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -348,6 +348,7 @@ pub enum Value {
     RangeSet(Rc<RangeSet>),
     StructInputSet(Rc<StructInputSet>),
     DerefSet(Rc<DerefSet>),
+    LabelSet(Rc<LabelSet>),
     UniversalSet,
 }
 
@@ -374,6 +375,7 @@ impl Value {
             Value::RangeSet(_) => Nature::RangeSet,
             Value::StructInputSet(_) => Nature::StructInputSet,
             Value::DerefSet(_) => Nature::DerefSet,
+            Value::LabelSet(_) => Nature::LabelSet,
             Value::UniversalSet => Nature::UniversalSet,
         }
     }
@@ -496,6 +498,7 @@ impl fmt::Display for Value {
             },
             Value::StructInputSet(s) => write!(f, "input_args({})", Nature::Struct(s.0.clone())),
             Value::DerefSet(inner) => write!(f, "->{}", inner.0),
+            Value::LabelSet(ls) => write!(f, ".{}", ls.0),
             Value::UniversalSet => write!(f, "_any"),
         }
     }
