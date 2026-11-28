@@ -1,0 +1,97 @@
+_expect_stdout("let\nmod\nid\ncheck_10\n");
+
+// Mix exact-value (->) and set (=>) arms; first successful arm wins.
+let TokenKind = enum { Let, Mod, Ident };
+let keyword = "let";
+let modifiers = {"pub", "mut", "final"};
+
+let classify_word(word: string): TokenKind match (word) {
+    keyword   -> TokenKind.Let,
+    modifiers => TokenKind.Mod,
+    _any      => TokenKind.Ident,
+}
+
+let show_token(t: TokenKind): string match (t) {
+    TokenKind.Let   -> "let",
+    TokenKind.Mod   -> "mod",
+    TokenKind.Ident -> "id",
+}
+
+_print(show_token(classify_word("let")));
+_print(show_token(classify_word("pub")));
+_print(show_token(classify_word("foo")));
+
+// Literal, binding, and parenthesized expression select the same arm.
+let two = 2;
+let kind_of(n: int): string match (n) {
+    1       -> "one",
+    two     -> "two",
+    (1 + 2) -> "three",
+    _any    => "other",
+}
+_expect(kind_of(1) == "one");
+_expect(kind_of(2) == "two");
+_expect(kind_of(3) == "three");
+_expect(kind_of(4) == "other");
+
+// Reached selector evaluates once; later selectors are skipped after a match.
+let res = match (10) {
+    do { _print("check_10"); 10 } -> "matched",
+    do { _print("check_20"); 20 } -> "skipped",
+    _any                          => "fallback",
+};
+_expect(res == "matched");
+
+// S -> body matches S itself by sameness; S => body matches values belonging to S.
+let small = {1, 2};
+let check_set(v): string match (v) {
+    small   -> "the set itself",
+    small   => "member of small",
+    {small} -> "unreachable",
+    _any    => "other",
+}
+_expect(check_set({2, 1}) == "the set itself");
+_expect(check_set(1) == "member of small");
+_expect(check_set(99) == "other");
+
+// Action-bodied match with -> arms.
+let mut out: string = "";
+match ('(') {
+    '(' -> out = "lparen",
+    ')' -> out = "rparen",
+    _any => out = "other",
+}
+_expect(out == "lparen");
+
+// Parenthesized arrow-bodied lambda selector and signature selector containing `->`.
+let make_inc() => fn(x: int) => x + 1;
+let f_sig = sig(x: int -> int);
+let match_callable(v): string match (v) {
+    (fn(x: int) => x + 1) -> "different_origin",
+    make_inc()            -> "inc",
+    sig(x: int -> int)    -> "sig_val",
+    _any                  => "other",
+}
+_expect(match_callable(make_inc()) == "inc");
+_expect(match_callable(f_sig) == "sig_val");
+
+// Exhaustiveness over finite constraint and refinement to singleton value-range.
+let classify_delim(ch: {'(', ')'}): string match (ch) {
+    '(' -> "open",
+    ')' -> "close",
+}
+_expect(classify_delim('(') == "open");
+_expect(classify_delim(')') == "close");
+
+let refine_test(v: int): int {
+    match (v) {
+        7 -> do {
+            let mut narrowed = v;
+            narrowed = 7;
+            narrowed
+        },
+        _any => 0,
+    }
+}
+_expect(refine_test(7) == 7);
+_expect(refine_test(8) == 0);

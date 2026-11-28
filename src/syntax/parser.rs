@@ -564,8 +564,21 @@ impl<'a> Parser<'a> {
                 ));
             }
             let sel_start = self.peek().span;
-            let selector = self.parse_or()?;
-            self.expect(&TokenKind::FatArrow)?;
+            let raw_selector = self.parse_or()?;
+            let selector = if self.eat(&TokenKind::FatArrow) {
+                raw_selector
+            } else if self.eat(&TokenKind::ThinArrow) {
+                Expr {
+                    span: raw_selector.span,
+                    kind: ExprKind::EnumeratedSet(vec![raw_selector]),
+                }
+            } else {
+                let tok = self.peek();
+                return Err(Trap::error(
+                    format!("expected `=>` or `->`, found {}", tok.kind.description()),
+                    Some(tok.span),
+                ));
+            };
             let body = self.parse_statement()?;
             let arm_span = sel_start.merge(body.span());
             arms.push((arm_span, selector, body));
