@@ -1121,6 +1121,7 @@ impl<'a> Parser<'a> {
             TokenKind::Fn => self.parse_control_lambda_literal(),
             TokenKind::Sig => self.parse_signature_expr(),
             TokenKind::LBrace => self.parse_braced_literal(),
+            TokenKind::LBracket => self.parse_tuple_lit(),
             TokenKind::Struct => self.parse_struct_def(),
             TokenKind::Enum => self.parse_enum_def(),
             TokenKind::Shape => self.parse_shape_expr(),
@@ -1495,8 +1496,37 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_tuple_items(&mut self) -> Result<(Vec<Expr>, Span), Trap> {
+        self.expect(&TokenKind::LBracket)?;
+        let mut items = Vec::new();
+        while !self.at(&TokenKind::RBracket) {
+            items.push(self.parse_expression()?);
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self.expect(&TokenKind::RBracket)?;
+        Ok((items, end))
+    }
+
+    fn parse_tuple_lit(&mut self) -> Result<Expr, Trap> {
+        let start = self.peek().span;
+        let (items, end) = self.parse_tuple_items()?;
+        Ok(Expr {
+            span: start.merge(end),
+            kind: ExprKind::TupleLit(items),
+        })
+    }
+
     fn parse_shape_expr(&mut self) -> Result<Expr, Trap> {
         let start = self.expect(&TokenKind::Shape)?;
+        if self.at(&TokenKind::LBracket) {
+            let (items, end) = self.parse_tuple_items()?;
+            return Ok(Expr {
+                span: start.merge(end),
+                kind: ExprKind::TupleShapeExpr(items),
+            });
+        }
         self.expect(&TokenKind::LBrace)?;
         let mut fields = Vec::new();
         let mut predicate = None;
@@ -1689,7 +1719,9 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
                         .any(|f| expr_has_targeted_value_break(&f.value, label)),
                 }
         }
-        ExprKind::EnumeratedSet(items) => items
+        ExprKind::EnumeratedSet(items)
+        | ExprKind::TupleLit(items)
+        | ExprKind::TupleShapeExpr(items) => items
             .iter()
             .any(|e| expr_has_targeted_value_break(e, label)),
         ExprKind::RecordLit(fs) => fs

@@ -1,0 +1,9 @@
+let tup_nat = _nature_of([1]);
+_implement(
+    trait=_Indexable,
+    on=tup_nat,
+    impl=_interface_of(_Indexable)(tup_nat)({
+        can_index = fn(self: tup_nat, index) => false,
+        index = fn(self: tup_nat, index) => 0,
+    })
+);

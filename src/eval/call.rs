@@ -842,6 +842,40 @@ fn invoke_native(
             };
             Ok(Completion::Value(item.clone()))
         }
+        NativeId::TupleCanIndex => {
+            let (Some(Value::Tuple(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `tuple.can_index`", span));
+            };
+            let ok = matches!(
+                idx,
+                Value::Int(i) if i.to_usize_checked().is_some_and(|n| n < items.len())
+            );
+            Ok(Completion::Value(Value::Bool(ok)))
+        }
+        NativeId::TupleIndex => {
+            let (Some(Value::Tuple(items)), Some(idx_val)) =
+                (rec.0.get("self"), rec.0.get("index"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `tuple.index`", span));
+            };
+            let Value::Int(idx_int) = idx_val else {
+                return Err(eval.trap_error(
+                    format!("tuple index must be an `int`, got {}", idx_val.nature()),
+                    span,
+                ));
+            };
+            let Some(idx) = idx_int.to_usize_checked() else {
+                return Err(eval.trap_error(format!("index {idx_int} out of bounds"), span));
+            };
+            let Some(item) = items.get(idx) else {
+                return Err(eval.trap_error(
+                    format!("index {idx} out of bounds for tuple of arity {}", items.len()),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(item.clone()))
+        }
         NativeId::SetsRangeBounds => {
             let r = rec.0.get("range").unwrap();
             let mut map = BTreeMap::new();
@@ -1006,7 +1040,7 @@ fn invoke_native(
                     span,
                 ));
             };
-            let Some(sv) = eval.registry.get_implementation(tr, nat) else {
+            let Some(sv) = eval.get_trait_implementation(tr, nat, span)? else {
                 return Err(eval.trap_error(
                     format!("nature {nat} does not implement trait@{}", tr.factory.origin()),
                     span,

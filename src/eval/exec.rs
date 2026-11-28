@@ -9,7 +9,7 @@ use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, EnumDef, EnumValue,
     EnumeratedSet, LabelSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape, Signature,
-    StructDef, Value,
+    StructDef, TupleShape, Value,
 };
 use crate::syntax::ast::{
     self, BinaryOp, CallArgs, Expr, ExprKind, PredicateClause, Stmt, StmtKind, UnaryOp,
@@ -402,7 +402,9 @@ impl Evaluator {
                 let idx_val = self.eval_value(index)?;
                 if let Some(index_trait) = self.registry.indexable_trait.clone() {
                     let nat = obj.nature();
-                    let Some(impl_sv) = self.registry.get_implementation(&index_trait, &nat) else {
+                    let Some(impl_sv) =
+                        self.get_trait_implementation(&index_trait, &nat, Some(expr.span))?
+                    else {
                         return Err(self.trap_error(
                             format!("nature {nat} does not implement `_Indexable`"),
                             Some(expr.span),
@@ -488,13 +490,13 @@ impl Evaluator {
                     ));
                 };
                 match &obj {
-                    Value::List(items) => items
+                    Value::List(items) | Value::Tuple(items) => items
                         .get(idx)
                         .cloned()
                         .map(Completion::Value)
                         .ok_or_else(|| {
                             self.trap_error(
-                                format!("index {idx} out of bounds for list of length {}", items.len()),
+                                format!("index {idx} out of bounds for sequence of length {}", items.len()),
                                 Some(expr.span),
                             )
                         }),
@@ -564,6 +566,8 @@ impl Evaluator {
             ExprKind::ShapeExpr { fields, predicate } => {
                 self.eval_shape_expr(fields, predicate.as_ref())
             }
+            ExprKind::TupleLit(items) => self.eval_tuple_lit(items),
+            ExprKind::TupleShapeExpr(items) => self.eval_tuple_shape_expr(items),
             ExprKind::StructDef {
                 origin,
                 slots,
@@ -1250,6 +1254,27 @@ impl Evaluator {
     }
 
     #[inline(never)]
+    fn eval_tuple_lit(&mut self, items: &[Expr]) -> Result<Completion, Signal> {
+        let mut vals = Vec::with_capacity(items.len());
+        for item in items {
+            vals.push(self.eval_value(item)?);
+        }
+        Ok(Completion::Value(Value::Tuple(vals.into())))
+    }
+
+    #[inline(never)]
+    fn eval_tuple_shape_expr(&mut self, items: &[Expr]) -> Result<Completion, Signal> {
+        let mut constraints = Vec::with_capacity(items.len());
+        for item in items {
+            let c = self.eval_value(item)?;
+            sets::require_set(self, &c, Some(item.span))?;
+            constraints.push(c);
+        }
+        Ok(Completion::Value(Value::TupleShape(Rc::new(TupleShape(
+            constraints,
+        )))))
+    }
+
     fn eval_shape_expr(
         &mut self,
         fields: &[ast::ShapeField],

@@ -439,6 +439,52 @@ impl Evaluator {
         }
     }
 
+    pub fn get_trait_implementation(
+        &mut self,
+        tr: &Rc<Trait>,
+        nat: &Nature,
+        span: Option<Span>,
+    ) -> Result<Option<Rc<crate::model::StructValue>>, Signal> {
+        if let Some(existing) = self.registry.get_implementation(tr, nat) {
+            return Ok(Some(existing));
+        }
+        if matches!(nat, Nature::Tuple(_))
+            && self.registry.indexable_trait.as_ref().is_some_and(|idx_tr| {
+                crate::model::same::same_computation(&tr.factory, &idx_tr.factory)
+            })
+        {
+            let iface = self.resolve_interface(tr, nat, span)?;
+            let can_fn = crate::boot::intrinsics::native_fn(
+                crate::model::NativeId::TupleCanIndex,
+                77,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("index", Value::UniversalSet),
+                ],
+                &[],
+            );
+            let index_fn = crate::boot::intrinsics::native_fn(
+                crate::model::NativeId::TupleIndex,
+                78,
+                &[
+                    ("self", Value::Nature(nat.clone())),
+                    ("index", Value::UniversalSet),
+                ],
+                &[],
+            );
+            let mut members = std::collections::BTreeMap::new();
+            members.insert("can_index".to_string(), can_fn);
+            members.insert("index".to_string(), index_fn);
+            let sv = Rc::new(crate::model::StructValue {
+                def: iface,
+                members,
+            });
+            self.registry.insert_implementation(tr, nat, sv.clone());
+            return Ok(Some(sv));
+        }
+        Ok(None)
+    }
+
     pub fn implement_trait(
         &mut self,
         tr: &Rc<Trait>,
@@ -470,7 +516,7 @@ impl Evaluator {
             ));
         }
 
-        if let Some(existing) = self.registry.get_implementation(tr, nat) {
+        if let Some(existing) = self.get_trait_implementation(tr, nat, span)? {
             if crate::model::same(
                 &Value::StructValue(existing),
                 &Value::StructValue(sv),

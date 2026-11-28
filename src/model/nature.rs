@@ -44,10 +44,12 @@ pub enum Nature {
     Trait,
     Computation,
     List,
+    Tuple(usize),
 
     // Built-in set natures
     EnumeratedSet,
     Shape,
+    TupleShape,
     Signature,
     PredicateSet,
     ComposedSet,
@@ -73,6 +75,7 @@ impl Nature {
             self,
             Nature::EnumeratedSet
                 | Nature::Shape
+                | Nature::TupleShape
                 | Nature::Signature
                 | Nature::PredicateSet
                 | Nature::ComposedSet
@@ -85,10 +88,11 @@ impl Nature {
     }
 
     /// All built-in set natures (for wiring `_Set` during bootstrap protocol registration).
-    pub fn all_builtin_set_natures() -> [Nature; 10] {
+    pub fn all_builtin_set_natures() -> [Nature; 11] {
         [
             Nature::EnumeratedSet,
             Nature::Shape,
+            Nature::TupleShape,
             Nature::Signature,
             Nature::PredicateSet,
             Nature::ComposedSet,
@@ -113,8 +117,10 @@ impl fmt::Display for Nature {
             Nature::Trait => write!(f, "_trait"),
             Nature::Computation => write!(f, "_lambda"),
             Nature::List => write!(f, "_list"),
+            Nature::Tuple(n) => write!(f, "_tuple({n})"),
             Nature::EnumeratedSet => write!(f, "_enumerated_set"),
             Nature::Shape => write!(f, "_shape"),
+            Nature::TupleShape => write!(f, "_tuple_shape"),
             Nature::Signature => write!(f, "_signature"),
             Nature::PredicateSet => write!(f, "_predicate_set"),
             Nature::ComposedSet => write!(f, "_composed_set"),

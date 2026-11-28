@@ -23,7 +23,7 @@ fn shape_fields(fields: &[(&str, Value)]) -> Rc<Shape> {
     })
 }
 
-fn native_fn(
+pub(crate) fn native_fn(
     id: NativeId,
     origin_num: u32,
     fields: &[(&str, Value)],

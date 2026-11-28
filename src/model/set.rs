@@ -63,6 +63,10 @@ impl Shape {
     }
 }
 
+/// Positional tuple constraint `shape [C0, C1, ...]`.
+#[derive(Debug, Clone)]
+pub struct TupleShape(pub Vec<Value>);
+
 /// Signature set `sig(params [-> result])`.
 #[derive(Debug, Clone)]
 pub struct Signature {

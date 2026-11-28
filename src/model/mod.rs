@@ -12,7 +12,7 @@ pub use nature::{EnumDef, FiniteNature, MintId, Nature, StructDef};
 pub use same::{same, same_hash, same_nature, SameKey};
 pub use set::{
     ComposedSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeKind, RangeSet, Record,
-    Shape, Signature,
+    Shape, Signature, TupleShape,
 };
 pub use traits::{FrozenWorld, TraitRegistry};
 pub use value::{Computation, EnumValue, FiniteValue, NativeId, StructValue, Trait, Value};

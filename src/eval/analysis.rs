@@ -6,7 +6,7 @@ use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::set::DerefSet;
 use crate::model::{
     same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
-    Nature, RangeKind, RangeSet, Record, Shape, Signature, Value,
+    Nature, RangeKind, RangeSet, Record, Shape, Signature, TupleShape, Value,
 };
 use crate::syntax::ast::{self, BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
@@ -105,7 +105,9 @@ fn expr_is_pure(eval: &Evaluator, expr: &Expr, caps: &HashMap<&str, &Value>) -> 
         ExprKind::Index { object, index } => {
             expr_is_pure(eval, object, caps) && expr_is_pure(eval, index, caps)
         }
-        ExprKind::EnumeratedSet(items) => items.iter().all(|e| expr_is_pure(eval, e, caps)),
+        ExprKind::EnumeratedSet(items)
+        | ExprKind::TupleLit(items)
+        | ExprKind::TupleShapeExpr(items) => items.iter().all(|e| expr_is_pure(eval, e, caps)),
         ExprKind::RecordLit(fields) => fields.iter().all(|f| expr_is_pure(eval, &f.value, caps)),
         ExprKind::PredicateSet { domain, .. } => {
             domain.as_ref().is_none_or(|d| expr_is_pure(eval, d, caps))
@@ -388,7 +390,9 @@ fn expr_is_terminating(
                 true
             }
         }
-        ExprKind::EnumeratedSet(items) => items
+        ExprKind::EnumeratedSet(items)
+        | ExprKind::TupleLit(items)
+        | ExprKind::TupleShapeExpr(items) => items
             .iter()
             .all(|e| expr_is_terminating(eval, e, caps, params)),
         ExprKind::RecordLit(fields) => fields
@@ -717,6 +721,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::MathStringLe
         | NativeId::StrCanIndex
         | NativeId::ListCanIndex
+        | NativeId::TupleCanIndex
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
         | NativeId::BuiltinSetBelongs
@@ -1164,8 +1169,20 @@ fn expr_range(
             )])))
         }
         ExprKind::RecordLit(_) => Value::Nature(Nature::Record),
+        ExprKind::TupleLit(items) => {
+            let mut ranges = Vec::with_capacity(items.len());
+            for item in items {
+                let r = expr_range(eval, item, env, depth - 1);
+                if r.is_empty_enumerated_set() {
+                    return r;
+                }
+                ranges.push(r);
+            }
+            Value::TupleShape(Rc::new(TupleShape(ranges)))
+        }
         ExprKind::PredicateSet { .. } => Value::Nature(Nature::PredicateSet),
         ExprKind::ShapeExpr { .. } => Value::Nature(Nature::Shape),
+        ExprKind::TupleShapeExpr(_) => Value::Nature(Nature::TupleShape),
         ExprKind::StructDef { .. } | ExprKind::EnumDef { .. } => Value::Nature(Nature::Nature),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
         ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
@@ -1882,7 +1899,9 @@ impl ControlFlowValidator {
                     }
                 }
             }
-            ExprKind::EnumeratedSet(items) => {
+            ExprKind::EnumeratedSet(items)
+            | ExprKind::TupleLit(items)
+            | ExprKind::TupleShapeExpr(items) => {
                 for item in items {
                     self.validate_expr(item)?;
                 }
@@ -3340,6 +3359,43 @@ fn index_expr_range(
     let idx_r = expr_range(eval, index, env, depth);
     if obj_r.is_empty_enumerated_set() {
         return obj_r;
+    }
+    if let Value::TupleShape(ts) = &obj_r {
+        if ts.0.is_empty() {
+            return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+        }
+        if let Value::EnumeratedSet(es) = &idx_r {
+            if es.0.is_empty() {
+                return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+            }
+            let mut acc: Option<Value> = None;
+            let mut all_valid = true;
+            for v in &es.0 {
+                if let Value::Int(i) = v {
+                    if let Some(k) = i.to_usize_checked() {
+                        if let Some(pos_c) = ts.0.get(k) {
+                            acc = Some(match acc {
+                                None => pos_c.clone(),
+                                Some(prev) => union_ranges(prev, pos_c.clone()),
+                            });
+                            continue;
+                        }
+                    }
+                }
+                all_valid = false;
+                break;
+            }
+            if all_valid {
+                if let Some(res) = acc {
+                    return res;
+                }
+            }
+        }
+        let mut acc = ts.0[0].clone();
+        for pos_c in &ts.0[1..] {
+            acc = union_ranges(acc, pos_c.clone());
+        }
+        return acc;
     }
     let Some(index_trait) = eval.registry.indexable_trait.clone() else {
         return if matches!(obj_r, Value::Nature(Nature::String)) {

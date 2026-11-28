@@ -887,3 +887,60 @@ fn early_exits_labels_and_constrained_do_blocks() {
     // Labeled `do` with targeted value `break` requires `;`
     assert_parse_fails("do #out { break #out 1; } let x = 2;");
 }
+
+#[test]
+fn tuples_and_positional_shapes() {
+    let m = parse_src(
+        r#"
+        let empty = [];
+        let one = [1];
+        let trailing = [1,];
+        let row = [1, "yo", true,];
+        let s0 = shape [];
+        let s1 = shape [int];
+        let s3 = shape [int, string, bool,];
+        let first = [1][0];
+        let nested = a[[1, 2]];
+        "#,
+    );
+    assert_eq!(m.entries.len(), 9);
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::TupleLit(v) if v.is_empty()));
+        }
+        other => panic!("expected TupleLit([]), got {other:?}"),
+    }
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::TupleLit(v) if v.len() == 1));
+        }
+        other => panic!("expected TupleLit([1,]), got {other:?}"),
+    }
+    match &m.entries[4].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::TupleShapeExpr(v) if v.is_empty()));
+        }
+        other => panic!("expected TupleShapeExpr([]), got {other:?}"),
+    }
+    match &m.entries[6].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::TupleShapeExpr(v) if v.len() == 3));
+        }
+        other => panic!("expected TupleShapeExpr(3), got {other:?}"),
+    }
+    match &m.entries[7].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::Index { .. }));
+        }
+        other => panic!("expected Index([1][0]), got {other:?}"),
+    }
+    match &m.entries[8].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::Index { index, .. } if matches!(index.kind, ExprKind::TupleLit(ref v) if v.len() == 2)));
+        }
+        other => panic!("expected Index(a, [1, 2]), got {other:?}"),
+    }
+
+    assert_parse_fails("let bad = [,];");
+    assert_parse_fails("let bad = shape [,];");
+}

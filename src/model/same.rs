@@ -17,7 +17,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::Char(x), Value::Char(y)) => x == y,
         (Value::String(x), Value::String(y)) => x == y,
         (Value::Record(x), Value::Record(y)) => same_record(x, y),
-        (Value::List(x), Value::List(y)) => {
+        (Value::List(x), Value::List(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(va, vb)| same(va, vb))
         }
         (Value::StructValue(x), Value::StructValue(y)) => {
@@ -44,6 +44,9 @@ pub fn same(a: &Value, b: &Value) -> bool {
                     .all(|ea| y.0.iter().any(|eb| same(ea, eb)))
         }
         (Value::Shape(x), Value::Shape(y)) => same_shape(x, y),
+        (Value::TupleShape(x), Value::TupleShape(y)) => {
+            x.0.len() == y.0.len() && x.0.iter().zip(y.0.iter()).all(|(ca, cb)| same(ca, cb))
+        }
         (Value::Signature(x), Value::Signature(y)) => {
             same_shape(&x.input, &y.input)
                 && match (&x.result, &y.result) {
@@ -85,6 +88,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::List, Nature::List)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
+        | (Nature::TupleShape, Nature::TupleShape)
         | (Nature::Signature, Nature::Signature)
         | (Nature::PredicateSet, Nature::PredicateSet)
         | (Nature::ComposedSet, Nature::ComposedSet)
@@ -93,6 +97,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::DerefSet, Nature::DerefSet)
         | (Nature::LabelSet, Nature::LabelSet)
         | (Nature::UniversalSet, Nature::UniversalSet) => true,
+        (Nature::Tuple(na), Nature::Tuple(nb)) => na == nb,
         (Nature::Struct(sa), Nature::Struct(sb)) => same_struct_def(sa, sb),
         (Nature::Enum(ea), Nature::Enum(eb)) => same_enum_def(ea, eb),
         (Nature::Finite(fa), Nature::Finite(fb)) => fa.id == fb.id,
@@ -372,6 +377,20 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             ls.0.hash(state);
         }
         Value::UniversalSet => 21u8.hash(state),
+        Value::Tuple(items) => {
+            23u8.hash(state);
+            items.len().hash(state);
+            for item in items.iter() {
+                same_hash(item, state);
+            }
+        }
+        Value::TupleShape(ts) => {
+            24u8.hash(state);
+            ts.0.len().hash(state);
+            for c in &ts.0 {
+                same_hash(c, state);
+            }
+        }
     }
 }
 
@@ -396,6 +415,11 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::DerefSet => 16u8.hash(state),
         Nature::LabelSet => 21u8.hash(state),
         Nature::UniversalSet => 20u8.hash(state),
+        Nature::Tuple(n) => {
+            22u8.hash(state);
+            n.hash(state);
+        }
+        Nature::TupleShape => 23u8.hash(state),
         Nature::Struct(s) => {
             17u8.hash(state);
             hash_struct_def(s, state);

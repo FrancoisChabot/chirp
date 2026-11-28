@@ -7,7 +7,7 @@ use crate::model::codepoint::{ChirpString, CodePoint};
 use crate::model::nature::{EnumDef, FiniteNature, Nature, StructDef};
 use crate::model::set::{
     ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeSet, Record, Shape,
-    Signature, StructInputSet,
+    Signature, TupleShape, StructInputSet,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -71,6 +71,8 @@ pub enum NativeId {
     StrSlice,
     ListCanIndex,
     ListIndex,
+    TupleCanIndex,
+    TupleIndex,
     SetsRangeBounds,
 
     IoPrint,
@@ -154,6 +156,8 @@ impl NativeId {
             | NativeId::StrSlice
             | NativeId::ListCanIndex
             | NativeId::ListIndex
+            | NativeId::TupleCanIndex
+            | NativeId::TupleIndex
             | NativeId::SetsRangeBounds
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange => true,
@@ -245,6 +249,8 @@ impl NativeId {
             NativeId::StrSlice => "str.slice",
             NativeId::ListCanIndex => "list.can_index",
             NativeId::ListIndex => "list.index",
+            NativeId::TupleCanIndex => "tuple.can_index",
+            NativeId::TupleIndex => "tuple.index",
             NativeId::SetsRangeBounds => "sets.range_bounds",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
@@ -359,6 +365,7 @@ pub enum Value {
     String(ChirpString),
     Record(Rc<Record>),
     List(Rc<[Value]>),
+    Tuple(Rc<[Value]>),
     StructValue(Rc<StructValue>),
     EnumValue(Rc<EnumValue>),
     FiniteValue(Rc<FiniteValue>),
@@ -367,6 +374,7 @@ pub enum Value {
     Computation(Rc<Computation>),
     EnumeratedSet(Rc<EnumeratedSet>),
     Shape(Rc<Shape>),
+    TupleShape(Rc<TupleShape>),
     Signature(Rc<Signature>),
     PredicateSet(Rc<PredicateSet>),
     ComposedSet(Rc<ComposedSet>),
@@ -386,6 +394,7 @@ impl Value {
             Value::String(_) => Nature::String,
             Value::Record(_) => Nature::Record,
             Value::List(_) => Nature::List,
+            Value::Tuple(items) => Nature::Tuple(items.len()),
             Value::StructValue(s) => Nature::Struct(s.def.clone()),
             Value::EnumValue(e) => Nature::Enum(e.def.clone()),
             Value::FiniteValue(f) => Nature::Finite(f.nature.clone()),
@@ -394,6 +403,7 @@ impl Value {
             Value::Computation(_) => Nature::Computation,
             Value::EnumeratedSet(_) => Nature::EnumeratedSet,
             Value::Shape(_) => Nature::Shape,
+            Value::TupleShape(_) => Nature::TupleShape,
             Value::Signature(_) => Nature::Signature,
             Value::PredicateSet(_) => Nature::PredicateSet,
             Value::ComposedSet(_) => Nature::ComposedSet,
@@ -427,7 +437,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
-            Value::List(items) => {
+            Value::List(items) | Value::Tuple(items) => {
                 write!(f, "[")?;
                 for (idx, v) in items.iter().enumerate() {
                     if idx > 0 {
@@ -477,6 +487,16 @@ impl fmt::Display for Value {
                     write!(f, " | <pred>")?;
                 }
                 write!(f, "}}")
+            }
+            Value::TupleShape(ts) => {
+                write!(f, "shape [")?;
+                for (idx, c) in ts.0.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{c}")?;
+                }
+                write!(f, "]")
             }
             Value::Signature(sig) => {
                 write!(f, "sig(")?;

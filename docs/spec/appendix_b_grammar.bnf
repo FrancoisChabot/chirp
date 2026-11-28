@@ -74,8 +74,8 @@
 <postfix> ::= <primary> | <postfix> "." IDENT | <postfix> "[" <expression> "]"
             | <postfix> "(" <arguments> ")"
 <primary> ::= IDENT | "." IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
-            | <braced-literal> | <struct-definition> | <enum-definition>
-            | <shape-expression> | <value-block>
+            | <braced-literal> | <tuple-literal> | <struct-definition> | <enum-definition>
+            | <shape-expression> | <tuple-shape-expression> | <value-block>
             | <value-if> | <value-match>
             | <control-lambda-literal> | <signature-expression>
 
@@ -109,5 +109,8 @@
 <enum-definition> ::= "enum" "{" "}" | "enum" "{" <symbols> <trailing-comma> "}"
 <symbols> ::= IDENT | IDENT "," <symbols>
 <shape-expression> ::= "shape" "{" "}" | "shape" "{" <shape-fields> <record-tail> "}"
+<tuple-literal>          ::= "[" <tuple-items> "]"
+<tuple-shape-expression> ::= "shape" "[" <tuple-items> "]"
+<tuple-items>            ::= ε | <expressions> <trailing-comma>
 <shape-fields> ::= <shape-field> | <shape-field> "," <shape-fields>
 <shape-field> ::= IDENT ":" <expression>

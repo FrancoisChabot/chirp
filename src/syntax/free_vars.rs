@@ -167,7 +167,9 @@ impl FreeVarCollector {
                     }
                 }
             }
-            ExprKind::EnumeratedSet(items) => {
+            ExprKind::EnumeratedSet(items)
+            | ExprKind::TupleLit(items)
+            | ExprKind::TupleShapeExpr(items) => {
                 for item in items {
                     self.visit_expr(item);
                 }

@@ -7,7 +7,7 @@ use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, call, Completion, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, CodePoint, ComposedSet, EnumValue, EnumeratedSet, FiniteValue,
-    Nature, RangeBound, RangeSet, Record, Shape, StructDef, Trait, Value,
+    Nature, RangeBound, RangeSet, Record, Shape, StructDef, Trait, TupleShape, Value,
 };
 
 /// Result of a conservative `belongs_range` query.
@@ -126,6 +126,7 @@ fn belongs_inner(
         Value::Trait(tr) => Ok(check_trait_belongs(eval, tr, &candidate.nature())),
         Value::EnumeratedSet(es) => Ok(es.contains(candidate)),
         Value::Shape(sh) => belongs_shape(eval, candidate, sh, span),
+        Value::TupleShape(ts) => belongs_tuple_shape(eval, candidate, ts, span),
         Value::PredicateSet(ps) => {
             let mut fields = BTreeMap::new();
             fields.insert(ps.field_name().to_string(), candidate.clone());
@@ -376,6 +377,26 @@ fn belongs_composed(
     }
 }
 
+fn belongs_tuple_shape(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    ts: &TupleShape,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let Value::Tuple(items) = candidate else {
+        return Ok(false);
+    };
+    if items.len() != ts.0.len() {
+        return Ok(false);
+    }
+    for (item, constraint) in items.iter().zip(ts.0.iter()) {
+        if !belongs(eval, item, constraint, span)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn is_pure_builtin_check(v: &Value) -> bool {
     matches!(
         v,
@@ -577,6 +598,9 @@ pub fn natures_in_set(
         }
         Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(rs.bound_nature()),
+        ])))),
+        Value::TupleShape(ts) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+            Value::Nature(Nature::Tuple(ts.0.len())),
         ])))),
         Value::PredicateSet(ps) => natures_in_set(eval, ps.domain(), budget - 1, span),
         Value::ComposedSet(cs) => match cs.as_ref() {
@@ -1606,6 +1630,32 @@ pub fn coextensive(
     }
 }
 
+#[inline(never)]
+fn try_subset_tuple_shape(
+    eval: &mut Evaluator,
+    ta: &TupleShape,
+    b: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Option<bool>, Signal> {
+    if ta.0.is_empty() {
+        let empty = Value::Tuple(Rc::from(Vec::new()));
+        return Ok(Some(belongs(eval, &empty, b, span)?));
+    }
+    match b {
+        Value::TupleShape(tb) if ta.0.len() == tb.0.len() => {
+            for (ca, cb) in ta.0.iter().zip(tb.0.iter()) {
+                if try_subset(eval, ca, cb, budget, span)? != Some(true) {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(true))
+        }
+        Value::Nature(Nature::Tuple(n)) if ta.0.len() == *n => Ok(Some(true)),
+        _ => Ok(None),
+    }
+}
+
 pub fn try_subset(
     eval: &mut Evaluator,
     a: &Value,
@@ -1776,6 +1826,13 @@ pub fn try_subset(
     if let (Value::Shape(sa), Value::Shape(sb)) = (a, b) {
         if shape_subset_shape(eval, sa, sb, budget - 1, span)? == Some(true) {
             return Ok(Some(true));
+        }
+    }
+
+    // TupleShape `a` vs TupleShape `b` or Tuple(n)
+    if let Value::TupleShape(ta) = a {
+        if let Some(ans) = try_subset_tuple_shape(eval, ta, b, budget - 1, span)? {
+            return Ok(Some(ans));
         }
     }
 

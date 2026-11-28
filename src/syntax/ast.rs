@@ -226,6 +226,7 @@ pub enum ExprKind {
     },
     EnumeratedSet(Vec<Expr>),
     RecordLit(Vec<FieldAssign>),
+    TupleLit(Vec<Expr>),
     PredicateSet {
         var: String,
         domain: Option<Box<Expr>>,
@@ -244,6 +245,7 @@ pub enum ExprKind {
         fields: Vec<ShapeField>,
         predicate: Option<PredicateClause>,
     },
+    TupleShapeExpr(Vec<Expr>),
     Lambda {
         origin: OriginId,
         params: Vec<LambdaParam>,
@@ -520,6 +522,18 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 indent(depth + 1, out);
                 out.push_str(&format!("predicate(free={:?}):\n", p.free_vars));
                 dump_expr(&p.expr, depth + 2, out);
+            }
+        }
+        ExprKind::TupleLit(items) => {
+            out.push_str("TupleLit\n");
+            for item in items {
+                dump_expr(item, depth + 1, out);
+            }
+        }
+        ExprKind::TupleShapeExpr(items) => {
+            out.push_str("TupleShape\n");
+            for item in items {
+                dump_expr(item, depth + 1, out);
             }
         }
         ExprKind::Lambda {
