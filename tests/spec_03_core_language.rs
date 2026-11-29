@@ -8,7 +8,7 @@ fn closures_capture_by_value_and_isolate_mutations() {
     let out = run_core_stdout(
         r#"
         let mut delta: int = 5;
-        let make_adder(d: int) => fn(x: int) => x + d;
+        let make_adder(pos d: int) => fn(pos x: int) => x + d;
         let add_five = make_adder(delta);
         delta = 100;
         _print(add_five(10));
@@ -48,7 +48,7 @@ fn structs_defaults_invariants_and_origins() {
         _print(v.z);
         _print(vec3 == other_vec3);
 
-        let vec3_of(T: _nature) => struct { x: T, y: T, z: T };
+        let vec3_of(pos T: _nature) => struct { x: T, y: T, z: T };
         _print(vec3_of(int) == vec3_of(int));
         _print(vec3_of(int) == vec3_of(char));
         let v1 = vec3_of(int)(x=0, y=1, z=2);
@@ -85,7 +85,7 @@ fn enums_and_match_exhaustive() {
         let signals = enum { red, green, blue };
         _print(colors.green ∈ colors);
         _print(signals.red == colors.red);
-        let describe(c: colors) => match (c) {
+        let describe(pos c: colors) => match (c) {
             .red => "red",
             {colors.green} => "green",
             colors => "blue",
@@ -227,9 +227,9 @@ fn composed_set_short_circuit_exact() {
 fn single_argument_calls_and_value_context_rules() {
     let out = run_core_stdout(
         r#"
-        let square(x: int) => x * x;
-        let greet(name: string = "world") => name;
-        let inc(x: int, step: int = 1) => x + step;
+        let square(pos x: int) => x * x;
+        let greet(pos name: string = "world") => name;
+        let inc(pos x: int, step: int = 1) => x + step;
         let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
 
         _print(square(5));
@@ -240,13 +240,13 @@ fn single_argument_calls_and_value_context_rules() {
         _print(v.y);
 
         // Statement call discards NoValue cleanly
-        let report(v: int) => do { _print(v); };
+        let report(pos v: int) => do { _print(v); };
         report(42);
         "#,
     );
     assert_eq!(out, "25\nChirp\nworld\n6\n1\n42\n");
 
-    // Two defaulted parameters -> ambiguous single-arg call is an error
+    // Unmarked parameters -> positional call is an error
     expect_core_error(
         r#"
         let sum2(a: int = 0, b: int = 0) => a + b;
@@ -257,7 +257,7 @@ fn single_argument_calls_and_value_context_rules() {
     // NoValue in a value context traps with error
     expect_core_error(
         r#"
-        let report(v: int) => do { _print(v); };
+        let report(pos v: int) => do { _print(v); };
         let x = report(1);
         "#,
     );
@@ -400,7 +400,7 @@ fn comparison_sets_and_one_sided_ranges() {
         _print(18 ∈ adult_age && !(17 ∈ adult_age));
         _print(5 ∉ between(lo=0, hi=5) && 4 ∈ between(lo=0, hi=5));
 
-        let classify_len(n: int) => match (n) {
+        let classify_len(pos n: int) => match (n) {
             ==0 => "empty",
             >6  => "overlong",
             _any => "ok",
@@ -446,7 +446,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
 
         // Signature constructors and `_signature` nature
         let req = has { x: int };
-        let proc_s = _make_procedure_signature(req);
+        let proc_s = _make_procedure_signature(input=req);
         let val_s = _make_signature(input=req, result=int);
         let any_s = _make_signature(input=req, result=_any);
         _print(proc_s == fn((x: int)));
@@ -454,16 +454,16 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         _print(proc_s != any_s);
         _print(_nature_of(fn(())) == _signature);
 
-        // Single-field signature rule & abstract single-field call
-        let apply(f: fn((x: int) -> int)) => f(4);
-        let one: fn((x: int) -> int) = fn(x: int = 0) => x;
-        let offset: fn((x: int) -> int) = fn(x: int, y: int = 0) => x + y;
-        let sum(x: int = 0, y: int = 0) => x + y;
-        _print(one ∈ fn((x: int)));
-        _print(offset ∈ fn((x: int)));
-        _print(sum ∈ fn((x: int) -> int));
-        _print(sum ∈ fn((x: int)));
-        _print(sum ∈ _make_procedure_signature(has { x: int }));
+        // Explicit positional signature rules & abstract positional call
+        let apply(pos f: fn((pos x: int) -> int)) => f(4);
+        let one: fn((pos x: int) -> int) = fn(pos x: int = 0) => x;
+        let offset: fn((pos x: int) -> int) = fn(pos x: int, y: int = 0) => x + y;
+        let named_only(x: int = 0, y: int = 0) => x + y;
+        _print(one ∈ fn((pos x: int)));
+        _print(offset ∈ fn((pos x: int)));
+        _print(named_only ∈ fn((pos x: int) -> int));
+        _print(named_only ∈ fn((x: int)));
+        _print(named_only ∈ _make_procedure_signature(input=has { x: int }, order=[.x]));
         _print(apply(one));
         _print(apply(offset));
 
@@ -478,16 +478,16 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         concat!(
             "true\ntrue\ntrue\ntrue\n",
             "true\ntrue\ntrue\ntrue\n",
-            "true\ntrue\nfalse\nfalse\nfalse\n4\n4\n",
+            "true\ntrue\nfalse\ntrue\nfalse\n4\n4\n",
             "true\nfalse\n",
         )
     );
 
-    // Reject assigning multi-defaulted callable to single-field signature
+    // Reject assigning named-only callable to positional signature
     expect_core_error(
         r#"
         let sum(x: int = 0, y: int = 0) => x + y;
-        let bad: fn((x: int) -> int) = sum;
+        let bad: fn((pos x: int) -> int) = sum;
         "#,
     );
 
@@ -503,7 +503,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     expect_core_error("_make_signature(input=has { x: int }, result=123);");
     expect_core_error("_make_signature(input=int, result=int);");
     expect_core_error("_make_signature(input=has { x: int }, result=int, extra=1);");
-    expect_core_error("_make_procedure_signature(int);");
+    expect_core_error("_make_procedure_signature(input=int);");
 
     // Built-in `_Set` and `_Callable` implementations cannot be overridden
     expect_core_error(
@@ -512,8 +512,8 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
             trait=_Set,
             on=_nature,
             impl=_interface_of(_Set)(_nature)(
-                belongs = fn(self: _nature, v) => false,
-                belongs_range = fn(self: _nature, candidates: _Set) => {false},
+                belongs = fn(pos self: _nature, v) => false,
+                belongs_range = fn(pos self: _nature, candidates: _Set) => {false},
             )
         );
         "#,
@@ -524,10 +524,10 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
             trait=_Callable,
             on=_lambda,
             impl=_interface_of(_Callable)(_lambda)(
-                param_space = fn(self: _lambda) => has {},
-                param_defaults = fn(self: _lambda) => _empty_record,
-                result_space = fn(self: _lambda, params: _Set) => _any,
-                invoke = fn(self: _lambda, params) => 0,
+                param_space = fn(pos self: _lambda) => has {},
+                param_defaults = fn(pos self: _lambda) => _empty_record,
+                result_space = fn(pos self: _lambda, params: _Set) => _any,
+                invoke = fn(pos self: _lambda, params) => 0,
             )
         );
         "#,

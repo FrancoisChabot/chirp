@@ -305,12 +305,13 @@ fn expr_is_pure(
         ExprKind::Call { callee, args } => {
             let args_pure = match args {
                 CallArgs::Empty => true,
-                CallArgs::Single(e) => expr_is_pure(eval, e, caps, params, visited),
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
-                CallArgs::LeadingUnnamed { first, named } => {
-                    expr_is_pure(eval, first, caps, params, visited)
+                CallArgs::Positional { unnamed, named } => {
+                    unnamed
+                        .iter()
+                        .all(|e| expr_is_pure(eval, e, caps, params, visited))
                         && named
                             .iter()
                             .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
@@ -348,7 +349,7 @@ fn expr_is_pure(
                         ) {
                             let named_fs = match args {
                                 CallArgs::Named(fs) => Some(fs.as_slice()),
-                                CallArgs::LeadingUnnamed { named, .. } => Some(named.as_slice()),
+                                CallArgs::Positional { named, .. } => Some(named.as_slice()),
                                 _ => None,
                             };
                             if let Some(fs) = named_fs {
@@ -381,10 +382,17 @@ fn expr_is_pure(
             false
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             if !expr_is_pure(eval, lhs, caps, params, visited)
                 || !expr_is_pure(eval, callee, caps, params, visited)
+                || !unnamed
+                    .iter()
+                    .all(|e| expr_is_pure(eval, e, caps, params, visited))
                 || !named
                     .iter()
                     .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
@@ -710,12 +718,13 @@ fn expr_is_terminating(
         ExprKind::Call { callee, args } => {
             let args_term = match args {
                 CallArgs::Empty => true,
-                CallArgs::Single(e) => expr_is_terminating(eval, e, caps, params),
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
-                CallArgs::LeadingUnnamed { first, named } => {
-                    expr_is_terminating(eval, first, caps, params)
+                CallArgs::Positional { unnamed, named } => {
+                    unnamed
+                        .iter()
+                        .all(|e| expr_is_terminating(eval, e, caps, params))
                         && named
                             .iter()
                             .all(|f| expr_is_terminating(eval, &f.value, caps, params))
@@ -741,10 +750,17 @@ fn expr_is_terminating(
             false
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             if !expr_is_terminating(eval, lhs, caps, params)
                 || !expr_is_terminating(eval, callee, caps, params)
+                || !unnamed
+                    .iter()
+                    .all(|e| expr_is_terminating(eval, e, caps, params))
                 || !named
                     .iter()
                     .all(|f| expr_is_terminating(eval, &f.value, caps, params))
@@ -1005,12 +1021,11 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
             expr_contains_bare_return(callee)
                 || match args {
                     CallArgs::Empty => false,
-                    CallArgs::Single(e) => expr_contains_bare_return(e),
                     CallArgs::Named(fields) => {
                         fields.iter().any(|f| expr_contains_bare_return(&f.value))
                     }
-                    CallArgs::LeadingUnnamed { first, named } => {
-                        expr_contains_bare_return(first)
+                    CallArgs::Positional { unnamed, named } => {
+                        unnamed.iter().any(expr_contains_bare_return)
                             || named.iter().any(|f| expr_contains_bare_return(&f.value))
                     }
                     CallArgs::Spread { base, overrides } => {
@@ -1020,10 +1035,15 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                 }
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             expr_contains_bare_return(lhs)
                 || expr_contains_bare_return(callee)
+                || unnamed.iter().any(expr_contains_bare_return)
                 || named.iter().any(|f| expr_contains_bare_return(&f.value))
         }
         ExprKind::DoBlock { entries, tail, .. } => {
@@ -1530,6 +1550,11 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
             RangeKind::Closed,
         ))),
         NativeId::SeqOf => Value::Nature(Nature::SeqOfSet),
+        NativeId::ComputeLambdaParamOrder
+        | NativeId::NaturesConstructionOrder
+        | NativeId::CallableDefaultParamOrder => Value::SeqOfSet(Rc::new(
+            crate::model::SeqOfSet(Value::Nature(Nature::LabelSet)),
+        )),
         NativeId::StrIndex => Value::Nature(Nature::Char),
         NativeId::StrSlice => Value::Nature(Nature::String),
         NativeId::SetsRangeBounds => Value::Nature(Nature::Record),
@@ -2906,15 +2931,16 @@ impl ControlFlowValidator {
                 self.validate_expr(callee)?;
                 match args {
                     CallArgs::Empty => Ok(()),
-                    CallArgs::Single(e) => self.validate_expr(e),
                     CallArgs::Named(fs) => {
                         for f in fs {
                             self.validate_expr(&f.value)?;
                         }
                         Ok(())
                     }
-                    CallArgs::LeadingUnnamed { first, named } => {
-                        self.validate_expr(first)?;
+                    CallArgs::Positional { unnamed, named } => {
+                        for arg in unnamed {
+                            self.validate_expr(arg)?;
+                        }
                         for f in named {
                             self.validate_expr(&f.value)?;
                         }
@@ -2930,10 +2956,17 @@ impl ControlFlowValidator {
                 }
             }
             ExprKind::Pipe {
-                lhs, callee, named, ..
+                lhs,
+                callee,
+                unnamed,
+                named,
+                ..
             } => {
                 self.validate_expr(lhs)?;
                 self.validate_expr(callee)?;
+                for arg in unnamed {
+                    self.validate_expr(arg)?;
+                }
                 for f in named {
                     self.validate_expr(&f.value)?;
                 }
@@ -3919,12 +3952,24 @@ pub fn check_signature_belongs(
         }
     }
 
-    // Single-field signature rule: when `cs.input` declares exactly one field `k` and `cand_ps`
-    // declares additional defaulted fields, `cand_pd` MUST omit a default for `k` so single-arg
-    // calls target `k` unambiguously.
-    if cs.input.fields.len() == 1 && cand_ps.fields.len() > 1 {
-        let k = cs.input.fields.keys().next().unwrap();
-        if cand_pd.0.contains_key(k) {
+    // Positional order compatibility: skip when the signature has an empty positional order.
+    if !cs.param_order.is_empty() {
+        let cand_order = call::resolve_callable_param_order(eval, candidate, &cand_ps, span)?;
+        // Remove fields present in `cs.input` that are absent from `cs.param_order`
+        // (callers using this signature must supply those fields by name).
+        let filtered: Vec<&String> = cand_order
+            .iter()
+            .filter(|label| {
+                !cs.input.fields.contains_key(*label) || cs.param_order.contains(*label)
+            })
+            .collect();
+        if filtered.len() < cs.param_order.len()
+            || !cs
+                .param_order
+                .iter()
+                .zip(filtered.iter())
+                .all(|(s, c)| s == *c)
+        {
             return Ok(false);
         }
     }
@@ -4132,48 +4177,61 @@ fn predicate_implies(
                 if let (
                     ExprKind::Call {
                         callee: c1,
-                        args: CallArgs::Single(a1),
+                        args:
+                            CallArgs::Positional {
+                                unnamed: u1,
+                                named: n1,
+                            },
                     },
                     ExprKind::Call {
                         callee: c2,
-                        args: CallArgs::Single(a2),
+                        args:
+                            CallArgs::Positional {
+                                unnamed: u2,
+                                named: n2,
+                            },
                     },
                 ) = (&r1.kind, &r2.kind)
                 {
-                    if let (
-                        ExprKind::Ident(fn1),
-                        ExprKind::Ident(arg1),
-                        ExprKind::Ident(fn2),
-                        ExprKind::Ident(arg2),
-                    ) = (&c1.kind, &a1.kind, &c2.kind, &a2.kind)
-                    {
-                        if arg1 == arg2 {
-                            let v1 = lookup_cap_or_global(eval, cs_caps, fn1);
-                            let v2 = lookup_cap_or_global(eval, cand_caps, fn2);
-                            if let (Some(Value::Computation(n1)), Some(Value::Computation(n2))) =
-                                (v1, v2)
-                            {
+                    if u1.len() == 1 && n1.is_empty() && u2.len() == 1 && n2.is_empty() {
+                        let (a1, a2) = (&u1[0], &u2[0]);
+                        if let (
+                            ExprKind::Ident(fn1),
+                            ExprKind::Ident(arg1),
+                            ExprKind::Ident(fn2),
+                            ExprKind::Ident(arg2),
+                        ) = (&c1.kind, &a1.kind, &c2.kind, &a2.kind)
+                        {
+                            if arg1 == arg2 {
+                                let v1 = lookup_cap_or_global(eval, cs_caps, fn1);
+                                let v2 = lookup_cap_or_global(eval, cand_caps, fn2);
                                 if let (
-                                    Computation::Native {
-                                        id: NativeId::ComputeParamSpace,
-                                        ..
-                                    },
-                                    Computation::Native { id: id2, .. },
-                                ) = (n1.as_ref(), n2.as_ref())
+                                    Some(Value::Computation(n1)),
+                                    Some(Value::Computation(n2)),
+                                ) = (v1, v2)
                                 {
-                                    let self_c = input.fields.get(arg1);
-                                    if *id2 == NativeId::ComputeLambdaParamSpace
-                                        && matches!(
-                                            self_c,
-                                            Some(Value::Nature(Nature::Computation))
-                                        )
+                                    if let (
+                                        Computation::Native {
+                                            id: NativeId::ComputeParamSpace,
+                                            ..
+                                        },
+                                        Computation::Native { id: id2, .. },
+                                    ) = (n1.as_ref(), n2.as_ref())
                                     {
-                                        return true;
-                                    }
-                                    if *id2 == NativeId::NaturesConstructionArgs
-                                        && matches!(self_c, Some(Value::Nature(Nature::Nature)))
-                                    {
-                                        return true;
+                                        let self_c = input.fields.get(arg1);
+                                        if *id2 == NativeId::ComputeLambdaParamSpace
+                                            && matches!(
+                                                self_c,
+                                                Some(Value::Nature(Nature::Computation))
+                                            )
+                                        {
+                                            return true;
+                                        }
+                                        if *id2 == NativeId::NaturesConstructionArgs
+                                            && matches!(self_c, Some(Value::Nature(Nature::Nature)))
+                                        {
+                                            return true;
+                                        }
                                     }
                                 }
                             }

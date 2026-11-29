@@ -1,4 +1,4 @@
-let classify(n: int) => match (n) {
+let classify(pos n: int) => match (n) {
     {x: int | x > 0} => "positive",
     _any => "non-positive"
 };

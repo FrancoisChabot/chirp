@@ -76,7 +76,7 @@ let polly = pet(name = "Polly", species = "Derpatiel");
 { name = "Joe", age = 34 } ∈ named;  // true
 joe ∈ named;                         // true
 
-let greet(who: named) => _print(who.name);
+let greet(pos who: named) => _print(who.name);
 greet(joe);
 greet(polly);
 

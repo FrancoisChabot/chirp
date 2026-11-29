@@ -272,76 +272,111 @@ impl Evaluator {
                 predicate: None,
             })
         };
-        let natives = [
-            ("_print", crate::model::NativeId::IoPrint, one_any("v")),
+        let natives: Vec<(&str, crate::model::NativeId, Rc<Shape>, Vec<String>)> = vec![
+            (
+                "_print",
+                crate::model::NativeId::IoPrint,
+                one_any("v"),
+                vec!["v".to_string()],
+            ),
             (
                 "_same",
                 crate::model::NativeId::ValuesSame,
                 two_any("left", "right"),
+                vec![],
             ),
             (
                 "_nature_of",
                 crate::model::NativeId::NaturesNatureOf,
                 one_any("v"),
+                vec!["v".to_string()],
             ),
             (
                 "_is_enumerable",
                 crate::model::NativeId::SetsEnumerable,
                 one_any("s"),
+                vec!["s".to_string()],
             ),
             (
                 "_is_finite",
                 crate::model::NativeId::SetsFinite,
                 one_any("s"),
+                vec!["s".to_string()],
             ),
             (
                 "_interface_of",
                 crate::model::NativeId::TraitsInterface,
                 one_any("trait"),
+                vec!["trait".to_string()],
             ),
             (
                 "_seal_trait",
                 crate::model::NativeId::TraitsSeal,
                 one_any("trait"),
+                vec!["trait".to_string()],
             ),
             (
                 "_exclude",
                 crate::model::NativeId::TraitsExclude,
                 two_any("trait", "on"),
+                vec![],
             ),
             (
                 "_implements",
                 crate::model::NativeId::TraitsImplements,
                 two_any("trait", "nature"),
+                vec![],
             ),
             (
                 "_implementation",
                 crate::model::NativeId::TraitsImplementation,
                 two_any("trait", "nature"),
+                vec![],
             ),
             (
                 "_is_pure",
                 crate::model::NativeId::ComputeIsPure,
                 one_any("v"),
+                vec!["v".to_string()],
             ),
             (
                 "_is_terminating",
                 crate::model::NativeId::ComputeIsTerminating,
                 one_any("v"),
+                vec!["v".to_string()],
             ),
+        ];
+        let _ = (make_sig_ps, make_proc_sig_ps);
+        let label_seq_set = Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
+            Nature::LabelSet,
+        ))));
+        // Seed constructive factories and `_mint_origin` with their default sentinels.
+        let factories = [
             (
                 "_make_signature",
-                crate::model::NativeId::ComputeMakeSignature,
-                make_sig_ps,
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::ComputeMakeSignature,
+                    47,
+                    &[
+                        ("input", Value::Nature(Nature::Shape)),
+                        ("result", Value::Trait(set_trait.clone())),
+                        ("order", label_seq_set.clone()),
+                    ],
+                    &[("order", Value::Seq(Rc::from(Vec::new())))],
+                ),
             ),
             (
                 "_make_procedure_signature",
-                crate::model::NativeId::ComputeMakeProcedureSignature,
-                make_proc_sig_ps,
+                crate::boot::intrinsics::native_fn(
+                    crate::model::NativeId::ComputeMakeProcedureSignature,
+                    48,
+                    &[
+                        ("input", Value::Nature(Nature::Shape)),
+                        ("order", label_seq_set.clone()),
+                    ],
+                    &[("order", Value::Seq(Rc::from(Vec::new())))],
+                ),
             ),
-        ];
-        // Seed constructive factories and `_mint_origin` with their default sentinels.
-        let factories = [
             (
                 "_mint_origin",
                 crate::boot::intrinsics::native_fn(
@@ -374,10 +409,12 @@ impl Evaluator {
                     &[
                         ("shape", Value::Nature(Nature::Shape)),
                         ("defaults", Value::Nature(Nature::Record)),
+                        ("order", label_seq_set),
                         ("origin", crate::boot::intrinsics::origin_param_constraint()),
                     ],
                     &[
                         ("defaults", Value::Record(Rc::new(Record::empty()))),
+                        ("order", Value::Seq(Rc::from(Vec::new()))),
                         ("origin", crate::boot::intrinsics::fresh_origin_sentinel()),
                     ],
                 ),
@@ -396,13 +433,14 @@ impl Evaluator {
             ),
             (
                 "_make_trait",
-                crate::boot::intrinsics::native_fn(
+                crate::boot::intrinsics::native_fn_pos(
                     crate::model::NativeId::TraitsMake,
                     18,
                     &[
                         ("factory", Value::UniversalSet),
                         ("origin", crate::boot::intrinsics::origin_param_constraint()),
                     ],
+                    &["factory"],
                     &[("origin", crate::boot::intrinsics::fresh_origin_sentinel())],
                 ),
             ),
@@ -432,6 +470,7 @@ impl Evaluator {
                 predicate: None,
             }),
             param_defaults: Rc::new(Record::empty()),
+            param_order: Vec::new(),
             captures: Vec::new(),
         }));
         self.env.globals.insert(
@@ -444,12 +483,13 @@ impl Evaluator {
                 is_pub: true,
             },
         );
-        for (idx, (name, id, ps)) in natives.into_iter().enumerate() {
+        for (idx, (name, id, ps, param_order)) in natives.into_iter().enumerate() {
             let val = Value::Computation(Rc::new(Computation::Native {
                 id,
                 origin: OriginId::Builtin(100 + idx as u32),
                 param_space: ps,
                 param_defaults: Rc::new(Record::empty()),
+                param_order,
                 captures: Vec::new(),
             }));
             self.env.globals.insert(
@@ -607,6 +647,7 @@ impl Evaluator {
         &mut self,
         shape_val: Value,
         defaults_val: Value,
+        order_val: Option<Value>,
         origin: Option<OriginId>,
         span: Option<Span>,
     ) -> Result<Rc<StructDef>, Signal> {
@@ -660,7 +701,22 @@ impl Evaluator {
                 self.mint_origin()
             }
         };
-        Ok(Rc::new(StructDef::standard(origin, shape, defaults)))
+        let param_order = match order_val {
+            Some(ov) => call::parse_and_validate_param_order(
+                self,
+                &ov,
+                &shape,
+                "`_make_struct` `order`",
+                span,
+            )?,
+            None => Vec::new(),
+        };
+        Ok(Rc::new(StructDef::standard_with_order(
+            origin,
+            shape,
+            defaults,
+            param_order,
+        )))
     }
 
     pub fn make_enum(

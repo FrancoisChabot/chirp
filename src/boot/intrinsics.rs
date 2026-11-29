@@ -29,6 +29,16 @@ pub(crate) fn native_fn(
     fields: &[(&str, Value)],
     defaults: &[(&str, Value)],
 ) -> Value {
+    native_fn_pos(id, origin_num, fields, &[], defaults)
+}
+
+pub(crate) fn native_fn_pos(
+    id: NativeId,
+    origin_num: u32,
+    fields: &[(&str, Value)],
+    order: &[&str],
+    defaults: &[(&str, Value)],
+) -> Value {
     let mut def_map = BTreeMap::new();
     for (k, v) in defaults {
         def_map.insert((*k).to_string(), v.clone());
@@ -38,6 +48,7 @@ pub(crate) fn native_fn(
         origin: OriginId::Builtin(origin_num),
         param_space: shape_fields(fields),
         param_defaults: Rc::new(Record(def_map)),
+        param_order: order.iter().map(|s| (*s).to_string()).collect(),
         captures: Vec::new(),
     }))
 }
@@ -48,6 +59,7 @@ fn native_comp(id: NativeId, origin: OriginId, fields: &[(&str, Value)]) -> Rc<C
         origin,
         param_space: shape_fields(fields),
         param_defaults: Rc::new(Record::empty()),
+        param_order: Vec::new(),
         captures: Vec::new(),
     })
 }
@@ -79,6 +91,7 @@ pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<Struct
             ("self", Value::Nature(self_nat.clone())),
             ("v", Value::UniversalSet),
         ]),
+        param_order: vec!["self".to_string()],
         result: Some(bool_outcomes),
     }));
     let belongs_constraint = Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
@@ -99,6 +112,7 @@ pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<Struct
             ("self", Value::Nature(self_nat.clone())),
             ("candidates", Value::Trait(set_trait.clone())),
         ]),
+        param_order: vec!["self".to_string()],
         result: Some(br_outcomes),
     }));
     let belongs_range_constraint = Value::ComposedSet(Rc::new(
@@ -123,17 +137,27 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
 
     let ps_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
+        param_order: vec!["self".to_string()],
         result: Some(Value::Nature(Nature::Shape)),
     }));
     let pd_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
+        param_order: vec!["self".to_string()],
         result: Some(Value::Nature(Nature::Record)),
+    }));
+    let po_sig = Value::Signature(Rc::new(Signature {
+        input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
+        param_order: vec!["self".to_string()],
+        result: Some(Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(
+            Value::Nature(Nature::LabelSet),
+        )))),
     }));
     let rs_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[
             ("self", Value::Nature(self_nat.clone())),
             ("params", set_val.clone()),
         ]),
+        param_order: vec!["self".to_string()],
         result: Some(set_val),
     }));
 
@@ -154,6 +178,7 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
             fields: invoke_fields.fields.clone(),
             predicate: Some(invoke_pred),
         }),
+        param_order: vec!["self".to_string()],
         result: None,
     }));
 
@@ -173,6 +198,13 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
             ))),
         ),
         (
+            "param_order",
+            Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
+                pure_fn.clone(),
+                po_sig,
+            ))),
+        ),
+        (
             "result_space",
             Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
                 pure_fn, rs_sig,
@@ -180,10 +212,21 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
         ),
         ("invoke", invoke_sig),
     ]);
+    let mut defaults = BTreeMap::new();
+    defaults.insert(
+        "param_order".to_string(),
+        native_fn_pos(
+            NativeId::CallableDefaultParamOrder,
+            93,
+            &[("self", Value::Nature(self_nat.clone()))],
+            &["self"],
+            &[],
+        ),
+    );
     Rc::new(StructDef::standard(
         OriginId::INTRINSIC_CALLABLE_INTERFACE,
         shape,
-        Rc::new(Record::empty()),
+        Rc::new(Record(defaults)),
     ))
 }
 
@@ -242,22 +285,24 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
     for nat in set_natures {
         let iface = make_set_interface(&nat, &set_trait);
         registry.cache_interface(&set_trait, &nat, iface.clone());
-        let belongs_fn = native_fn(
+        let belongs_fn = native_fn_pos(
             NativeId::BuiltinSetBelongs,
             50,
             &[
                 ("self", Value::Nature(nat.clone())),
                 ("v", Value::UniversalSet),
             ],
+            &["self"],
             &[],
         );
-        let belongs_range_fn = native_fn(
+        let belongs_range_fn = native_fn_pos(
             NativeId::BuiltinSetBelongsRange,
             51,
             &[
                 ("self", Value::Nature(nat.clone())),
                 ("candidates", Value::Trait(set_trait.clone())),
             ],
+            &["self"],
             &[],
         );
         let mut members = BTreeMap::new();
@@ -281,43 +326,57 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
         let mut members = BTreeMap::new();
         members.insert(
             "param_space".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::ComputeLambdaParamSpace,
                 31,
                 &[("self", Value::Nature(nat.clone()))],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "param_defaults".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::ComputeLambdaParamDefaults,
                 32,
                 &[("self", Value::Nature(nat.clone()))],
+                &["self"],
+                &[],
+            ),
+        );
+        members.insert(
+            "param_order".to_string(),
+            native_fn_pos(
+                NativeId::ComputeLambdaParamOrder,
+                91,
+                &[("self", Value::Nature(nat.clone()))],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "result_space".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::ComputeLambdaResultSpace,
                 33,
                 &[
                     ("self", Value::Nature(nat.clone())),
                     ("params", Value::Trait(set_trait.clone())),
                 ],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "invoke".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::ComputeInvoke,
                 24,
                 &[
                     ("self", Value::Nature(nat.clone())),
                     ("params", Value::UniversalSet),
                 ],
+                &["self"],
                 &[],
             ),
         );
@@ -339,43 +398,57 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
         let mut members = BTreeMap::new();
         members.insert(
             "param_space".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::NaturesConstructionArgs,
                 15,
                 &[("self", Value::Nature(nat.clone()))],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "param_defaults".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::NaturesConstructionDefaults,
                 16,
                 &[("self", Value::Nature(nat.clone()))],
+                &["self"],
+                &[],
+            ),
+        );
+        members.insert(
+            "param_order".to_string(),
+            native_fn_pos(
+                NativeId::NaturesConstructionOrder,
+                92,
+                &[("self", Value::Nature(nat.clone()))],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "result_space".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::NaturesResultSpace,
                 46,
                 &[
                     ("self", Value::Nature(nat.clone())),
                     ("params", Value::Trait(set_trait.clone())),
                 ],
+                &["self"],
                 &[],
             ),
         );
         members.insert(
             "invoke".to_string(),
-            native_fn(
+            native_fn_pos(
                 NativeId::NaturesConstruct,
                 17,
                 &[
                     ("self", Value::Nature(nat.clone())),
                     ("params", Value::UniversalSet),
                 ],
+                &["self"],
                 &[],
             ),
         );
@@ -390,15 +463,16 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
     }
 }
 
-/// Builds the `_import(key: string, format: string = "chirp")` computation seeded into boot scope.
+/// Builds the `_import(pos key: string, format: string = "chirp")` computation seeded into boot scope.
 pub fn make_import_value() -> Value {
-    native_fn(
+    native_fn_pos(
         NativeId::Import,
         1,
         &[
             ("key", Value::Nature(Nature::String)),
             ("format", Value::Nature(Nature::String)),
         ],
+        &["key"],
         &[("format", Value::String(ChirpString::from_str("chirp")))],
     )
 }
@@ -437,17 +511,21 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "values.empty_record" => Value::Record(Rc::new(Record::empty())),
-        "natures.nature_of" => native_fn(NativeId::NaturesNatureOf, 12, &[("v", u.clone())], &[]),
-        "natures.mint_finite" => native_fn(
+        "natures.nature_of" => {
+            native_fn_pos(NativeId::NaturesNatureOf, 12, &[("v", u.clone())], &["v"], &[])
+        }
+        "natures.mint_finite" => native_fn_pos(
             NativeId::NaturesMintFinite,
             13,
             &[("count", i.clone())],
+            &["count"],
             &[],
         ),
-        "natures.is_struct_nature" => native_fn(
+        "natures.is_struct_nature" => native_fn_pos(
             NativeId::NaturesIsStructNature,
             14,
             &[("v", nat.clone())],
+            &["v"],
             &[],
         ),
         "natures.seq" => Value::Nature(Nature::Seq),
@@ -468,10 +546,17 @@ pub fn resolve_boot_intrinsic(
             &[
                 ("shape", Value::Nature(Nature::Shape)),
                 ("defaults", Value::Nature(Nature::Record)),
+                (
+                    "order",
+                    Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
+                        Nature::LabelSet,
+                    )))),
+                ),
                 ("origin", origin_param_constraint()),
             ],
             &[
                 ("defaults", Value::Record(Rc::new(Record::empty()))),
+                ("order", Value::Seq(Rc::from(Vec::new()))),
                 ("origin", fresh_origin_sentinel()),
             ],
         ),
@@ -514,18 +599,23 @@ pub fn resolve_boot_intrinsic(
                 .clone()
                 .expect("intrinsic `_Callable` trait must be initialized"),
         ),
-        "traits.make" => native_fn(
+        "traits.make" => native_fn_pos(
             NativeId::TraitsMake,
             18,
             &[
                 ("factory", u.clone()),
                 ("origin", origin_param_constraint()),
             ],
+            &["factory"],
             &[("origin", fresh_origin_sentinel())],
         ),
-        "traits.interface" => {
-            native_fn(NativeId::TraitsInterface, 19, &[("trait", tr.clone())], &[])
-        }
+        "traits.interface" => native_fn_pos(
+            NativeId::TraitsInterface,
+            19,
+            &[("trait", tr.clone())],
+            &["trait"],
+            &[],
+        ),
         "traits.implement" => native_fn(
             NativeId::TraitsImplement,
             20,
@@ -536,7 +626,13 @@ pub fn resolve_boot_intrinsic(
             ],
             &[],
         ),
-        "traits.seal" => native_fn(NativeId::TraitsSeal, 21, &[("trait", tr.clone())], &[]),
+        "traits.seal" => native_fn_pos(
+            NativeId::TraitsSeal,
+            21,
+            &[("trait", tr.clone())],
+            &["trait"],
+            &[],
+        ),
         "traits.exclude" => native_fn(
             NativeId::TraitsExclude,
             66,
@@ -564,20 +660,37 @@ pub fn resolve_boot_intrinsic(
         "compute.param_space" => {
             native_fn(NativeId::ComputeParamSpace, 25, &[("self", u.clone())], &[])
         }
-        "compute.promise" => native_fn(NativeId::ComputePromise, 26, &[("cond", b.clone())], &[]),
-        "compute.panic" => native_fn(
+        "compute.promise" => native_fn_pos(
+            NativeId::ComputePromise,
+            26,
+            &[("cond", b.clone())],
+            &["cond"],
+            &[],
+        ),
+        "compute.panic" => native_fn_pos(
             NativeId::ComputePanic,
             89,
             &[("message", Value::Nature(Nature::String))],
+            &["message"],
             &[(
                 "message",
                 Value::String(crate::model::ChirpString::from_str("explicit panic")),
             )],
         ),
-        "compute.is_pure" => native_fn(NativeId::ComputeIsPure, 27, &[("v", u.clone())], &[]),
-        "compute.is_terminating" => {
-            native_fn(NativeId::ComputeIsTerminating, 28, &[("v", u.clone())], &[])
-        }
+        "compute.is_pure" => native_fn_pos(
+            NativeId::ComputeIsPure,
+            27,
+            &[("v", u.clone())],
+            &["v"],
+            &[],
+        ),
+        "compute.is_terminating" => native_fn_pos(
+            NativeId::ComputeIsTerminating,
+            28,
+            &[("v", u.clone())],
+            &["v"],
+            &[],
+        ),
         "compute.predicates" => {
             let pred_fn = native_fn(NativeId::ComputeIsPredicate, 29, &[("v", u.clone())], &[]);
             let Value::Computation(comp) = pred_fn else {
@@ -592,6 +705,7 @@ pub fn resolve_boot_intrinsic(
                     origin: OriginId::Builtin(29),
                     param_space: shape_fields(&[("v", u.clone())]),
                     param_defaults: Rc::new(Record::empty()),
+                    param_order: Vec::new(),
                     captures: Vec::new(),
                 })),
             });
@@ -605,86 +719,129 @@ pub fn resolve_boot_intrinsic(
                     origin: OriginId::Builtin(30),
                     param_space: shape_fields(&[("v", u.clone())]),
                     param_defaults: Rc::new(Record::empty()),
+                    param_order: Vec::new(),
                     captures: Vec::new(),
                 })),
             });
             Value::PredicateSet(Rc::new(PredicateSet { shape }))
         }
-        "compute.lambda_param_space" => native_fn(
+        "compute.lambda_param_space" => native_fn_pos(
             NativeId::ComputeLambdaParamSpace,
             31,
             &[("self", lam.clone())],
+            &["self"],
             &[],
         ),
-        "compute.lambda_param_defaults" => native_fn(
+        "compute.lambda_param_defaults" => native_fn_pos(
             NativeId::ComputeLambdaParamDefaults,
             32,
             &[("self", lam.clone())],
+            &["self"],
             &[],
         ),
-        "compute.lambda_result_space" => native_fn(
+        "compute.lambda_result_space" => native_fn_pos(
             NativeId::ComputeLambdaResultSpace,
             33,
             &[("self", lam.clone()), ("params", set_c.clone())],
+            &["self"],
             &[],
         ),
         "compute.make_signature" => native_fn(
             NativeId::ComputeMakeSignature,
             47,
-            &[("input", Value::Nature(Nature::Shape)), ("result", set_c)],
-            &[],
+            &[
+                ("input", Value::Nature(Nature::Shape)),
+                ("result", set_c),
+                (
+                    "order",
+                    Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
+                        Nature::LabelSet,
+                    )))),
+                ),
+            ],
+            &[("order", Value::Seq(Rc::from(Vec::new())))],
         ),
         "compute.make_procedure_signature" => native_fn(
             NativeId::ComputeMakeProcedureSignature,
             48,
-            &[("input", Value::Nature(Nature::Shape))],
-            &[],
+            &[
+                ("input", Value::Nature(Nature::Shape)),
+                (
+                    "order",
+                    Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
+                        Nature::LabelSet,
+                    )))),
+                ),
+            ],
+            &[("order", Value::Seq(Rc::from(Vec::new())))],
         ),
         "sets.any" => Value::UniversalSet,
-        "sets.natures_in_set" => {
-            native_fn(NativeId::SetsNaturesInSet, 34, &[("s", u.clone())], &[])
-        }
-        "sets.enumerable" => native_fn(NativeId::SetsEnumerable, 35, &[("s", u.clone())], &[]),
-        "sets.finite" => native_fn(NativeId::SetsFinite, 36, &[("s", u.clone())], &[]),
-        "sets.is_set" => native_fn(NativeId::SetsIsSet, 38, &[("v", u.clone())], &[]),
-        "sets.range_bounds" => native_fn(NativeId::SetsRangeBounds, 77, &[("range", set_c)], &[]),
-        "math.int_le" => native_fn(
+        "sets.natures_in_set" => native_fn_pos(
+            NativeId::SetsNaturesInSet,
+            34,
+            &[("s", u.clone())],
+            &["s"],
+            &[],
+        ),
+        "sets.enumerable" => native_fn_pos(
+            NativeId::SetsEnumerable,
+            35,
+            &[("s", u.clone())],
+            &["s"],
+            &[],
+        ),
+        "sets.finite" => native_fn_pos(NativeId::SetsFinite, 36, &[("s", u.clone())], &["s"], &[]),
+        "sets.is_set" => native_fn_pos(NativeId::SetsIsSet, 38, &[("v", u.clone())], &["v"], &[]),
+        "sets.range_bounds" => native_fn_pos(
+            NativeId::SetsRangeBounds,
+            77,
+            &[("range", set_c)],
+            &["range"],
+            &[],
+        ),
+        "math.int_le" => native_fn_pos(
             NativeId::MathIntLe,
             42,
             &[("left", i.clone()), ("right", i.clone())],
+            &["left", "right"],
             &[],
         ),
-        "math.char_le" => native_fn(
+        "math.char_le" => native_fn_pos(
             NativeId::MathCharLe,
             43,
             &[("left", ch.clone()), ("right", ch)],
+            &["left", "right"],
             &[],
         ),
-        "math.string_le" => native_fn(
+        "math.string_le" => native_fn_pos(
             NativeId::MathStringLe,
             70,
             &[
                 ("left", Value::Nature(Nature::String)),
                 ("right", Value::Nature(Nature::String)),
             ],
+            &["left", "right"],
             &[],
         ),
-        "math.int_add" => native_fn(
+        "math.int_add" => native_fn_pos(
             NativeId::MathIntAdd,
             44,
             &[("self", i.clone()), ("rhs", i.clone())],
+            &["self", "rhs"],
             &[],
         ),
-        "math.int_sub" => native_fn(
+        "math.int_sub" => native_fn_pos(
             NativeId::MathIntSub,
             45,
             &[("self", i.clone()), ("rhs", i.clone())],
+            &["self", "rhs"],
             &[],
         ),
-        "math.int_mul" => native_fn(
+        "math.int_mul" => native_fn_pos(
             NativeId::MathIntMul,
             85,
             &[("self", i.clone()), ("rhs", i.clone())],
+            &["self", "rhs"],
             &[],
         ),
         "math.int_div" => {
@@ -695,10 +852,11 @@ pub fn resolve_boot_intrinsic(
                 i.clone(),
                 Value::ComposedSet(Rc::new(ComposedSet::Complement(zero_set))),
             )));
-            native_fn(
+            native_fn_pos(
                 NativeId::MathIntDiv,
                 86,
                 &[("self", i.clone()), ("rhs", nonzero_int)],
+                &["self", "rhs"],
                 &[],
             )
         }
@@ -710,36 +868,40 @@ pub fn resolve_boot_intrinsic(
                 i.clone(),
                 Value::ComposedSet(Rc::new(ComposedSet::Complement(zero_set))),
             )));
-            native_fn(
+            native_fn_pos(
                 NativeId::MathIntRem,
                 87,
                 &[("self", i.clone()), ("rhs", nonzero_int)],
+                &["self", "rhs"],
                 &[],
             )
         }
-        "math.int_neg" => native_fn(NativeId::MathIntNeg, 88, &[("self", i)], &[]),
-        "str.len" => native_fn(
+        "math.int_neg" => native_fn_pos(NativeId::MathIntNeg, 88, &[("self", i)], &["self"], &[]),
+        "str.len" => native_fn_pos(
             NativeId::StrLen,
             71,
             &[("src", Value::Nature(Nature::String))],
+            &["src"],
             &[],
         ),
-        "str.can_index" => native_fn(
+        "str.can_index" => native_fn_pos(
             NativeId::StrCanIndex,
             72,
             &[
                 ("self", Value::Nature(Nature::String)),
                 ("index", u.clone()),
             ],
+            &["self", "index"],
             &[],
         ),
-        "str.index" => native_fn(
+        "str.index" => native_fn_pos(
             NativeId::StrIndex,
             73,
             &[
                 ("self", Value::Nature(Nature::String)),
                 ("index", u.clone()),
             ],
+            &["self", "index"],
             &[],
         ),
         "str.slice" => native_fn(
@@ -752,44 +914,52 @@ pub fn resolve_boot_intrinsic(
             ],
             &[],
         ),
-        "seq.can_index" => native_fn(
+        "seq.can_index" => native_fn_pos(
             NativeId::SeqCanIndex,
             75,
             &[("self", Value::Nature(Nature::Seq)), ("index", u.clone())],
+            &["self", "index"],
             &[],
         ),
-        "seq.index" => native_fn(
+        "seq.index" => native_fn_pos(
             NativeId::SeqIndex,
             76,
             &[("self", Value::Nature(Nature::Seq)), ("index", u.clone())],
+            &["self", "index"],
             &[],
         ),
-        "seq.len" => native_fn(
+        "seq.len" => native_fn_pos(
             NativeId::SeqLen,
             89,
             &[("s", Value::Nature(Nature::Seq))],
+            &["s"],
             &[],
         ),
-        "seq.of" => native_fn(
+        "seq.of" => native_fn_pos(
             NativeId::SeqOf,
             90,
             &[("elem", set_c)],
+            &["elem"],
             &[],
         ),
-        "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
-        "io.write" => native_fn(NativeId::IoWrite, 40, &[("v", u.clone())], &[]),
+        "io.print" => native_fn_pos(NativeId::IoPrint, 39, &[("v", u.clone())], &["v"], &[]),
+        "io.write" => native_fn_pos(NativeId::IoWrite, 40, &[("v", u.clone())], &["v"], &[]),
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),
-        "testing.expect" => native_fn(NativeId::TestingExpect, 60, &[("cond", b)], &[]),
-        "testing.expect_stdout" => native_fn(
+        "testing.expect" => {
+            native_fn_pos(NativeId::TestingExpect, 60, &[("cond", b)], &["cond"], &[])
+        }
+        "testing.expect_stdout" => native_fn_pos(
             NativeId::TestingExpectStdout,
             61,
             &[("text", Value::Nature(Nature::String))],
+            &["text"],
             &[],
         ),
-        "testing.expect_stderr" => native_fn(
+        "testing.expect_stderr" => native_fn_pos(
             NativeId::TestingExpectStderr,
             62,
             &[("text", Value::Nature(Nature::String))],
+            &["text"],
             &[],
         ),
         "testing.expect_exit" => {
@@ -804,21 +974,29 @@ pub fn resolve_boot_intrinsic(
                         RangeKind::Closed,
                     )))
                 });
-            native_fn(NativeId::TestingExpectExit, 63, &[("code", u8_set)], &[])
+            native_fn_pos(
+                NativeId::TestingExpectExit,
+                63,
+                &[("code", u8_set)],
+                &["code"],
+                &[],
+            )
         }
         "testing.expect_test_failure" => {
             native_fn(NativeId::TestingExpectTestFailure, 64, &[], &[])
         }
-        "testing.expect_warning" => native_fn(
+        "testing.expect_warning" => native_fn_pos(
             NativeId::TestingExpectWarning,
             66,
             &[("code", Value::Nature(Nature::String))],
+            &["code"],
             &[],
         ),
-        "testing.inject_stdin" => native_fn(
+        "testing.inject_stdin" => native_fn_pos(
             NativeId::TestingInjectStdin,
             65,
             &[("text", Value::Nature(Nature::String))],
+            &["text"],
             &[],
         ),
         other => {
@@ -1041,22 +1219,24 @@ pub fn exec_system_register(
             };
             eval.registry.indexable_trait = Some(tr.clone());
             let iface = eval.resolve_interface(&tr, &Nature::Trait, span)?;
-            let can_fn = native_fn(
+            let can_fn = native_fn_pos(
                 NativeId::TraitCanIndex,
                 79,
                 &[
                     ("self", Value::Nature(Nature::Trait)),
                     ("index", Value::UniversalSet),
                 ],
+                &["self", "index"],
                 &[],
             );
-            let index_fn = native_fn(
+            let index_fn = native_fn_pos(
                 NativeId::TraitIndex,
                 80,
                 &[
                     ("self", Value::Nature(Nature::Trait)),
                     ("index", Value::UniversalSet),
                 ],
+                &["self", "index"],
                 &[],
             );
             let mut members = BTreeMap::new();

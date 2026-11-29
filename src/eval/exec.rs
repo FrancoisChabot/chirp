@@ -624,6 +624,7 @@ impl Evaluator {
             origin: td.factory_origin,
             param_space,
             param_defaults: Rc::new(Record(BTreeMap::new())),
+            param_order: vec![td.self_param.clone()],
             param_names: vec![td.self_param.clone()],
             captures,
             result_constraint: None,
@@ -843,8 +844,12 @@ impl Evaluator {
             }
             ExprKind::Call { callee, args } => self.eval_call_expr(callee, args, expr.span),
             ExprKind::Pipe {
-                lhs, callee, named, ..
-            } => self.eval_pipe_expr(lhs, callee, named, expr.span),
+                lhs,
+                callee,
+                unnamed,
+                named,
+                ..
+            } => self.eval_pipe_expr(lhs, callee, unnamed, named, expr.span),
             ExprKind::EnumeratedSet(items) => self.eval_enumerated_set_expr(items),
             ExprKind::RecordLit(fields) => self.eval_record_lit_expr(fields),
             ExprKind::RecordUpdate { base, overrides } => {
@@ -1556,7 +1561,6 @@ impl Evaluator {
         };
         let resolved = match args {
             CallArgs::Empty => ResolvedCallArgs::Empty,
-            CallArgs::Single(e) => ResolvedCallArgs::SingleUnnamed(self.eval_value(e)?),
             CallArgs::Named(fields) => {
                 let mut map = BTreeMap::new();
                 for f in fields {
@@ -1571,8 +1575,11 @@ impl Evaluator {
                 }
                 ResolvedCallArgs::Named(map)
             }
-            CallArgs::LeadingUnnamed { first, named } => {
-                let first_val = self.eval_value(first)?;
+            CallArgs::Positional { unnamed, named } => {
+                let mut unnamed_vals = Vec::with_capacity(unnamed.len());
+                for arg in unnamed {
+                    unnamed_vals.push(self.eval_value(arg)?);
+                }
                 let mut map = BTreeMap::new();
                 for f in named {
                     if map.contains_key(&f.name) {
@@ -1584,8 +1591,8 @@ impl Evaluator {
                     let v = self.eval_value(&f.value)?;
                     map.insert(f.name.clone(), v);
                 }
-                ResolvedCallArgs::LeadingUnnamed {
-                    first: first_val,
+                ResolvedCallArgs::Positional {
+                    unnamed: unnamed_vals,
                     named: map,
                 }
             }
@@ -1648,29 +1655,31 @@ impl Evaluator {
         &mut self,
         lhs: &Expr,
         callee: &Expr,
+        unnamed: &[Expr],
         named: &[ast::FieldAssign],
         span: Span,
     ) -> EvalResult {
         let first_val = self.eval_value(lhs)?;
         let callee_val = self.eval_value(callee)?;
-        let resolved = if named.is_empty() {
-            ResolvedCallArgs::SingleUnnamed(first_val)
-        } else {
-            let mut map = BTreeMap::new();
-            for f in named {
-                if map.contains_key(&f.name) {
-                    return Err(self.trap_error(
-                        format!("duplicate named argument `{}`", f.name),
-                        Some(f.span),
-                    ));
-                }
-                let v = self.eval_value(&f.value)?;
-                map.insert(f.name.clone(), v);
+        let mut unnamed_vals = Vec::with_capacity(1 + unnamed.len());
+        unnamed_vals.push(first_val);
+        for arg in unnamed {
+            unnamed_vals.push(self.eval_value(arg)?);
+        }
+        let mut map = BTreeMap::new();
+        for f in named {
+            if map.contains_key(&f.name) {
+                return Err(self.trap_error(
+                    format!("duplicate named argument `{}`", f.name),
+                    Some(f.span),
+                ));
             }
-            ResolvedCallArgs::LeadingUnnamed {
-                first: first_val,
-                named: map,
-            }
+            let v = self.eval_value(&f.value)?;
+            map.insert(f.name.clone(), v);
+        }
+        let resolved = ResolvedCallArgs::Positional {
+            unnamed: unnamed_vals,
+            named: map,
         };
         call::call_callable(self, &callee_val, resolved, Some(span))
     }
@@ -1847,10 +1856,16 @@ impl Evaluator {
             fields: field_map,
             predicate: pred_comp,
         });
-        let def = Rc::new(StructDef::standard(
+        let param_order: Vec<String> = slots
+            .iter()
+            .filter(|s| s.is_pos)
+            .map(|s| s.name.clone())
+            .collect();
+        let def = Rc::new(StructDef::standard_with_order(
             origin,
             shape,
             Rc::new(Record(defaults_map)),
+            param_order,
         ));
         Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
     }
@@ -1859,8 +1874,9 @@ impl Evaluator {
         &mut self,
         slots: &[ast::StructSlot],
         predicate: Option<&PredicateClause>,
-    ) -> Result<(Rc<Shape>, Rc<Record>), Signal> {
+    ) -> Result<(Rc<Shape>, Rc<Record>, Vec<String>), Signal> {
         let mut field_map = BTreeMap::new();
+        let mut param_order = Vec::new();
         for s in slots {
             if field_map.contains_key(&s.name) {
                 return Err(self.trap_error(
@@ -1871,6 +1887,9 @@ impl Evaluator {
             let c = self.eval_value(&s.constraint)?;
             sets::require_set(self, &c, Some(s.constraint.span))?;
             field_map.insert(s.name.clone(), c);
+            if s.is_pos {
+                param_order.push(s.name.clone());
+            }
         }
         let mut defaults_map = BTreeMap::new();
         for s in slots {
@@ -1887,7 +1906,7 @@ impl Evaluator {
             fields: field_map,
             predicate: pred_comp,
         });
-        Ok((shape, Rc::new(Record(defaults_map))))
+        Ok((shape, Rc::new(Record(defaults_map)), param_order))
     }
 
     fn is_behavioral_callable_constraint(&self, c: &Value) -> bool {
@@ -1923,8 +1942,10 @@ impl Evaluator {
         let pd = comp
             .try_param_defaults()
             .unwrap_or_else(|| Rc::new(Record::empty()));
+        let po = comp.try_param_order().unwrap_or_default();
         let base_sig = Value::Signature(Rc::new(Signature {
             input: ps.clone(),
+            param_order: po.clone(),
             result: Some(result_constraint.clone()),
         }));
         if pd.0.is_empty() || ps.predicate.is_some() {
@@ -1939,11 +1960,18 @@ impl Evaluator {
         if required_fields.len() == ps.fields.len() {
             return base_sig;
         }
+        // Longest prefix of `po` whose labels all belong to `required_fields`.
+        let req_order: Vec<String> = po
+            .iter()
+            .take_while(|label| required_fields.contains_key(*label))
+            .cloned()
+            .collect();
         let req_sig = Value::Signature(Rc::new(Signature {
             input: Rc::new(Shape {
                 fields: required_fields,
                 predicate: None,
             }),
+            param_order: req_order,
             result: Some(result_constraint),
         }));
         Value::ComposedSet(Rc::new(ComposedSet::Intersection(base_sig, req_sig)))
@@ -1971,7 +1999,7 @@ impl Evaluator {
         }
 
         enum Phase1Desc {
-            Struct(Rc<Shape>, Rc<Record>),
+            Struct(Rc<Shape>, Rc<Record>, Vec<String>),
             Lambda(Option<Value>, Rc<crate::model::Computation>),
             Set(Option<Value>, Value),
         }
@@ -2101,9 +2129,9 @@ impl Evaluator {
                             else {
                                 unreachable!()
                             };
-                            let (shape, defaults) =
+                            let (shape, defaults, param_order) =
                                 self.eval_struct_descriptor_unvalidated(slots, predicate.as_ref())?;
-                            descs.push(Phase1Desc::Struct(shape, defaults));
+                            descs.push(Phase1Desc::Struct(shape, defaults, param_order));
                         }
                         EntryKind::Set => {
                             let c_val = match &entry.constraint {
@@ -2160,8 +2188,8 @@ impl Evaluator {
             // 3. Phase 2 — Resolve and validate structs and sets.
             for (knot, desc) in knots.iter().zip(descs.iter()) {
                 match (knot, desc) {
-                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults)) => {
-                        def.resolve_recursive(shape.clone(), defaults.clone());
+                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults, param_order)) => {
+                        def.resolve_recursive(shape.clone(), defaults.clone(), param_order.clone());
                     }
                     (KnotHandle::Set(rs), Phase1Desc::Set(_, target)) => {
                         rs.resolve(target.clone());
@@ -2172,7 +2200,7 @@ impl Evaluator {
 
             for ((entry, knot), desc) in entries.iter().zip(knots.iter()).zip(descs.iter()) {
                 match (knot, desc) {
-                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults)) => {
+                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults, _)) => {
                         def.set_validating(true);
                         let val_res: Result<(), Signal> = (|| {
                             for (slot_name, d_val) in &defaults.0 {
@@ -2349,10 +2377,16 @@ impl Evaluator {
             fields: field_map,
             predicate: pred_comp,
         });
+        let param_order: Vec<String> = params
+            .iter()
+            .filter(|p| p.is_pos)
+            .map(|p| p.name.clone())
+            .collect();
         let comp = Rc::new(crate::model::Computation::UserLambda {
             origin,
             param_space,
             param_defaults: Rc::new(Record(defaults_map)),
+            param_order,
             param_names,
             captures,
             result_constraint: evaluated_result_constraint,
@@ -2369,6 +2403,7 @@ impl Evaluator {
         result: Option<&Expr>,
     ) -> EvalResult {
         let mut field_map = BTreeMap::new();
+        let mut param_order = Vec::new();
         for p in params {
             if field_map.contains_key(&p.name) {
                 return Err(self.trap_error(
@@ -2385,6 +2420,9 @@ impl Evaluator {
                 None => Value::UniversalSet,
             };
             field_map.insert(p.name.clone(), c);
+            if p.is_pos {
+                param_order.push(p.name.clone());
+            }
         }
         let pred_comp = match param_predicate {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
@@ -2403,6 +2441,7 @@ impl Evaluator {
                 fields: field_map,
                 predicate: pred_comp,
             }),
+            param_order,
             result: res_val,
         }))))
     }

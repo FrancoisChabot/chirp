@@ -1031,17 +1031,12 @@ impl<'a> Parser<'a> {
             let rhs = self.parse_union()?;
             let span = lhs.span.merge(rhs.span);
             let rhs_span = rhs.span;
-            let (callee, named, is_call_form) = match rhs.kind {
+            let (callee, unnamed, named, is_call_form) = match rhs.kind {
                 ExprKind::Call { callee, args } if callee.span.start == rhs_span.start => {
                     match args {
-                        CallArgs::Empty => (callee, Vec::new(), true),
-                        CallArgs::Named(fields) => (callee, fields, true),
-                        CallArgs::Single(_) | CallArgs::LeadingUnnamed { .. } => {
-                            return Err(Trap::error(
-                                "cannot supply an unnamed argument on the right-hand side of `|>`",
-                                Some(rhs_span),
-                            ));
-                        }
+                        CallArgs::Empty => (callee, Vec::new(), Vec::new(), true),
+                        CallArgs::Named(fields) => (callee, Vec::new(), fields, true),
+                        CallArgs::Positional { unnamed, named } => (callee, unnamed, named, true),
                         CallArgs::Spread { .. } => {
                             return Err(Trap::error(
                                 "cannot combine `|>` with a record spread",
@@ -1050,13 +1045,14 @@ impl<'a> Parser<'a> {
                         }
                     }
                 }
-                _ => (Box::new(rhs), Vec::new(), false),
+                _ => (Box::new(rhs), Vec::new(), Vec::new(), false),
             };
             lhs = Expr {
                 span,
                 kind: ExprKind::Pipe {
                     lhs: Box::new(lhs),
                     callee,
+                    unnamed,
                     named,
                     is_call_form,
                 },
@@ -1328,31 +1324,37 @@ impl<'a> Parser<'a> {
             let end = self.expect(&TokenKind::RParen)?;
             Ok((CallArgs::Named(fields), end))
         } else {
-            let arg = self.parse_expression()?;
-            if self.eat(&TokenKind::Comma) && !self.at(&TokenKind::RParen) {
-                let mut fields = Vec::new();
-                while !self.at(&TokenKind::RParen) {
-                    let (name, name_sp) = self.expect_argument_label()?;
-                    self.expect(&TokenKind::Eq)?;
-                    let value = self.parse_expression()?;
-                    let span = name_sp.merge(value.span);
-                    fields.push(FieldAssign { span, name, value });
-                    if !self.eat(&TokenKind::Comma) {
-                        break;
-                    }
+            let mut unnamed = Vec::new();
+            let mut named = Vec::new();
+            while !self.at(&TokenKind::RParen) {
+                if self.at(&TokenKind::DotDotDot) {
+                    return Err(Trap::error(
+                        "cannot combine positional arguments with a record spread",
+                        Some(self.peek().span),
+                    ));
                 }
-                let end = self.expect(&TokenKind::RParen)?;
-                Ok((
-                    CallArgs::LeadingUnnamed {
-                        first: Box::new(arg),
-                        named: fields,
-                    },
-                    end,
-                ))
-            } else {
-                let end = self.expect(&TokenKind::RParen)?;
-                Ok((CallArgs::Single(Box::new(arg)), end))
+                if Self::is_argument_label(self.peek_kind())
+                    && matches!(self.peek_n(1).kind, TokenKind::Eq)
+                {
+                    while !self.at(&TokenKind::RParen) {
+                        let (name, name_sp) = self.expect_argument_label()?;
+                        self.expect(&TokenKind::Eq)?;
+                        let value = self.parse_expression()?;
+                        let span = name_sp.merge(value.span);
+                        named.push(FieldAssign { span, name, value });
+                        if !self.eat(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    break;
+                }
+                unnamed.push(self.parse_expression()?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
             }
+            let end = self.expect(&TokenKind::RParen)?;
+            Ok((CallArgs::Positional { unnamed, named }, end))
         }
     }
 
@@ -1472,6 +1474,13 @@ impl<'a> Parser<'a> {
                         Some(self.peek().span),
                     ));
                 }
+                let pos_sp = if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "pos")
+                    && matches!(self.peek_n(1).kind, TokenKind::Ident(_))
+                {
+                    Some(self.bump().span)
+                } else {
+                    None
+                };
                 let (name, name_sp) = self.expect_ident()?;
                 let constraint = if self.eat(&TokenKind::Colon) {
                     Some(self.parse_expression()?)
@@ -1483,13 +1492,15 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
+                let start_sp = pos_sp.unwrap_or(name_sp);
                 let end_sp = default
                     .as_ref()
                     .map(|e| e.span)
                     .or_else(|| constraint.as_ref().map(|e| e.span))
                     .unwrap_or(name_sp);
                 params.push(LambdaParam {
-                    span: name_sp.merge(end_sp),
+                    span: start_sp.merge(end_sp),
+                    is_pos: pos_sp.is_some(),
                     name,
                     constraint,
                     default,
@@ -1562,6 +1573,13 @@ impl<'a> Parser<'a> {
                         Some(self.peek().span),
                     ));
                 }
+                let pos_sp = if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "pos")
+                    && matches!(self.peek_n(1).kind, TokenKind::Ident(_))
+                {
+                    Some(self.bump().span)
+                } else {
+                    None
+                };
                 let (name, name_sp) = self.expect_ident()?;
                 let constraint = if self.eat(&TokenKind::Colon) {
                     Some(self.parse_expression()?)
@@ -1574,9 +1592,11 @@ impl<'a> Parser<'a> {
                         Some(self.peek().span),
                     ));
                 }
+                let start_sp = pos_sp.unwrap_or(name_sp);
                 let end_sp = constraint.as_ref().map(|e| e.span).unwrap_or(name_sp);
                 params.push(SignatureParam {
-                    span: name_sp.merge(end_sp),
+                    span: start_sp.merge(end_sp),
+                    is_pos: pos_sp.is_some(),
                     name,
                     constraint,
                 });
@@ -1750,6 +1770,13 @@ impl<'a> Parser<'a> {
                 predicate = Some(self.parse_predicate_clause()?);
                 break;
             }
+            let pos_sp = if matches!(self.peek_kind(), TokenKind::Ident(s) if s == "pos")
+                && matches!(self.peek_n(1).kind, TokenKind::Ident(_))
+            {
+                Some(self.bump().span)
+            } else {
+                None
+            };
             let (name, name_sp) = self.expect_ident()?;
             self.expect(&TokenKind::Colon)?;
             let constraint = self.parse_expression()?;
@@ -1758,9 +1785,11 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
+            let start_sp = pos_sp.unwrap_or(name_sp);
             let end_sp = default.as_ref().map(|e| e.span).unwrap_or(constraint.span);
             slots.push(StructSlot {
-                span: name_sp.merge(end_sp),
+                span: start_sp.merge(end_sp),
+                is_pos: pos_sp.is_some(),
                 name,
                 constraint,
                 default,
@@ -2184,12 +2213,13 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
             expr_has_targeted_value_break(callee, label)
                 || match args {
                     CallArgs::Empty => false,
-                    CallArgs::Single(e) => expr_has_targeted_value_break(e, label),
                     CallArgs::Named(fs) => fs
                         .iter()
                         .any(|f| expr_has_targeted_value_break(&f.value, label)),
-                    CallArgs::LeadingUnnamed { first, named } => {
-                        expr_has_targeted_value_break(first, label)
+                    CallArgs::Positional { unnamed, named } => {
+                        unnamed
+                            .iter()
+                            .any(|e| expr_has_targeted_value_break(e, label))
                             || named
                                 .iter()
                                 .any(|f| expr_has_targeted_value_break(&f.value, label))
@@ -2203,10 +2233,17 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
                 }
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             expr_has_targeted_value_break(lhs, label)
                 || expr_has_targeted_value_break(callee, label)
+                || unnamed
+                    .iter()
+                    .any(|e| expr_has_targeted_value_break(e, label))
                 || named
                     .iter()
                     .any(|f| expr_has_targeted_value_break(&f.value, label))

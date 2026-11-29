@@ -3,14 +3,14 @@ let group = mutual {
     f = fn(): int {
         return 1;
     },
-    g = fn(flag: bool): int {
+    g = fn(pos flag: bool): int {
         if (flag) {
             return 10;
         } else {
             return 20;
         }
     },
-    h = fn(n: int): int {
+    h = fn(pos n: int): int {
         if (n == 0) {
             return 0;
         }

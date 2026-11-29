@@ -1,13 +1,36 @@
+// Custom `_Callable` with default empty `param_order` (named-only calls).
+let NamedAdder = struct { base: int };
+
+_implement(
+    trait=_Callable,
+    on=NamedAdder,
+    impl=_interface_of(_Callable)(NamedAdder)(
+        param_space = fn(pos self: NamedAdder) => has { x: int, y: int },
+        param_defaults = fn(pos self: NamedAdder) => { y = 0 },
+        result_space = fn(pos self: NamedAdder, params: _Set) => int,
+        invoke = fn(pos self: NamedAdder, params) => self.base + params.x + params.y,
+    )
+);
+
+let named10 = NamedAdder(base = 10);
+_expect(named10 ∈ _Callable);
+_expect(named10(x=5) == 15);
+_expect(named10(x=5, y=3) == 18);
+_expect(named10 ∈ fn((x: u8) -> int));
+_expect(named10 ∉ fn((pos x: u8) -> int));
+
+// Custom `_Callable` with explicit `param_order` supporting positional calls.
 let Adder = struct { base: int };
 
 _implement(
     trait=_Callable,
     on=Adder,
     impl=_interface_of(_Callable)(Adder)(
-        param_space = fn(self: Adder) => has { x: int, y: int },
-        param_defaults = fn(self: Adder) => { y = 0 },
-        result_space = fn(self: Adder, params: _Set) => int,
-        invoke = fn(self: Adder, params) => self.base + params.x + params.y,
+        param_space = fn(pos self: Adder) => has { x: int, y: int },
+        param_defaults = fn(pos self: Adder) => { y = 0 },
+        param_order = fn(pos self: Adder) => [.x],
+        result_space = fn(pos self: Adder, params: _Set) => int,
+        invoke = fn(pos self: Adder, params) => self.base + params.x + params.y,
     )
 );
 
@@ -16,4 +39,5 @@ _expect(add10 ∈ _Callable);
 _expect(add10(5) == 15);
 _expect(add10(x=5, y=3) == 18);
 _expect(add10(y=4, x=2) == 16);
+_expect(add10 ∈ fn((pos x: u8) -> int));
 _expect(add10 ∈ fn((x: u8) -> int));

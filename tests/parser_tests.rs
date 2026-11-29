@@ -1032,9 +1032,9 @@ fn leading_unnamed_args_and_pipe_operator() {
         StmtKind::Let { init, .. } => assert!(matches!(
             &init.kind,
             ExprKind::Call {
-                args: chirp::syntax::ast::CallArgs::LeadingUnnamed { named, .. },
+                args: chirp::syntax::ast::CallArgs::Positional { unnamed, named },
                 ..
-            } if named.len() == 2
+            } if unnamed.len() == 1 && named.len() == 2
         )),
         other => panic!("expected let a, got {other:?}"),
     }
@@ -1105,12 +1105,17 @@ fn leading_unnamed_args_and_pipe_operator() {
         other => panic!("expected let h, got {other:?}"),
     }
 
+    // Multi-positional calls and piped multi-positional calls are valid
+    let _ = parse_src("f(1, 2);");
+    let _ = parse_src("x |> f(y);");
+    let _ = parse_src("x |> f(y, k=v);");
+    let _ = parse_src("let add(pos a: int, pos b: int): int => a + b;");
+    let _ = parse_src("let Box = struct { pos value: int };");
+    let _ = parse_src("let f(pos: int) => pos;");
+
     // Rejected forms
-    assert_parse_fails("f(1, 2);");
     assert_parse_fails("f(x=1, 2);");
     assert_parse_fails("f(1, ...r);");
-    assert_parse_fails("x |> f(y);");
-    assert_parse_fails("x |> f(y, k=v);");
     assert_parse_fails("x |> f(...r);");
     assert_parse_fails("x |> f(...r, k=v);");
 }

@@ -172,22 +172,26 @@ If `belongs_range` yields `{b}`, every such test that completes normally yields 
 
 A *callable* is a *value* whose *nature* *implements* the *callable trait*. The *callable trait* is a fixed, non-overridable intrinsic *value* available before bootstrap, with built-in *implementations* for `_lambda` and `_nature`. Those built-in *implementations* MUST NOT be overridden. User-defined *natures* MAY *implement* the *callable trait* through `_implement`. The *callable trait* generalizes *invocation* beyond *computations* (for example, to *natures* acting as constructors or user-defined callable *struct-values*).
 
-The *callable trait* requires four operations:
+The *callable trait* requires five operations:
 
 - `param_space`:
   - MUST be a *pure* *value producer*.
-  - Takes the *callable*.
+  - Takes the *callable* (`pos self`).
   - Yields a *shape* (the *callable*'s *parameter space*).
 - `param_defaults`:
   - MUST be a *pure* *value producer*.
-  - Takes the *callable*.
+  - Takes the *callable* (`pos self`).
   - Yields a *record* (the *callable*'s *parameter defaults*). Every key MUST name a declared field of `param_space`, and its *value* MUST *belong* to that field's *constraint*.
+- `param_order`:
+  - MUST be a *pure* *value producer* (with default `fn(pos self: Self) => []` on `_Callable`'s interface).
+  - Takes the *callable* (`pos self`).
+  - Yields a `_seq` of distinct `_label` values (`_seq_of(_label)`), each naming a declared field of `param_space`, defining the *callable*'s *positional order*. Its result MUST remain the *same* across *permitted extensions* of the *trait registry*.
 - `result_space`:
   - MUST be a *pure* *value producer*.
-  - Takes the *callable* and a *set* `P` of candidate *arguments* (a *subset* of its *parameter space*).
+  - Takes the *callable* (`pos self`) and a *set* `P` of candidate *arguments* (`params`, a *subset* of its *parameter space*).
   - Yields a *set* (the *callable*'s *value-range* over `P`).
 - `invoke`:
-  - Takes the *callable* and an *argument* *belonging* to `param_space`.
+  - Takes the *callable* (`pos self`) and an *argument* (`params`) *belonging* to `param_space`.
   - Executes the *callable*: it MAY produce *side-effects*, MAY diverge or **panic**, and on normal completion yields either exactly one *value* or no *value*.
 
 A program-supplied `result_space` has the [value-range **obligation**](#value-ranges) for every candidate set `P` within the *parameter space*.
@@ -376,16 +380,18 @@ A *signature* is a *set* of *callables* specifying the *calls* a caller may make
 
 - Every *signature* has:
   - An *input shape*, which MUST be a *shape*.
+  - A *positional order*, a `_seq` of distinct `_label` values whose names are declared in the *input shape* (`[]` when only named arguments are admitted).
   - An optional *result constraint*, which, when present, MUST be a *set*.
-- A *call* is admitted by a *signature* if and only if its argument *record* has the exact fields of the *input shape* (no missing fields and no additional fields) and *belongs* to that *input shape*.
+- A *call* is admitted by a *signature* if and only if resolving its positional and named arguments against the *signature*'s *positional order* yields a *record* with the exact fields of the *input shape* (no missing fields and no additional fields) that *belongs* to that *input shape*.
 - Mathematical belonging: a *value* `c` *belongs* to a *signature* if and only if:
   - Its *nature* *implements* the *callable trait*; and
   - For every argument *record* admitted by the *signature*, looking up `c`'s *parameter space* and *parameter defaults* and completing that *record* against them (see [Record completion](02_exec_model.md#record-completion)) both succeed (using `c`'s own defaults for any additional fields); and
-  - When the *input shape* declares exactly one field `k`, `c`'s *parameter space* and *parameter defaults* MUST resolve successfully in the entry registry state and either declare only `k` or declare `k` and additional fields with a default for every additional field and no default for `k`; and
+  - Whenever the *signature*'s *positional order* `O_sig` is non-empty, `c`'s *positional order* `O_c` resolves under strict registry stability and, after removing from `O_c` every field declared in the *signature*'s *input shape* that is absent from `O_sig`, `O_sig` is a prefix of the remaining sequence; and
   - If a *result constraint* `R` is present: for every such completed argument *record* `args`, every *invocation* of `c` with `args` that completes normally yields a *value* `v` and `v` *belongs* to `R`.
 - When no *result constraint* is present, a *callable* MAY yield any *value* or no *value* on normal completion.
 - Two *signatures* are the *same* if and only if:
   - Their *input shapes* are the *same*; and
+  - Their *positional orders* are the *same*; and
   - Both lack a *result constraint*, or both have one and their *result constraints* are the *same*.
 
 (For evaluating `belongs` on a *signature*, see [Establishing facts](02_exec_model.md#establishing-facts).)

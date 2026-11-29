@@ -6,17 +6,17 @@ let none = None.none;
 
 // 1. Single recursive computation: explicit signature, inline result constraint, control body, defaulted accumulator
 let fib = mutual {
-    fib : fn((n: u64) -> >=0) = fn(n: u64) =>
+    fib : fn((pos n: u64) -> >=0) = fn(pos n: u64) =>
         if (n <= 1) { n } else { fib(n - 1) + fib(n - 2) },
 }.fib;
 _expect(fib(0) == 0);
 _expect(fib(1) == 1);
 _expect(fib(10) == 55);
 _expect(_is_pure(fib));
-_expect(fib ∈ fn((n: u64) -> >=0));
+_expect(fib ∈ fn((pos n: u64) -> >=0));
 
 let fib_inline = mutual {
-    fib = fn(n: u64): >=0 {
+    fib = fn(pos n: u64): >=0 {
         if (n <= 1) { n } else { fib(n - 1) + fib(n - 2) }
     },
 }.fib;
@@ -24,8 +24,8 @@ _expect(fib_inline(8) == 21);
 _expect(_is_pure(fib_inline));
 
 let sum_acc = mutual {
-    sum_acc : fn((n: u32) -> int) ∩ fn((n: u32, acc: int) -> int) =
-        fn(n: u32, acc: int = 0) =>
+    sum_acc : fn((pos n: u32) -> int) ∩ fn((pos n: u32, acc: int) -> int) =
+        fn(pos n: u32, acc: int = 0) =>
             if (n == 0) { acc } else { sum_acc(n=n - 1, acc=acc + n) },
 }.sum_acc;
 _expect(sum_acc(5) == 15);
@@ -33,17 +33,17 @@ _expect(sum_acc(n=5, acc=10) == 25);
 
 // 2. Unannotated single-entry recursive lambda: single-step nature widening infers `int`
 let sum_unannotated = mutual {
-    sum = fn(n: u32) => if (n == 0) { 0 } else { n + sum(n - 1) },
+    sum = fn(pos n: u32) => if (n == 0) { 0 } else { n + sum(n - 1) },
 }.sum;
 _expect(sum_unannotated(10) == 55);
-_expect(sum_unannotated ∈ fn((n: u32) -> int));
+_expect(sum_unannotated ∈ fn((pos n: u32) -> int));
 _expect(_is_pure(sum_unannotated));
 
 // 3. Mutually recursive functions + coinductive purity
 let parity = mutual {
-    is_even : _pure_fn ∩ fn((n: u32) -> bool) = fn(n: u32) =>
+    is_even : _pure_fn ∩ fn((pos n: u32) -> bool) = fn(pos n: u32) =>
         if (n == 0) { true } else { is_odd(n - 1) },
-    is_odd : _pure_fn ∩ fn((n: u32) -> bool) = fn(n: u32) =>
+    is_odd : _pure_fn ∩ fn((pos n: u32) -> bool) = fn(pos n: u32) =>
         if (n == 0) { false } else { is_even(n - 1) },
 };
 _expect(parity.is_even(6));
@@ -54,7 +54,7 @@ _expect(_is_pure(parity.is_even));
 _expect(_is_pure(parity.is_odd));
 
 // 4. Parameterized recursive structs with defaults, callbacks, and sameness by origin & captures
-let List(of: _Set) => mutual {
+let List(pos of: _Set) => mutual {
     Node = struct {
         head: of,
         tail: Node ∪ None = none,
@@ -62,7 +62,7 @@ let List(of: _Set) => mutual {
     },
 }.Node;
 
-let ListAlt(of: _Set) => mutual {
+let ListAlt(pos of: _Set) => mutual {
     Node = struct {
         head: of,
         tail: Node ∪ None = none,
@@ -85,11 +85,11 @@ _expect(n2.tail == none);
 
 // 5. Passing unresolved knot to pure explicit-origin helper during Phase 1
 let box_origin = _mint_origin();
-let BoxOf(T: _Set) => _make_struct(
-    shape = _make_shape({ item = T }),
+let BoxOf(pos T: _Set) => _make_struct(
+    shape = _make_shape(fields = { item = T }),
     origin = box_origin,
 );
-let Tree(of: _Set) => mutual {
+let Tree(pos of: _Set) => mutual {
     Node = struct {
         value: of,
         boxed_next: BoxOf(Node) ∪ None = none,
@@ -130,13 +130,13 @@ _expect((fn(x: calc.Expr) => 0) ∈ fn((x: calc.Expr) -> int));
 // 7. Capture by value: mutating outer binding does not affect resolved group
 let mut cap_base: int = 100;
 let adder = mutual {
-    f = fn(n: u32): int => if (n == 0) { cap_base } else { f(n - 1) + 1 },
+    f = fn(pos n: u32): int => if (n == 0) { cap_base } else { f(n - 1) + 1 },
 }.f;
 cap_base = 999;
 _expect(adder(3) == 103);
 
 // 8. `rec` remains an ordinary user identifier
 let rec = { rec = 42 };
-let use_rec(rec: int) => rec + 1;
+let use_rec(pos rec: int) => rec + 1;
 _expect(rec.rec == 42);
 _expect(use_rec(rec.rec) == 43);

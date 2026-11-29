@@ -1,0 +1,107 @@
+// Explicit positional arguments (`pos`), pipes, struct slots, signatures, constructive factories, and `mutual` req_sig.
+
+// 1. Multi-positional, mixed (skipping reserved named fields), and named calls
+let pair(pos a: int, pos b: int) => { a = a, b = b };
+let add(pos a: int, pos b: int): int => a + b;
+let advance(pos cur: int, count: int = 1): int => cur + count;
+
+_expect(add(1, 2) == 3);
+_expect(pair(1, 2) == { a = 1, b = 2 });
+_expect(pair(1, a=0) == { a = 0, b = 1 });
+_expect(pair(b=2, a=1) == { a = 1, b = 2 });
+_expect(advance(10) == 11);
+_expect(advance(10, count=2) == 12);
+
+// 2. Piped multi-positional and mixed named calls
+_expect((1 |> pair(2)) == { a = 1, b = 2 });
+_expect((1 |> pair(a=0)) == { a = 0, b = 1 });
+_expect(1 |> add(2) == 3);
+_expect(10 |> advance(count=2) == 12);
+
+// 3. `pos` in struct declarations
+let Box = struct { pos value: int };
+_expect(Box(42) == Box(value=42));
+_expect(Box(42).value == 42);
+
+let Pair = struct { pos first: int, pos second: int, tag: string = "ok" };
+let p1 = Pair(10, 20);
+_expect(p1.first == 10 && p1.second == 20 && p1.tag == "ok");
+let p2 = Pair(20, first=10, tag="custom");
+_expect(p2.first == 10 && p2.second == 20 && p2.tag == "custom");
+
+// 4. Contextual `pos` as parameter, slot, and binding identifier
+let f(pos: int) => pos;
+_expect(f(pos=7) == 7);
+let f_pos(pos pos: int) => pos;
+_expect(f_pos(9) == 9);
+_expect(f_pos(pos=9) == 9);
+
+let PosHolder = struct { pos: int };
+_expect(PosHolder(pos=3).pos == 3);
+let PosSlot = struct { pos pos: int };
+_expect(PosSlot(5).pos == 5);
+_expect(PosSlot(pos=5).pos == 5);
+
+// 5. Signature belonging with positional orders
+let ab_fn = fn(pos a: int, pos b: int): int => a - b;
+let ba_fn = fn(pos b: int, pos a: int): int => a - b;
+let abc_fn = fn(pos a: int, pos b: int, pos c: int = 0): int => a + b + c;
+let named_ab = fn(a: int, b: int): int => a + b;
+
+_expect(ab_fn ∈ fn((pos a: int, pos b: int) -> int));
+_expect(ba_fn ∉ fn((pos a: int, pos b: int) -> int));
+_expect(abc_fn ∈ fn((pos a: int, pos b: int) -> int));
+_expect(named_ab ∉ fn((pos a: int, pos b: int) -> int));
+_expect(named_ab ∈ fn((a: int, b: int) -> int));
+
+// Signature with order `[a]` over `{a, b}` accepts callable ordered `[b, a]`
+// because `b` is named-only in the signature and thus always reserved by name.
+_expect(ba_fn ∈ fn((pos a: int, b: int) -> int));
+_expect(ab_fn ∈ fn((pos a: int, b: int) -> int));
+
+// Empty signature order skips `param_order` lookup even on a custom `_Callable` whose `param_order` panics.
+let BadOrder = struct { v: int };
+impl _Callable for BadOrder {
+    param_space(pos self: BadOrder) => has { x: int },
+    param_defaults(pos self: BadOrder) => _empty_record,
+    param_order(pos self: BadOrder) => _panic("param_order should not be called"),
+    result_space(pos self: BadOrder, params: _Set) => int,
+    invoke(pos self: BadOrder, params) => self.v + params.x,
+}
+let bad = BadOrder(v=1);
+_expect(bad ∈ fn((x: int) -> int));
+_expect(bad(x=4) == 5);
+
+// Signature sameness includes positional order
+_expect(fn((pos a: int, pos b: int) -> int) != fn((pos b: int, pos a: int) -> int));
+_expect(fn((pos a: int, pos b: int) -> int) != fn((a: int, b: int) -> int));
+
+// 6. Constructive factories with `order=[.a, .b]`
+let ab_shape = has { a: int, b: int };
+let MadeStruct = _make_struct(shape=ab_shape, order=[.a, .b]);
+let ms = MadeStruct(3, 4);
+_expect(ms.a == 3 && ms.b == 4);
+_expect(MadeStruct(4, a=3) == ms);
+
+let made_sig = _make_signature(input=ab_shape, order=[.a, .b], result=int);
+_expect(made_sig == fn((pos a: int, pos b: int) -> int));
+_expect(ab_fn ∈ made_sig);
+_expect(ba_fn ∉ made_sig);
+
+let made_proc = _make_procedure_signature(input=ab_shape, order=[.a, .b]);
+_expect(made_proc == fn((pos a: int, pos b: int)));
+_expect(ab_fn ∈ made_proc);
+_expect(ba_fn ∉ made_proc);
+
+// 7. `mutual` Phase 3 `req_sig` longest-prefix rule
+let group = mutual {
+    f = fn(pos x: int = 0, pos y: int): int =>
+        if (y <= 0) { x } else { f(x, y - 1) },
+    g = fn(pos x: int, pos y: int = 0): int =>
+        if (x <= 0) { y } else { g(x - 1) },
+};
+_expect(group.f(10, 3) == 10);
+_expect(group.f(y=3) == 0);
+_expect(group.g(4) == 0);
+_expect(group.g(0, 7) == 7);
+_expect(group.g(4, 7) == 0);

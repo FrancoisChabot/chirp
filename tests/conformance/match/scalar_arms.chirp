@@ -5,13 +5,13 @@ let TokenKind = enum { Let, Mod, Ident };
 let keyword = "let";
 let modifiers = {"pub", "mut", "final"};
 
-let classify_word(word: string): TokenKind match (word) {
+let classify_word(pos word: string): TokenKind match (word) {
     keyword   -> TokenKind.Let,
     modifiers => TokenKind.Mod,
     _any      => TokenKind.Ident,
 }
 
-let show_token(t: TokenKind): string match (t) {
+let show_token(pos t: TokenKind): string match (t) {
     TokenKind.Let   -> "let",
     TokenKind.Mod   -> "mod",
     TokenKind.Ident -> "id",
@@ -23,7 +23,7 @@ _print(show_token(classify_word("foo")));
 
 // Literal, binding, and parenthesized expression select the same arm.
 let two = 2;
-let kind_of(n: int): string match (n) {
+let kind_of(pos n: int): string match (n) {
     1       -> "one",
     two     -> "two",
     (1 + 2) -> "three",
@@ -44,7 +44,7 @@ _expect(res == "matched");
 
 // S -> body matches S itself by sameness; S => body matches values belonging to S.
 let small = {1, 2};
-let check_set(v): string match (v) {
+let check_set(pos v): string match (v) {
     small   -> "the set itself",
     small   => "member of small",
     {small} -> "unreachable",
@@ -66,7 +66,7 @@ _expect(out == "lparen");
 // Parenthesized arrow-bodied lambda selector and signature selector containing `->`.
 let make_inc() => fn(x: int) => x + 1;
 let f_sig = fn((x: int) -> int);
-let match_callable(v): string match (v) {
+let match_callable(pos v): string match (v) {
     (fn(x: int) => x + 1) -> "different_origin",
     make_inc()            -> "inc",
     fn((x: int) -> int)    -> "sig_val",
@@ -76,14 +76,14 @@ _expect(match_callable(make_inc()) == "inc");
 _expect(match_callable(f_sig) == "sig_val");
 
 // Exhaustiveness over finite constraint and refinement to singleton value-range.
-let classify_delim(ch: {'(', ')'}): string match (ch) {
+let classify_delim(pos ch: {'(', ')'}): string match (ch) {
     '(' -> "open",
     ')' -> "close",
 }
 _expect(classify_delim('(') == "open");
 _expect(classify_delim(')') == "close");
 
-let refine_test(v: int): int {
+let refine_test(pos v: int): int {
     match (v) {
         7 -> do {
             let mut narrowed: {7} = v;

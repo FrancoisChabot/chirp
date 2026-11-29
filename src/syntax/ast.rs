@@ -186,10 +186,9 @@ pub struct FieldAssign {
 #[derive(Debug, Clone)]
 pub enum CallArgs {
     Empty,
-    Single(Box<Expr>),
     Named(Vec<FieldAssign>),
-    LeadingUnnamed {
-        first: Box<Expr>,
+    Positional {
+        unnamed: Vec<Expr>,
         named: Vec<FieldAssign>,
     },
     Spread {
@@ -209,6 +208,7 @@ pub struct PredicateClause {
 #[derive(Debug, Clone)]
 pub struct StructSlot {
     pub span: Span,
+    pub is_pos: bool,
     pub name: String,
     pub constraint: Expr,
     pub default: Option<Expr>,
@@ -224,6 +224,7 @@ pub struct ShapeField {
 #[derive(Debug, Clone)]
 pub struct LambdaParam {
     pub span: Span,
+    pub is_pos: bool,
     pub name: String,
     pub constraint: Option<Expr>,
     pub default: Option<Expr>,
@@ -232,6 +233,7 @@ pub struct LambdaParam {
 #[derive(Debug, Clone)]
 pub struct SignatureParam {
     pub span: Span,
+    pub is_pos: bool,
     pub name: String,
     pub constraint: Option<Expr>,
 }
@@ -293,6 +295,7 @@ pub enum ExprKind {
     Pipe {
         lhs: Box<Expr>,
         callee: Box<Expr>,
+        unnamed: Vec<Expr>,
         named: Vec<FieldAssign>,
         is_call_form: bool,
     },
@@ -581,11 +584,6 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                     indent(depth + 1, out);
                     out.push_str("args: ()\n");
                 }
-                CallArgs::Single(e) => {
-                    indent(depth + 1, out);
-                    out.push_str("single_arg:\n");
-                    dump_expr(e, depth + 2, out);
-                }
                 CallArgs::Named(fields) => {
                     for f in fields {
                         indent(depth + 1, out);
@@ -593,10 +591,12 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
-                CallArgs::LeadingUnnamed { first, named } => {
-                    indent(depth + 1, out);
-                    out.push_str("leading_arg:\n");
-                    dump_expr(first, depth + 2, out);
+                CallArgs::Positional { unnamed, named } => {
+                    for arg in unnamed {
+                        indent(depth + 1, out);
+                        out.push_str("pos_arg:\n");
+                        dump_expr(arg, depth + 2, out);
+                    }
                     for f in named {
                         indent(depth + 1, out);
                         out.push_str(&format!("{} =\n", f.name));
@@ -618,6 +618,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
         ExprKind::Pipe {
             lhs,
             callee,
+            unnamed,
             named,
             is_call_form,
         } => {
@@ -628,6 +629,11 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             });
             dump_expr(lhs, depth + 1, out);
             dump_expr(callee, depth + 1, out);
+            for arg in unnamed {
+                indent(depth + 1, out);
+                out.push_str("pos_arg:\n");
+                dump_expr(arg, depth + 2, out);
+            }
             for f in named {
                 indent(depth + 1, out);
                 out.push_str(&format!("{} =\n", f.name));

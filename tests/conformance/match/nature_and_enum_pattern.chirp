@@ -1,6 +1,6 @@
 let Color = enum { Red, Green, Blue };
 
-let describe(v) => match (v) {
+let describe(pos v) => match (v) {
     {Color.Red} => "red",
     Color => "other color",
     int => "integer",

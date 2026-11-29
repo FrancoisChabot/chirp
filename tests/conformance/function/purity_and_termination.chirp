@@ -1,7 +1,7 @@
 _expect(_is_pure(fn(x: int) => x + 1));
 _expect(_is_terminating(fn(x: int) => x + 1));
 
-let pure_double: _pure_fn = fn(x: int) => do {
+let pure_double: _pure_fn = fn(pos x: int) => do {
     let mut local: int = x;
     local = local * 2;
     local

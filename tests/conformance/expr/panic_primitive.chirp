@@ -15,14 +15,14 @@ _expect(_panic ∈ fn((message: string) -> int));
 _expect(_panic ∈ fn(() -> string));
 
 // Usable in value-producing branches without widening surrounding constraints
-let choose(c: bool): int => if (c) { 12 } else { _panic("nope") };
+let choose(pos c: bool): int => if (c) { 12 } else { _panic("nope") };
 _expect(choose(true) == 12);
 
 let abort(): {} => _panic();
-let pick(c: bool): string => if (c) { "ok" } else { abort() };
+let pick(pos c: bool): string => if (c) { "ok" } else { abort() };
 _expect(pick(true) == "ok");
 
 // Pure helpers may call `_panic`
-let non_neg(x: int): int => if (x >= 0) { x } else { _panic("negative") };
+let non_neg(pos x: int): int => if (x >= 0) { x } else { _panic("negative") };
 _expect(_is_pure(non_neg));
 _expect(non_neg(5) == 5);

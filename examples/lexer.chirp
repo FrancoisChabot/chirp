@@ -34,7 +34,7 @@ let at_eof = str.Iter \ @_any;
 // Pure, bounds-safe lookahead sets over read-only string iterators.
 let comment_start = { it: str.Iter ∩ @=='/' | (it + 1) ∈ @=='/' };
 
-let starts_with(prefix: string): _Set =>
+let starts_with(pos prefix: string): _Set =>
     { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
 
 // ============================================================================
@@ -167,7 +167,7 @@ let emit_error(
 // Whitespace and line comments
 // ============================================================================
 
-let skip_trivia(initial: str.Iter): str.Iter {
+let skip_trivia(pos initial: str.Iter): str.Iter {
     let mut cur: str.Iter = initial;
 
     while (cur ∈ @_any) {
@@ -192,7 +192,7 @@ let skip_trivia(initial: str.Iter): str.Iter {
 // Word classification, numbers, and quoted literals
 // ============================================================================
 
-let classify_word(word: string): TokenKind match (word) {
+let classify_word(pos word: string): TokenKind match (word) {
     {"let"}       => TokenKind.Let,
     {"pub"}       => TokenKind.Pub,
     {"mut"}       => TokenKind.Mut,
@@ -216,7 +216,7 @@ let classify_word(word: string): TokenKind match (word) {
     _any          => TokenKind.Ident,
 }
 
-let scan_integer(start: str.Iter): StepOutcome {
+let scan_integer(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start;
     while (cur ∈ @ascii_digit) {
         cur = cur + 1;
@@ -238,7 +238,7 @@ let finish_word(
     emit(kind=kind, start=start, end=cur)
 }
 
-let scan_word(start: str.Iter): StepOutcome {
+let scan_word(pos start: str.Iter): StepOutcome {
     if (start ∈ @=='_') {
         let first = start + 1;
         if (first ∈ at_eof) {
@@ -327,7 +327,7 @@ let scan_escape(
     }
 }
 
-let scan_char_literal(start: str.Iter): StepOutcome {
+let scan_char_literal(pos start: str.Iter): StepOutcome {
     let cur1 = start + 1; // consume opening '\''
 
     let after_ch = match (cur1) {
@@ -369,7 +369,7 @@ let scan_char_literal(start: str.Iter): StepOutcome {
     }
 }
 
-let scan_string_literal(start: str.Iter): StepOutcome {
+let scan_string_literal(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start + 1; // consume opening '"'
     let mut outcome: StepOutcome ∪ {false} = false;
 
@@ -421,7 +421,7 @@ let scan_string_literal(start: str.Iter): StepOutcome {
 // Operator and delimiter dispatch (set-driven longest match on the iterator)
 // ============================================================================
 
-let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
+let simple_token_kind(pos ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
     {'('}  => TokenKind.LParen,
     {')'}  => TokenKind.RParen,
     {'['}  => TokenKind.LBracket,
@@ -441,7 +441,7 @@ let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
     {'≥'}  => TokenKind.Ge,
 }
 
-let scan_next(raw_cur: str.Iter): StepOutcome {
+let scan_next(pos raw_cur: str.Iter): StepOutcome {
     let cur = skip_trivia(raw_cur);
 
     match (cur) {

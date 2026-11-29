@@ -7,10 +7,10 @@ let delimiter_ch = {'(', ')', '{', '}', ',', ';', ':'};
 let at_eof       = str.Iter \ @_any;
 
 let comment_start = { it: str.Iter ∩ @{'/'} | (it + 1) ∈ @{'/'} };
-let starts_with(prefix: string) =>
+let starts_with(pos prefix: string) =>
     { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
 
-let classify(cur: str.Iter) => match (cur) {
+let classify(pos cur: str.Iter) => match (cur) {
     at_eof             => "eof",
     @whitespace        => "ws",
     comment_start      => "comment",
@@ -21,7 +21,7 @@ let classify(cur: str.Iter) => match (cur) {
     _any               => "other",
 };
 
-let read_digits(start: str.Iter) => do {
+let read_digits(pos start: str.Iter) => do {
     let mut cur: str.Iter = start;
     while (cur ∈ @ascii_digit) {
         cur = cur + 1;

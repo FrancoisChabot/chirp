@@ -68,6 +68,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::SeqOfSet(x), Value::SeqOfSet(y)) => same(&x.0, &y.0),
         (Value::Signature(x), Value::Signature(y)) => {
             same_shape(&x.input, &y.input)
+                && x.param_order == y.param_order
                 && match (&x.result, &y.result) {
                     (None, None) => true,
                     (Some(ra), Some(rb)) => same(ra, rb),
@@ -134,13 +135,15 @@ pub fn same_struct_def(a: &StructDef, b: &StructDef) -> bool {
                 origin: oa,
                 shape: sa,
                 defaults: da,
+                param_order: poa,
             },
             StructDef::Standard {
                 origin: ob,
                 shape: sb,
                 defaults: db,
+                param_order: pob,
             },
-        ) => oa == ob && same_shape(sa, sb) && same_record(da, db),
+        ) => oa == ob && same_shape(sa, sb) && same_record(da, db) && poa == pob,
         (StructDef::Recursive { key: ka, .. }, StructDef::Recursive { key: kb, .. }) => {
             same_recursive_key(ka, kb)
         }
@@ -201,6 +204,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 origin: oa,
                 param_space: psa,
                 param_defaults: pda,
+                param_order: poa,
                 captures: ca,
                 result_constraint: rca,
                 ..
@@ -209,6 +213,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 origin: ob,
                 param_space: psb,
                 param_defaults: pdb,
+                param_order: pob,
                 captures: cb,
                 result_constraint: rcb,
                 ..
@@ -217,6 +222,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
             oa == ob
                 && same_shape(psa, psb)
                 && same_record(pda, pdb)
+                && poa == pob
                 && ca.len() == cb.len()
                 && ca
                     .iter()
@@ -256,6 +262,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 origin: oa,
                 param_space: psa,
                 param_defaults: pda,
+                param_order: poa,
                 captures: ca,
             },
             Computation::Native {
@@ -263,6 +270,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 origin: ob,
                 param_space: psb,
                 param_defaults: pdb,
+                param_order: pob,
                 captures: cb,
             },
         ) => {
@@ -270,6 +278,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 && oa == ob
                 && same_shape(psa, psb)
                 && same_record(pda, pdb)
+                && poa == pob
                 && ca.len() == cb.len()
                 && ca.iter().zip(cb.iter()).all(|(va, vb)| same(va, vb))
         }
@@ -366,6 +375,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
         Value::Signature(cs) => {
             15u8.hash(state);
             hash_shape(&cs.input, state);
+            cs.param_order.hash(state);
             match &cs.result {
                 None => 0u8.hash(state),
                 Some(r) => {
@@ -493,11 +503,13 @@ fn hash_struct_def<H: Hasher>(s: &StructDef, state: &mut H) {
             origin,
             shape,
             defaults,
+            param_order,
         } => {
             0u8.hash(state);
             origin.hash(state);
             hash_shape(shape, state);
             hash_record(defaults, state);
+            param_order.hash(state);
         }
         StructDef::Recursive { key, .. } => {
             1u8.hash(state);
@@ -540,6 +552,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
         Computation::UserLambda {
             param_space,
             param_defaults,
+            param_order,
             captures,
             result_constraint,
             ..
@@ -547,6 +560,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             0u8.hash(state);
             hash_shape(param_space, state);
             hash_record(param_defaults, state);
+            param_order.hash(state);
             captures.len().hash(state);
             for (n, v) in captures {
                 n.hash(state);
@@ -577,6 +591,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             id,
             param_space,
             param_defaults,
+            param_order,
             captures,
             ..
         } => {
@@ -584,6 +599,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             id.hash(state);
             hash_shape(param_space, state);
             hash_record(param_defaults, state);
+            param_order.hash(state);
             captures.len().hash(state);
             for v in captures {
                 same_hash(v, state);

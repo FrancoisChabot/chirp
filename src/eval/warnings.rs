@@ -163,14 +163,15 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
             collect_assigned_vars_expr_deep(callee, out);
             match args {
                 CallArgs::Empty => {}
-                CallArgs::Single(e) => collect_assigned_vars_expr_deep(e, out),
                 CallArgs::Named(fields) => {
                     for f in fields {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
-                CallArgs::LeadingUnnamed { first, named } => {
-                    collect_assigned_vars_expr_deep(first, out);
+                CallArgs::Positional { unnamed, named } => {
+                    for arg in unnamed {
+                        collect_assigned_vars_expr_deep(arg, out);
+                    }
                     for f in named {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
@@ -184,10 +185,17 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
             }
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             collect_assigned_vars_expr_deep(lhs, out);
             collect_assigned_vars_expr_deep(callee, out);
+            for arg in unnamed {
+                collect_assigned_vars_expr_deep(arg, out);
+            }
             for f in named {
                 collect_assigned_vars_expr_deep(&f.value, out);
             }
@@ -415,11 +423,17 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 }
                 None => None,
             };
+            let param_order: Vec<String> = params
+                .iter()
+                .filter(|p| p.is_pos)
+                .map(|p| p.name.clone())
+                .collect();
             Some(Value::Signature(Rc::new(Signature {
                 input: Rc::new(Shape {
                     fields,
                     predicate: None,
                 }),
+                param_order,
                 result: res,
             })))
         }
@@ -1062,16 +1076,15 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             let callee_r = analyze_expr(eval, callee, env, depth - 1);
             match args {
                 CallArgs::Empty => {}
-                CallArgs::Single(e) => {
-                    let _ = analyze_expr(eval, e, env, depth - 1);
-                }
                 CallArgs::Named(fields) => {
                     for f in fields {
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
-                CallArgs::LeadingUnnamed { first, named } => {
-                    let _ = analyze_expr(eval, first, env, depth - 1);
+                CallArgs::Positional { unnamed, named } => {
+                    for arg in unnamed {
+                        let _ = analyze_expr(eval, arg, env, depth - 1);
+                    }
                     for f in named {
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
@@ -1112,10 +1125,17 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             Value::UniversalSet
         }
         ExprKind::Pipe {
-            lhs, callee, named, ..
+            lhs,
+            callee,
+            unnamed,
+            named,
+            ..
         } => {
             let _ = analyze_expr(eval, lhs, env, depth - 1);
             let callee_r = analyze_expr(eval, callee, env, depth - 1);
+            for arg in unnamed {
+                let _ = analyze_expr(eval, arg, env, depth - 1);
+            }
             for f in named {
                 let _ = analyze_expr(eval, &f.value, env, depth - 1);
             }

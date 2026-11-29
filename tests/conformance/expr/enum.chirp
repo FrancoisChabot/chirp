@@ -20,7 +20,7 @@ let OtherColor = enum { Red, Green, Blue };
 _expect(Color != OtherColor);
 _expect(Color.Red != OtherColor.Red);
 
-let get_name(c: Color) => match (c) {
+let get_name(pos c: Color) => match (c) {
     .Red => "red",
     {Color.Green} => "green",
     ==Color.Blue => "blue"
@@ -30,7 +30,7 @@ _expect(get_name(Color.Red) == "red");
 _expect(get_name(Color.Green) == "green");
 _expect(get_name(Color.Blue) == "blue");
 
-let is_color_variant(x) => match (x) {
+let is_color_variant(pos x) => match (x) {
     Color => true,
     _any => false
 };

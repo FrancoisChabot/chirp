@@ -54,7 +54,10 @@ pub enum NativeId {
     ComputeRangeProducers,
     ComputeLambdaParamSpace,
     ComputeLambdaParamDefaults,
+    ComputeLambdaParamOrder,
     ComputeLambdaResultSpace,
+    NaturesConstructionOrder,
+    CallableDefaultParamOrder,
     ComputeMakeSignature,
     ComputeMakeProcedureSignature,
 
@@ -156,7 +159,10 @@ impl NativeId {
             | NativeId::ComputeRangeProducers
             | NativeId::ComputeLambdaParamSpace
             | NativeId::ComputeLambdaParamDefaults
+            | NativeId::ComputeLambdaParamOrder
             | NativeId::ComputeLambdaResultSpace
+            | NativeId::NaturesConstructionOrder
+            | NativeId::CallableDefaultParamOrder
             | NativeId::ComputeMakeSignature
             | NativeId::ComputeMakeProcedureSignature
             | NativeId::IntrinsicSetInterfaceFactory
@@ -263,7 +269,10 @@ impl NativeId {
             NativeId::ComputeRangeProducers => "compute.range_producers",
             NativeId::ComputeLambdaParamSpace => "compute.lambda_param_space",
             NativeId::ComputeLambdaParamDefaults => "compute.lambda_param_defaults",
+            NativeId::ComputeLambdaParamOrder => "compute.lambda_param_order",
             NativeId::ComputeLambdaResultSpace => "compute.lambda_result_space",
+            NativeId::NaturesConstructionOrder => "natures.construction_order",
+            NativeId::CallableDefaultParamOrder => "callable.default_param_order",
             NativeId::ComputeMakeSignature => "_make_signature",
             NativeId::ComputeMakeProcedureSignature => "_make_procedure_signature",
             NativeId::IntrinsicSetInterfaceFactory => "intrinsic.set_interface_factory",
@@ -316,6 +325,7 @@ pub enum Computation {
         origin: OriginId,
         param_space: Rc<Shape>,
         param_defaults: Rc<Record>,
+        param_order: Vec<String>,
         param_names: Vec<String>,
         captures: Vec<(String, Value)>,
         result_constraint: Option<Box<Value>>,
@@ -332,6 +342,7 @@ pub enum Computation {
         origin: OriginId,
         param_space: Rc<Shape>,
         param_defaults: Rc<Record>,
+        param_order: Vec<String>,
         captures: Vec<Value>,
     },
     RecursiveKnot {
@@ -440,6 +451,17 @@ impl Computation {
         }
     }
 
+    pub fn try_param_order(&self) -> Option<Vec<String>> {
+        match self {
+            Computation::UserLambda { param_order, .. }
+            | Computation::Native { param_order, .. } => Some(param_order.clone()),
+            Computation::PredicateLambda { .. } => Some(Vec::new()),
+            Computation::RecursiveKnot { .. } => {
+                self.try_target().and_then(|t| t.try_param_order())
+            }
+        }
+    }
+
     pub fn result_constraint(&self) -> Option<Value> {
         match self {
             Computation::UserLambda {
@@ -492,6 +514,7 @@ fn try_upgrade_struct_def(def: &Rc<StructDef>) -> Option<Rc<StructDef>> {
             origin,
             shape,
             defaults,
+            param_order,
         } => {
             let us = try_upgrade_shape(shape);
             let ud = try_upgrade_record(defaults);
@@ -502,6 +525,7 @@ fn try_upgrade_struct_def(def: &Rc<StructDef>) -> Option<Rc<StructDef>> {
                 origin: *origin,
                 shape: us.unwrap_or_else(|| shape.clone()),
                 defaults: ud.unwrap_or_else(|| defaults.clone()),
+                param_order: param_order.clone(),
             }))
         }
         StructDef::Recursive { key, group, index } => {
@@ -603,6 +627,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
             origin,
             param_space,
             param_defaults,
+            param_order,
             param_names,
             captures,
             result_constraint,
@@ -619,6 +644,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 origin: *origin,
                 param_space: ups.unwrap_or_else(|| param_space.clone()),
                 param_defaults: upd.unwrap_or_else(|| param_defaults.clone()),
+                param_order: param_order.clone(),
                 param_names: param_names.clone(),
                 captures: ucaps.unwrap_or_else(|| captures.clone()),
                 result_constraint: urc.map(Box::new).or_else(|| result_constraint.clone()),
@@ -648,6 +674,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
             origin,
             param_space,
             param_defaults,
+            param_order,
             captures,
         } => {
             let ups = try_upgrade_shape(param_space);
@@ -670,6 +697,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 origin: *origin,
                 param_space: ups.unwrap_or_else(|| param_space.clone()),
                 param_defaults: upd.unwrap_or_else(|| param_defaults.clone()),
+                param_order: param_order.clone(),
                 captures: new_caps,
             }))
         }
@@ -769,6 +797,7 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
             }
             Some(Value::Signature(Rc::new(Signature {
                 input: ui.unwrap_or_else(|| sig.input.clone()),
+                param_order: sig.param_order.clone(),
                 result: ur.or_else(|| sig.result.clone()),
             })))
         }

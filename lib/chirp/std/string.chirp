@@ -1,8 +1,8 @@
 // Standard read-only string operations and iterators.
 
-let pub len(src: string): u64 => _str_len(src);
+let pub len(pos src: string): u64 => _str_len(src);
 
-let pub char_at(src: string, index: u64): char => src[index];
+let pub char_at(pos src: string, pos index: u64): char => src[index];
 
 let pub Iter = struct {
     src: string,
@@ -10,10 +10,10 @@ let pub Iter = struct {
     | pos <= len(src)
 };
 
-let pub begin(src: string): Iter => Iter(src=src, pos=0);
-let pub end(src: string): Iter => Iter(src=src, pos=len(src));
+let pub begin(pos src: string): Iter => Iter(src=src, pos=0);
+let pub end(pos src: string): Iter => Iter(src=src, pos=len(src));
 
-let pub advance(it: Iter, count: u64): Iter => do {
+let pub advance(pos it: Iter, count: u64): Iter => do {
     let n = len(it.src);
     let target = it.pos + count;
     Iter(
@@ -22,10 +22,10 @@ let pub advance(it: Iter, count: u64): Iter => do {
     )
 };
 
-let pub next(it: Iter): Iter => advance(it=it, count=1);
+let pub next(pos it: Iter): Iter => advance(it=it, count=1);
 
-let iter_can_deref(self: Iter): bool => self.pos < len(self.src);
-let iter_deref(self: Iter): char => char_at(src=self.src, index=self.pos);
+let iter_can_deref(pos self: Iter): bool => self.pos < len(self.src);
+let iter_deref(pos self: Iter): char => char_at(src=self.src, index=self.pos);
 
 _implement(
     trait=_Dereferenceable,
@@ -36,10 +36,10 @@ _implement(
     )
 );
 
-let iter_can_index(self: Iter, index): bool =>
+let iter_can_index(pos self: Iter, pos index): bool =>
     index ∈ u64 && self.pos + index < len(self.src);
 
-let iter_index(self: Iter, index): char =>
+let iter_index(pos self: Iter, pos index): char =>
     char_at(src=self.src, index=self.pos + index);
 
 _implement(
@@ -51,7 +51,7 @@ _implement(
     )
 );
 
-let iter_le(left: Iter, right: Iter): bool =>
+let iter_le(pos left: Iter, pos right: Iter): bool =>
     if (left.src == right.src) {
         left.pos <= right.pos
     } else {
@@ -71,11 +71,11 @@ _implement(
     on=Iter,
     impl=_interface_of(_Add)(Iter)(
         rhs_domain = u64,
-        add = fn(self: Iter, rhs: u64): Iter => advance(it=self, count=rhs),
+        add = fn(pos self: Iter, pos rhs: u64): Iter => advance(it=self, count=rhs),
     )
 );
 
-let pub has_prefix_at(it: Iter, prefix: string): bool => do {
+let pub has_prefix_at(pos it: Iter, pos prefix: string): bool => do {
     let plen = len(prefix);
     if (it.pos + plen > len(it.src)) {
         false
@@ -84,7 +84,7 @@ let pub has_prefix_at(it: Iter, prefix: string): bool => do {
     }
 };
 
-let is_valid_slice_range(r: _Set): bool => do {
+let is_valid_slice_range(pos r: _Set): bool => do {
     let b = _range_bounds(r);
     if (b.is_range && b.has_lower && b.lower_inclusive && b.has_upper && !b.upper_inclusive) {
         let lo = b.lower;
@@ -99,7 +99,7 @@ let is_valid_slice_range(r: _Set): bool => do {
     }
 };
 
-let pub slice_range(range: { r: _Set | is_valid_slice_range(r) }): string => do {
+let pub slice_range(pos range: { r: _Set | is_valid_slice_range(r) }): string => do {
     let b = _range_bounds(range);
     _str_slice(src=b.lower.src, start=b.lower.pos, end=b.upper.pos)
 };

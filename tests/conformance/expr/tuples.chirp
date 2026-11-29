@@ -39,7 +39,7 @@ _expect(row[2] == true);
 _expect(boxed[0][2] == true);
 _expect([42][0] == 42);
 
-let label(r: has [int, string, bool]): string => r[1];
+let label(pos r: has [int, string, bool]): string => r[1];
 _expect(label(row) == "yo");
 
 let pick(r: has [int, string, bool], i: {0, 1}): int ∪ string => r[i];
@@ -47,7 +47,7 @@ _expect(pick(r=row, i=0) == 1);
 _expect(pick(r=row, i=1) == "yo");
 
 // Match selectors
-let describe(value) => match (value) {
+let describe(pos value) => match (value) {
     {[1, "yo", true]} => "exact row",
     has [int, string, bool] => "another row",
     has [] => "empty",

@@ -5,8 +5,8 @@ _implement(
     trait=_Dereferenceable,
     on=Box,
     impl=_interface_of(_Dereferenceable)(Box)(
-        can_deref = fn(self: Box): bool => self.valid,
-        deref = fn(self: Box): int => self.val,
+        can_deref = fn(pos self: Box): bool => self.valid,
+        deref = fn(pos self: Box): int => self.val,
     )
 );
 

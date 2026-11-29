@@ -12,12 +12,58 @@ use crate::model::{
 #[derive(Debug, Clone)]
 pub enum ResolvedCallArgs {
     Empty,
-    SingleUnnamed(Value),
     Named(BTreeMap<String, Value>),
-    LeadingUnnamed {
-        first: Value,
+    Positional {
+        unnamed: Vec<Value>,
         named: BTreeMap<String, Value>,
     },
+}
+
+pub fn param_order_to_seq_value(order: &[String]) -> Value {
+    let items: Vec<Value> = order
+        .iter()
+        .map(|name| Value::LabelSet(Rc::new(crate::model::LabelSet(name.clone()))))
+        .collect();
+    Value::Seq(Rc::from(items))
+}
+
+pub fn parse_and_validate_param_order(
+    eval: &Evaluator,
+    val: &Value,
+    shape: &Shape,
+    context: &str,
+    span: Option<Span>,
+) -> Result<Vec<String>, Signal> {
+    let Value::Seq(items) = val else {
+        return Err(eval.trap_error(
+            format!("{context} must be a `_seq` of `_label` values, got {}", val.nature()),
+            span,
+        ));
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut order = Vec::with_capacity(items.len());
+    for item in items.iter() {
+        let Value::LabelSet(ls) = item else {
+            return Err(eval.trap_error(
+                format!("{context} elements must be `_label` values, got {}", item.nature()),
+                span,
+            ));
+        };
+        if !seen.insert(ls.0.clone()) {
+            return Err(eval.trap_error(
+                format!("duplicate label `.{}` in {context}", ls.0),
+                span,
+            ));
+        }
+        if !shape.fields.contains_key(&ls.0) {
+            return Err(eval.trap_error(
+                format!("label `.{}` in {context} is not a declared field of the parameter space", ls.0),
+                span,
+            ));
+        }
+        order.push(ls.0.clone());
+    }
+    Ok(order)
 }
 
 /// Completes `supplied` against `shape` and `defaults` under strict registry stability (`02_exec_model.md`).
@@ -233,7 +279,88 @@ pub fn construction_defaults_record(
     }
 }
 
-/// Calls `callee` with `args` (empty, single unnamed, or named arguments).
+pub fn construction_order(
+    eval: &Evaluator,
+    nat: &Nature,
+    span: Option<Span>,
+) -> Result<Vec<String>, Signal> {
+    match nat {
+        Nature::Struct(def) => {
+            let order = def.try_param_order().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive struct-definition during Phase 1",
+                    span,
+                )
+            })?;
+            if def.is_validating() {
+                return Err(
+                    eval.trap_error("cyclic validation of recursive struct-definition", span)
+                );
+            }
+            Ok(order)
+        }
+        _ => Err(eval.trap_error(
+            format!("nature {nat} is not a struct-definition and has no constructor parameter order"),
+            span,
+        )),
+    }
+}
+
+/// Resolves the validated positional parameter order of `callee` under strict registry stability.
+pub fn resolve_callable_param_order(
+    eval: &mut Evaluator,
+    callee: &Value,
+    param_space: &Shape,
+    span: Option<Span>,
+) -> Result<Vec<String>, Signal> {
+    match callee {
+        Value::Computation(comp) => comp.try_param_order().ok_or_else(|| {
+            eval.trap_error(
+                "cannot inspect unresolved recursive computation during Phase 1",
+                span,
+            )
+        }),
+        Value::Nature(nat) => construction_order(eval, nat, span),
+        _ => {
+            let Some(callable_trait) = eval.registry.callable_trait.clone() else {
+                return Err(eval.trap_error(
+                    format!("value of nature {} is not callable", callee.nature()),
+                    span,
+                ));
+            };
+            let nat = callee.nature();
+            let Some(impl_sv) = eval.registry.get_implementation(&callable_trait, &nat) else {
+                return Err(eval.trap_error(
+                    format!("value of nature {nat} does not implement `_Callable`"),
+                    span,
+                ));
+            };
+            let po_fn = impl_sv.members.get("param_order").ok_or_else(|| {
+                eval.trap_error("`_Callable` implementation missing `param_order`", span)
+            })?;
+            let mut args = BTreeMap::new();
+            args.insert("self".to_string(), callee.clone());
+            let arg_rec = Value::Record(Rc::new(Record(args)));
+
+            eval.stability.push(StabilityMode::Strict);
+            let res = invoke_value_direct(eval, po_fn, arg_rec, span);
+            let stab = eval.stability.finish_strict(span);
+            let po_val = match res? {
+                Completion::Value(v) => v,
+                Completion::NoValue => {
+                    return Err(eval.trap_error(
+                        "`_Callable.param_order` completed without yielding a sequence",
+                        span,
+                    ));
+                }
+            };
+            stab?;
+            parse_and_validate_param_order(eval, &po_val, param_space, "`_Callable.param_order`", span)
+        }
+    }
+}
+
+/// Calls `callee` with `args` (empty, named, or positional + named arguments).
 pub fn call_callable(
     eval: &mut Evaluator,
     callee: &Value,
@@ -245,18 +372,35 @@ pub fn call_callable(
     let supplied = match args {
         ResolvedCallArgs::Empty => BTreeMap::new(),
         ResolvedCallArgs::Named(map) => map,
-        ResolvedCallArgs::SingleUnnamed(arg_val) => {
-            let empty = BTreeMap::new();
-            let target_param =
-                resolve_leading_unnamed_arg_param(eval, &param_space, &param_defaults, &empty, span)?;
-            let mut map = BTreeMap::new();
-            map.insert(target_param, arg_val);
-            map
-        }
-        ResolvedCallArgs::LeadingUnnamed { first, mut named } => {
-            let target_param =
-                resolve_leading_unnamed_arg_param(eval, &param_space, &param_defaults, &named, span)?;
-            named.insert(target_param, first);
+        ResolvedCallArgs::Positional { unnamed, mut named } => {
+            for key in named.keys() {
+                if !param_space.fields.contains_key(key) {
+                    return Err(eval.trap_error(
+                        format!("unknown field `{key}` in call"),
+                        span,
+                    ));
+                }
+            }
+            if !unnamed.is_empty() {
+                let order = resolve_callable_param_order(eval, callee, &param_space, span)?;
+                let remaining: Vec<String> = order
+                    .into_iter()
+                    .filter(|label| !named.contains_key(label))
+                    .collect();
+                if unnamed.len() > remaining.len() {
+                    return Err(eval.trap_error(
+                        format!(
+                            "too many positional arguments: supplied {}, but only {} positional parameter(s) remain",
+                            unnamed.len(),
+                            remaining.len()
+                        ),
+                        span,
+                    ));
+                }
+                for (label, val) in remaining.into_iter().zip(unnamed.into_iter()) {
+                    named.insert(label, val);
+                }
+            }
             named
         }
     };
@@ -265,60 +409,6 @@ pub fn call_callable(
     let arg_record = Value::Record(Rc::new(completed));
 
     invoke_value_direct(eval, callee, arg_record, span)
-}
-
-/// Resolves the leading-unnamed-argument target parameter (`03_core_language.md#leading-unnamed-arguments-and-pipes`).
-pub fn resolve_leading_unnamed_arg_param(
-    eval: &Evaluator,
-    param_space: &Shape,
-    param_defaults: &Record,
-    named: &BTreeMap<String, Value>,
-    span: Option<Span>,
-) -> Result<String, Signal> {
-    for key in named.keys() {
-        if !param_space.fields.contains_key(key) {
-            return Err(eval.trap_error(
-                format!("unknown named argument `{key}` in call"),
-                span,
-            ));
-        }
-    }
-    let remaining: Vec<&String> = param_space
-        .fields
-        .keys()
-        .filter(|k| !named.contains_key(*k))
-        .collect();
-    if remaining.len() == 1 {
-        return Ok(remaining[0].clone());
-    }
-    let non_default: Vec<&String> = remaining
-        .iter()
-        .copied()
-        .filter(|k| !param_defaults.0.contains_key(*k))
-        .collect();
-    if non_default.len() == 1 {
-        Ok(non_default[0].clone())
-    } else {
-        Err(eval.trap_error(
-            format!(
-                "ambiguous or invalid leading-unnamed-argument call: {} remaining parameters and {} remaining non-default parameters",
-                remaining.len(),
-                non_default.len()
-            ),
-            span,
-        ))
-    }
-}
-
-/// Resolves the single-argument shorthand target parameter.
-pub fn resolve_single_arg_param(
-    eval: &Evaluator,
-    param_space: &Shape,
-    param_defaults: &Record,
-    span: Option<Span>,
-) -> Result<String, Signal> {
-    let empty = BTreeMap::new();
-    resolve_leading_unnamed_arg_param(eval, param_space, param_defaults, &empty, span)
 }
 
 /// Invokes a callable directly with an already-constructed argument record (checking `param_space` admission).
@@ -822,6 +912,17 @@ fn invoke_native(
                 construction_defaults_record(eval, n, span)?,
             ))))
         }
+        NativeId::NaturesConstructionOrder => {
+            let v = rec.0.values().next().unwrap();
+            let Value::Nature(n) = v else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            let order = construction_order(eval, n, span)?;
+            Ok(Completion::Value(param_order_to_seq_value(&order)))
+        }
+        NativeId::CallableDefaultParamOrder => {
+            Ok(Completion::Value(Value::Seq(Rc::from(Vec::new()))))
+        }
         NativeId::NaturesResultSpace => {
             let nat = rec.0.get("self").or_else(|| rec.0.get("nature")).unwrap();
             let Value::Nature(n) = nat else {
@@ -1175,9 +1276,10 @@ fn invoke_native(
         NativeId::NaturesMakeStruct => {
             let shape = rec.0.get("shape").unwrap().clone();
             let defaults = rec.0.get("defaults").unwrap().clone();
+            let order_val = rec.0.get("order").cloned();
             let origin_val = rec.0.get("origin").unwrap();
             let origin = eval.resolve_origin_arg(origin_val, "_make_struct", span)?;
-            let def = eval.make_struct(shape, defaults, Some(origin), span)?;
+            let def = eval.make_struct(shape, defaults, order_val, Some(origin), span)?;
             Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
         }
         NativeId::NaturesMakeEnum => {
@@ -1212,6 +1314,7 @@ fn invoke_native(
                     predicate: None,
                 }),
                 param_defaults: Rc::new(Record::empty()),
+                param_order: vec!["nature".to_string()],
                 captures: vec![tr_val],
             };
             Ok(Completion::Value(Value::Computation(Rc::new(curried))))
@@ -1376,6 +1479,19 @@ fn invoke_native(
             })?;
             Ok(Completion::Value(Value::Record(defs)))
         }
+        NativeId::ComputeLambdaParamOrder => {
+            let target = rec.0.values().next().unwrap();
+            let Value::Computation(comp) = target else {
+                return Err(eval.trap_error("expected a lambda", span));
+            };
+            let order = comp.try_param_order().ok_or_else(|| {
+                eval.trap_error(
+                    "cannot inspect unresolved recursive computation during Phase 1",
+                    span,
+                )
+            })?;
+            Ok(Completion::Value(param_order_to_seq_value(&order)))
+        }
         NativeId::ComputeLambdaResultSpace => {
             let target = rec.0.get("self").unwrap();
             let params = rec.0.get("params").unwrap();
@@ -1390,9 +1506,20 @@ fn invoke_native(
             };
             let result = rec.0.get("result").unwrap().clone();
             sets::require_set(eval, &result, span)?;
+            let param_order = match rec.0.get("order") {
+                Some(ov) => parse_and_validate_param_order(
+                    eval,
+                    ov,
+                    input,
+                    "`_make_signature` `order`",
+                    span,
+                )?,
+                None => Vec::new(),
+            };
             Ok(Completion::Value(Value::Signature(Rc::new(
                 crate::model::Signature {
                     input: input.clone(),
+                    param_order,
                     result: Some(result),
                 },
             ))))
@@ -1403,9 +1530,20 @@ fn invoke_native(
                     eval.trap_error("`_make_procedure_signature` `input` must be a shape", span)
                 );
             };
+            let param_order = match rec.0.get("order") {
+                Some(ov) => parse_and_validate_param_order(
+                    eval,
+                    ov,
+                    input,
+                    "`_make_procedure_signature` `order`",
+                    span,
+                )?,
+                None => Vec::new(),
+            };
             Ok(Completion::Value(Value::Signature(Rc::new(
                 crate::model::Signature {
                     input: input.clone(),
+                    param_order,
                     result: None,
                 },
             ))))

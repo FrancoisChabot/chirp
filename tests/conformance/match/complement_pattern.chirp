@@ -1,4 +1,4 @@
-let classify(n) => match (n) {
+let classify(pos n) => match (n) {
     ~{1, 2, 3} => "other",
     _any => "small"
 };

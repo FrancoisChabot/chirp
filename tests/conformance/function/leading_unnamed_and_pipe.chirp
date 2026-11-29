@@ -1,7 +1,7 @@
-let square(x: int) => x * x;
-let inc(x: int, step: int = 1) => x + step;
-let sum3(a: int, b: int, c: int = 0) => a + b + c;
-let make_adder(delta: int) => fn(x: int) => x + delta;
+let square(pos x: int) => x * x;
+let inc(pos x: int, step: int = 1) => x + step;
+let sum3(pos a: int, pos b: int, c: int = 0) => a + b + c;
+let make_adder(pos delta: int) => fn(pos x: int) => x + delta;
 
 // Leading unnamed argument with named arguments
 _expect(inc(5) == 6);
@@ -9,16 +9,16 @@ _expect(inc(5, step=3) == 8);
 _expect(inc(5, step=3,) == 8);
 _expect(sum3(1, b=2) == 3);
 _expect(sum3(1, b=2, c=3) == 6);
-_expect(sum3(10, a=1) == 11); // sole remaining non-default is `b`, `c` defaults to 0
+_expect(sum3(10, a=1) == 11); // `a` is reserved by name, so `10` goes to `b`, `c` defaults to 0
 
 // Struct-definition with leading unnamed argument
-let Point = struct { x: int, y: int, z: int = 0 };
+let Point = struct { pos x: int, pos y: int, z: int = 0 };
 let p1 = Point(1, y=2);
 _expect(p1.x == 1 && p1.y == 2 && p1.z == 0);
 let p2 = Point(2, x=1, z=3);
 _expect(p2.x == 1 && p2.y == 2 && p2.z == 3);
 
-// Pipe operator: bare callable, empty call, named call, left-associative chaining
+// Pipe operator: bare callable, empty call, positional/named calls, left-associative chaining
 _expect(5 |> square == 25);
 _expect(5 |> square() == 25);
 _expect(5 |> inc == 6);
@@ -26,6 +26,8 @@ _expect(5 |> inc() == 6);
 _expect(5 |> inc(step=3) == 8);
 _expect(5 |> inc |> square == 36);
 _expect(5 |> inc(step=2) |> square == 49);
+_expect(1 |> sum3(2) == 3);
+_expect(1 |> sum3(2, c=3) == 6);
 _expect(1 |> sum3(b=2) == 3);
 _expect(1 |> sum3(b=2, c=3) == 6);
 _expect(1 |> Point(y=2) == p1);
@@ -37,7 +39,7 @@ _expect(5 |> inc ∈ {6, 7});
 _expect(5 |> inc != 5);
 _expect(5 |> inc < 10);
 
-let is_set(v) => v ∈ _Set;
+let is_set(pos v) => v ∈ _Set;
 _expect({1, 2} ∪ {3} |> is_set);
 
 // Value-producing `if` into pipe

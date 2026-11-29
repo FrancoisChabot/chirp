@@ -6,7 +6,7 @@ let span = has { min: int, max: int | min != max };
 _expect(empty_shape ∈ _shape);
 _expect(named ∈ _shape);
 _expect(span ∈ _shape);
-_expect(has {} == _make_shape(_empty_record));
+_expect(has {} == _make_shape(fields = _empty_record));
 _expect({ name = "Joe" } ∈ named);
 _expect({ min = 1, max = 2 } ∈ span);
 _expect({ min = 2, max = 2 } ∉ span);
@@ -35,10 +35,10 @@ let boxed = Boxed(shape = shape);
 _expect(boxed.shape.radius == 5);
 _expect({ shape = 10 }.shape == 10);
 
-let shape_fn(x: int) => x + 1;
+let shape_fn(pos x: int) => x + 1;
 _expect(shape_fn(1) == 2);
 
 // Prefixed identifiers starting with `has` remain ordinary identifiers
-let has_prefix_at(x: int): bool => x == 0;
+let has_prefix_at(pos x: int): bool => x == 0;
 _expect(has_prefix_at(0));
 _expect(!has_prefix_at(1));

@@ -185,14 +185,15 @@ impl FreeVarCollector {
                 self.visit_expr(callee);
                 match args {
                     CallArgs::Empty => {}
-                    CallArgs::Single(e) => self.visit_expr(e),
                     CallArgs::Named(fields) => {
                         for f in fields {
                             self.visit_expr(&mut f.value);
                         }
                     }
-                    CallArgs::LeadingUnnamed { first, named } => {
-                        self.visit_expr(first);
+                    CallArgs::Positional { unnamed, named } => {
+                        for arg in unnamed {
+                            self.visit_expr(arg);
+                        }
                         for f in named {
                             self.visit_expr(&mut f.value);
                         }
@@ -206,10 +207,17 @@ impl FreeVarCollector {
                 }
             }
             ExprKind::Pipe {
-                lhs, callee, named, ..
+                lhs,
+                callee,
+                unnamed,
+                named,
+                ..
             } => {
                 self.visit_expr(lhs);
                 self.visit_expr(callee);
+                for arg in unnamed {
+                    self.visit_expr(arg);
+                }
                 for f in named {
                     self.visit_expr(&mut f.value);
                 }

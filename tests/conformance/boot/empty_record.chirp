@@ -17,10 +17,10 @@ _expect(_invoke(self=ping, params=_empty_record) == "pong");
 // Custom `_Callable` with no defaulted parameters returns `_empty_record`.
 let Greeter = struct { msg: string };
 impl _Callable for Greeter {
-    param_space(self: Greeter) => has {},
-    param_defaults(self: Greeter) => _empty_record,
-    result_space(self: Greeter, params: _Set) => string,
-    invoke(self: Greeter, params) => self.msg,
+    param_space(pos self: Greeter) => has {},
+    param_defaults(pos self: Greeter) => _empty_record,
+    result_space(pos self: Greeter, params: _Set) => string,
+    invoke(pos self: Greeter, params) => self.msg,
 }
 let g = Greeter(msg = "hi");
 _expect(g() == "hi");

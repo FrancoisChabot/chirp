@@ -330,38 +330,41 @@ All lambdas share one nature. A lambda’s parameter space is a shape with one f
 Functions are just regular bindings with a lambda assigned to them.
 
 ```chirp
-let square(x : int): int => x * x;
+let square(pos x: int): int => x * x;
 ```
 
 ## Calling lambdas
 
-Calls in Chirp use named arguments, with a leading-unnamed-argument shorthand and a left-associative pipe operator (`|>`): you may omit the parameter name for at most one leading argument when the remaining parameters (those not supplied by name) have either a single parameter total or a single non-default parameter.
+Calls in Chirp use named arguments by default. To opt a parameter (or struct slot) into positional calling, prefix it with the contextual modifier `pos`. Calls may supply positional arguments followed by named arguments, and the left-associative pipe operator (`|>`) prepends its left-hand value as the first positional argument:
 
 ```chirp
-let add(a: int, b: int, c: int = 0) => a + b + c;
-let inc(x: int, step: int = 1) => x + step;
+let add(pos a: int, pos b: int, c: int = 0) => a + b + c;
+let inc(pos x: int, step: int = 1) => x + step;
 
 add(a=1, b=2, c=3);  // good
 add(a=1, b=2);       // good: c defaults to 0
 add(b=1, a=2);       // also good: order does not matter
+add(1, 2);           // good: positional a=1, b=2, defaulted c=0
+add(1, a=0);         // good: a=0 reserved by name, positional 1 goes to b
 
-square(5);           // good: single parameter `x`
-inc(5);              // good: single non-default parameter `x` (`step` defaults to 1)
-inc(5, step=2);      // good: sole remaining parameter `x`
-5 |> inc(step=2) |> square; // 49: pipe passes lhs as leading unnamed argument
+square(5);           // good: positional parameter `x`
+inc(5);              // good: positional parameter `x` (`step` defaults to 1)
+inc(5, step=2);      // good
+5 |> inc(step=2) |> square; // 49: pipe passes lhs as first positional argument
+1 |> add(2);         // 3: pipe prepends 1 before 2
 ```
 
-A single-field *signature* such as `fn((v: u8) -> string)` guarantees that any matching callable either has only parameter `v` or leaves `v` without a default while defaulting all other parameters, so `cb(3)` unambiguously targets `v`. Multi-field signatures still require named calls (`f(a=1, b=2)`), because matching callables may carry extra defaulted parameters.
+A signature marks which parameters callers may pass positionally with `pos` (for example, `fn((pos v: u8) -> string)`). Any matching callable must agree on the positional order for those parameters while remaining free to accept additional defaulted parameters.
 
 ## Signatures (function constraints)
 
-You can define the set of callables with a given input shape and optional result constraint using `fn((...) [-> R])`:
+You can define the set of callables with a given input shape, positional order, and optional result constraint using `fn((...) [-> R])`:
 
 ```chirp
-let callback = fn((v: u8) -> string);
-let report(v: int) { _print(v); }
+let callback = fn((pos v: u8) -> string);
+let report(pos v: int) { _print(v); }
 
-let foo(v: int) => "hello!";
+let foo(pos v: int) => "hello!";
 let cb: callback = foo; // u8 ⊆ int and {"hello!"} ⊆ string
 report(3);              // may finish without a value in statement position
 ```

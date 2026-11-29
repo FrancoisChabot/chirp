@@ -1,7 +1,7 @@
 // Conformance test for early exits (`return`), labeled loops/blocks, and constrained `do` blocks.
 
 // 1. `return expr` and bare `return` in lambdas
-let find_first_even(xs) => do {
+let find_first_even(pos xs) => do {
     for (x ∈ xs) {
         if (x % 2 == 0) { return x; }
     }
@@ -10,7 +10,7 @@ let find_first_even(xs) => do {
 _expect(find_first_even({1, 3, 4, 6}) == 4);
 _expect(find_first_even({1, 3, 5}) == -1);
 
-let maybe_print(flag: bool) {
+let maybe_print(pos flag: bool) {
     if (!flag) { return; }
     _print("bumped");
 }
@@ -18,7 +18,7 @@ maybe_print(false);
 maybe_print(true);
 
 // 2. `return` in result-constrained lambda and `match` / `if` value arms
-let classify(n: int): string => do {
+let classify(pos n: int): string => do {
     if (n < 0) { return "neg"; }
     match (n) {
         {0} => return "zero",
@@ -43,7 +43,7 @@ _expect(blk_res == 42);
 _expect_stdout("bumped\neval_constraint\n");
 
 // 4. Labeled `do` block with `break #lbl expr` and constraint
-let fast_or_compute(fast: bool): int => do #out : int {
+let fast_or_compute(pos fast: bool): int => do #out : int {
     if (fast) do {
         break #out 100;
     }
@@ -54,7 +54,7 @@ _expect(fast_or_compute(true) == 100);
 _expect(fast_or_compute(false) == 30);
 
 // Constrained `do` does NOT check `: R` when exiting via `return`
-let bypass_do_constraint(early: bool): int ∪ string => do {
+let bypass_do_constraint(pos early: bool): int ∪ string => do {
     let v = do #b : int {
         if (early) { return "escaped"; }
         break #b 7;
@@ -112,11 +112,11 @@ let shadowed = do #x : int {
 _expect(shadowed == 15);
 
 // 8. Static analysis: lambda result_space & flow-sensitive narrowing after conditional return
-let narrowed_fn = fn(x: {1, 2}) => do {
+let narrowed_fn = fn(pos x: {1, 2}) => do {
     if (x == 1) { return "one"; }
     let y: {2} = x;
     "two"
 };
-_expect(narrowed_fn ∈ fn((x: {1, 2}) -> string));
+_expect(narrowed_fn ∈ fn((pos x: {1, 2}) -> string));
 _expect(narrowed_fn(1) == "one");
 _expect(narrowed_fn(2) == "two");

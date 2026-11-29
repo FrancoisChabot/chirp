@@ -1,7 +1,7 @@
-// Single-argument call shorthand works when there is 1 total parameter OR 1 non-default parameter.
-let square(x: int) => x * x;
-let greet(name: string = "world") => name;
-let inc(x: int, step: int = 1, scale: int = 1) => x + step * scale;
+// Explicit `pos` parameters enable positional calls alongside defaults and named calls.
+let square(pos x: int) => x * x;
+let greet(pos name: string = "world") => name;
+let inc(pos x: int, step: int = 1, scale: int = 1) => x + step * scale;
 
 _expect(square(5) == 25);
 _expect(greet() == "world");

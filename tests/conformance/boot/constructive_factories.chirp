@@ -24,11 +24,11 @@ _expect("red" ∉ _label);
 
 // 3. `_make_shape` (pure, with and without invariant)
 _expect(_is_pure(_make_shape));
-let empty_s = _make_shape(_empty_record);
+let empty_s = _make_shape(fields = _empty_record);
 _expect(empty_s == has {});
 _expect(empty_s ∈ _shape);
 
-let pt_shape = _make_shape({ x = int, y = int });
+let pt_shape = _make_shape(fields = { x = int, y = int });
 _expect(pt_shape == has { x: int, y: int });
 _expect({ x = 1, y = 2 } ∈ pt_shape);
 _expect({ x = 1, y = "bad" } ∉ pt_shape);
@@ -43,8 +43,8 @@ _expect({ x = -1, y = 4 } ∉ pos_shape);
 
 // 4. `_make_struct` (nominal by default, deduplicating with explicit `origin`)
 _expect(!_is_pure(_make_struct));
-let S1 = _make_struct(pt_shape);
-let S2 = _make_struct(pt_shape);
+let S1 = _make_struct(shape = pt_shape);
+let S2 = _make_struct(shape = pt_shape);
 _expect(S1 ∈ _struct_nature);
 _expect(S1 != S2);
 
@@ -55,8 +55,8 @@ _expect(p.x == 3);
 _expect(p.y == 0);
 
 let vec2_origin = _mint_origin();
-let Vec2(T: _nature) => _make_struct(
-    shape = _make_shape({ x = T, y = T }),
+let Vec2(pos T: _nature) => _make_struct(
+    shape = _make_shape(fields = { x = T, y = T }),
     origin = vec2_origin,
 );
 _expect(_is_pure(Vec2));
@@ -66,13 +66,13 @@ let v1 = Vec2(int)(x = 1, y = 2);
 let v2 = Vec2(int)(x = 3, y = 4);
 _expect(_nature_of(v1) == _nature_of(v2));
 
-let impure_vec2(T: _nature) => _make_struct(_make_shape({ x = T, y = T }));
+let impure_vec2(pos T: _nature) => _make_struct(shape = _make_shape(fields = { x = T, y = T }));
 _expect(!_is_pure(impure_vec2));
 
 // Pure parameterized `_make_struct` can serve as a trait interface factory.
 let box_origin = _mint_origin();
-let BoxInterface(Self: _nature) => _make_struct(
-    shape = _make_shape({ value = Self }),
+let BoxInterface(pos Self: _nature) => _make_struct(
+    shape = _make_shape(fields = { value = Self }),
     origin = box_origin,
 );
 _expect(_is_pure(BoxInterface));
@@ -82,25 +82,25 @@ _expect(Boxed[int].value == 42);
 
 // 5. `_make_enum` (nominal by default, set algebra on `_label`, empty enum, explicit `origin`)
 _expect(!_is_pure(_make_enum));
-let ColorA = _make_enum({ .red, .green, .blue });
-let ColorB = _make_enum({ .red, .green, .blue });
+let ColorA = _make_enum(symbols = { .red, .green, .blue });
+let ColorB = _make_enum(symbols = { .red, .green, .blue });
 _expect(ColorA != ColorB);
 _expect(ColorA.red ∈ ColorA);
 _expect(ColorA.red ∉ ColorB);
 
 let Primary = { .red, .green, .blue };
-let Extended = _make_enum(Primary ∪ { .alpha });
+let Extended = _make_enum(symbols = Primary ∪ { .alpha });
 _expect(Extended.alpha ∈ Extended);
 _expect(Extended.red ∈ Extended);
 _expect(Extended.alpha ∈ .alpha);
 
-let EmptyEnum = _make_enum({});
+let EmptyEnum = _make_enum(symbols = {});
 _expect(EmptyEnum ∈ _nature);
 _expect(_is_finite(EmptyEnum));
 _expect(_is_enumerable(EmptyEnum));
 
 let enum_origin = _mint_origin();
-let mk_enum(syms: _Set) => _make_enum(symbols = syms, origin = enum_origin);
+let mk_enum(pos syms: _Set) => _make_enum(symbols = syms, origin = enum_origin);
 _expect(_is_pure(mk_enum));
 _expect(mk_enum({ .a, .b }) == mk_enum({ .b, .a }));
 _expect(mk_enum({ .a, .b }) != mk_enum({ .a }));
@@ -113,13 +113,13 @@ _expect(SharedStruct != SharedEnum);
 
 // 6. `_make_trait` (nominal by default, deduplicating with explicit `origin`)
 _expect(!_is_pure(_make_trait));
-let f_iface = fn(Self: _nature) => struct { tag: Self };
+let f_iface = fn(pos Self: _nature) => struct { tag: Self };
 let T1 = _make_trait(f_iface);
 let T2 = _make_trait(f_iface);
 _expect(T1 != T2);
 
 let trait_origin = _mint_origin();
-let mk_trait(f) => _make_trait(factory = f, origin = trait_origin);
+let mk_trait(pos f) => _make_trait(factory = f, origin = trait_origin);
 _expect(_is_pure(mk_trait));
 let T3 = mk_trait(f_iface);
 let T4 = mk_trait(f_iface);

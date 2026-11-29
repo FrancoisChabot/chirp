@@ -1,16 +1,16 @@
 // Brace control flow, control-bodied functions/lambdas, precedence, and statement-context tails.
 
-let add_one(x: int) {
+let add_one(pos x: int) {
     let y = x + 1;
     y
 }
 
-let describe(v: int) match (v) {
+let describe(pos v: int) match (v) {
     {0} => "zero",
     _any => "nonzero",
 }
 
-let classify(n: int) {
+let classify(pos n: int) {
     if (n < 0) { "neg" }
     else if (n == 0) { "zero" }
     else { "pos" }
@@ -24,7 +24,7 @@ _expect(classify(0) == "zero");
 _expect(classify(9) == "pos");
 
 // Disambiguating direct blocks vs braced set literals
-let unit_set(x: int) => { x };
+let unit_set(pos x: int) => { x };
 let empty_set() => {};
 let noop = fn() {};
 
@@ -38,12 +38,12 @@ _expect(singleton_true == { 1 });
 _expect(singleton_false == { 2 });
 
 // Postfix and binary operators bind outside `}` on value `if` and control-bodied lambdas
-let inc = fn(x: int) { x + 1 };
-let dec = fn(x: int) { x - 1 };
+let inc = fn(pos x: int) { x + 1 };
+let dec = fn(pos x: int) { x - 1 };
 _expect(if (true) { 10 } else { 20 } + 5 == 15);
 _expect(if (false) { inc } else { dec }(10) == 9);
-_expect(fn(x: int) { x * 3 }(4) == 12);
-_expect((fn(x: int) => x * 3)(4) == 12);
+_expect(fn(pos x: int) { x * 3 }(4) == 12);
+_expect((fn(pos x: int) => x * 3)(4) == 12);
 
 // Nested control bodies (`for` inside `for`, `while` without `do`)
 let mut sum: int = 0;
@@ -59,12 +59,12 @@ while (countdown > 0) {
 _expect(countdown == 0);
 
 // Statement-context propagation into trailing expressions of blocks and control-bodied functions
-let report(v: int) {
+let report(pos v: int) {
     _print(v);
 }
 _expect_stdout("1\n2\n3\n");
 for (v ∈ 1..=3) { report(v) }
 
-let forward_report(v: int) { report(v) }
+let forward_report(pos v: int) { report(v) }
 _expect_stdout("5\n");
 forward_report(5);

@@ -4,7 +4,7 @@ _implement(
     trait=_Orderable,
     on=Offset,
     impl=_interface_of(_Orderable)(Offset)(
-        le = fn(left: Offset, right: Offset) => left.v <= right.v,
+        le = fn(pos left: Offset, pos right: Offset) => left.v <= right.v,
     )
 );
 
@@ -13,7 +13,7 @@ _implement(
     on=Offset,
     impl=_interface_of(_Add)(Offset)(
         rhs_domain = int,
-        add = fn(self: Offset, rhs: int) => Offset(v = self.v + rhs),
+        add = fn(pos self: Offset, pos rhs: int) => Offset(v = self.v + rhs),
     )
 );
 
@@ -22,7 +22,7 @@ _implement(
     on=Offset,
     impl=_interface_of(_Sub)(Offset)(
         rhs_domain = Offset,
-        sub = fn(self: Offset, rhs: Offset) => self.v - rhs.v,
+        sub = fn(pos self: Offset, pos rhs: Offset) => self.v - rhs.v,
     )
 );
 

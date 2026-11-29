@@ -1,2 +1,0 @@
-let sum2(a: int, b: int) => a + b;
-let x = 1 |> sum2(2);

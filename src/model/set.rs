@@ -75,6 +75,7 @@ pub struct SeqOfSet(pub Value);
 #[derive(Debug, Clone)]
 pub struct Signature {
     pub input: Rc<Shape>,
+    pub param_order: Vec<String>,
     pub result: Option<Value>,
 }
 

@@ -300,64 +300,56 @@ Cover capture by value, fixed parameter constraints, whole-record invariants, de
   3. If `-> R` is present, evaluate `R` once in the surrounding scope. Parameter names are not in scope within `R`. `R` MUST yield a *set*. (`->` with no result expression is a syntax **error**.)
   4. Construct the *input shape* from these fields and predicate, and construct the *signature* without looking up any *binding* (so `fn((...) [-> R])` works during bootstrap before those *bindings* exist).
 
-### Leading unnamed arguments and pipes
+### Explicit positional arguments and pipes
 
-A call expression MAY supply at most one unnamed argument, in leading position, optionally followed by zero or more named arguments:
+Parameters in lambdas, named functions, and signatures, as well as slots in `struct` definitions, MAY be prefixed with the contextual modifier `pos` to opt into positional calling (for example, `fn(pos a: int, pos b: int) => a + b` or `struct { pos value: int }`). The marked names in source order form the callable's *positional order* (`[]` when none are marked). `pos` remains a valid ordinary identifier everywhere else, including as a parameter or slot name (`fn(pos: int) => pos`).
 
-- `callee(arg0)`
-- `callee(arg0, k1 = v1, ..., kn = vn)`
+A call expression MAY supply zero or more unnamed positional arguments followed by zero or more named arguments:
 
-A call expression MUST NOT combine a leading unnamed argument with a record spread (`...base`).
+- `callee(arg0, ..., arg_{m-1})`
+- `callee(arg0, ..., arg_{m-1}, k1 = v1, ..., kn = vn)`
+
+A call expression MUST NOT combine positional arguments with a record spread (`...base`), and MUST NOT place an unnamed argument after a named argument.
 
 Evaluation proceeds as follows:
 
-1. Evaluate `callee`, then `arg0`, then `v1`, ..., `vn` in source order (each in a value context).
+1. Evaluate `callee`, then `arg0`, ..., `arg_{m-1}`, then `v1`, ..., `vn` in source order (each in a value context).
 2. `callee` MUST be a *callable*. Resolve its `param_space` and `param_defaults` (see [Callable](01_data_model.md#callable)).
-3. The named keys `K = {k1, ..., kn}` MUST be pairwise distinct, and every key in `K` MUST name a declared field of `param_space`.
-4. Let `R` be the set of declared field identifiers of `param_space` not in `K`. Determine the target parameter identifier `k` for `arg0` as follows:
-   - If `R` has **exact size 1**, `k` is that sole remaining field identifier (whether or not it is present in `param_defaults`).
-   - Otherwise, if **exact size 1** of the fields in `R` is absent from `param_defaults`, `k` is that sole remaining non-default field identifier.
-   - Otherwise (`R` is empty, or `R` has multiple fields with zero or more than one field absent from `param_defaults`), the call is an **error**.
-5. Once `k` is determined, the call proceeds identically to the named call `callee(k = arg0, k1 = v1, ..., kn = vn)` under [Invocation](02_exec_model.md#invocation): any remaining omitted fields in `R \ {k}` are completed from `param_defaults`, the completed record is validated against `param_space`, and `callee` is *invoked*.
+3. The named keys `K = {k1, ..., kn}` MUST be pairwise distinct, and every key in `K` MUST name a declared field of `param_space`. Reserve those fields for their supplied values.
+4. If `m > 0`, resolve `callee`'s `param_order` under strict registry stability. Filter `param_order` by skipping any label in `K`. If `m` exceeds the number of remaining positional labels, the call is an **error**. Otherwise, bind `arg0`, ..., `arg_{m-1}` to the first `m` remaining positional labels in order.
+5. Complete the resulting argument record from `param_defaults`, validate against `param_space`, and *invoke* `callee` under [Invocation](02_exec_model.md#invocation).
 
-Static Chirp MUST establish that every *value* in `callee`'s *constraint* satisfies the target-parameter rule above without ambiguity and that the resulting call cannot encounter an **error**.
+Static Chirp MUST establish a valid field mapping and satisfy argument completion and invocation checks for every *value* in `callee`'s *constraint*.
 
 #### Pipe operator
 
-The binary pipe operator `lhs |> rhs` chains a *value* as the leading unnamed argument of a *callable* on the right-hand side.
+The binary pipe operator `lhs |> rhs` prepends a *value* as the first positional argument of a *callable* on the right-hand side.
 
 - `|>` is **left-associative** and binds tighter than comparison operators (`==`, `!=`, `∈`, `∉`, `<`, `≤`, `>`, `≥`) and looser than set-algebra operators (`∪`, `\`, `∩`), ranges, and arithmetic.
 - The right-hand operand `rhs` (a `<union>` expression) is classified by its top-level syntactic form:
   1. **Call form** `callee(args)` (a top-level postfix call expression):
-     - `args` MUST be either empty (`callee()`) or named arguments (`callee(k1 = v1, ..., kn = vn)`).
-     - Supplying an unnamed argument (`x |> f(y)`, `x |> f(y, k=v)`) or a record spread (`x |> f(...r)`, `x |> f(...r, k=v)`) inside `rhs`'s argument list is an **error**.
-     - Evaluates `lhs` first (yielding `arg0`), then `callee`, then `v1`, ..., `vn` in source order (each in a value context), and performs the leading-unnamed-argument call `callee(arg0, k1 = v1, ..., kn = vn)`.
+     - `args` MUST NOT use a record spread (`x |> f(...r)` is an **error**). Any positional and named arguments in `args` are allowed.
+     - Evaluates `lhs` first (yielding `arg0`), then `callee`, then any right-hand positional and named argument expressions in source order (each in a value context), prepending `arg0` before the right-hand positional arguments.
   2. **Bare callable form** `callee` (any `<union>` expression whose top-level form is not a call expression, including an identifier, a member projection such as `str.len` or `f().g`, an index expression, or a parenthesized expression such as `(make_adder(5))`):
-     - Evaluates `lhs` first (yielding `arg0`), then `callee` (each in a value context), and performs the single-argument call `callee(arg0)`.
+     - Evaluates `lhs` first (yielding `arg0`), then `callee` (each in a value context), and performs the positional call `callee(arg0)`.
 
 > [!Note]
-> - When `n = 0` (`callee(arg0)`), the leading-unnamed-argument rule reduces to single-argument call resolution.
-> - Because target resolution uses the *callable trait* (`param_space` and `param_defaults`), leading unnamed arguments and `|>` work uniformly for lambdas, *struct-definitions* (such as `box(42)`), and user-defined `_Callable` *values*.
-> - Allowing at most one unnamed argument preserves the unordered nature of *shapes*: parameter declaration order never affects call resolution.
-> - Under [Signatures](01_data_model.md#signatures), every *callable* *belonging* to a single-field *signature* such as `fn((x: int) -> int)` or `fn((x: int))` either declares only `x` or declares `x` without a default alongside defaulted additional parameters (rejecting callables with multiple defaulted parameters such as `fn(x: int = 0, y: int = 0) => x + y`). Consequently, Static Chirp knows that calling a *binding* constrained to a single-field *signature* with one unnamed argument `f(arg)` (or `arg |> f`) unambiguously targets `x`, and must still establish that the argument and context are valid for `f`. Multi-field *signatures* cannot rely on a leading unnamed argument in Static Chirp when matching *callables* may carry extra defaulted parameters.
+> - Skipping reserved named fields in positional order (`add(1, a=0)` and `1 |> add(a=0)` both map to `{a=0, b=1}`) lets callers pipe into any positional parameter by naming earlier ones.
+> - `lhs |> add(2)` has the same field mapping as `add(lhs, 2)`.
 > - `lhs |> f()` and `lhs |> f` behave identically when `f` is a *callable*. To pipe into a *callable* returned by a call, parenthesize the call: `5 |> (make_adder(3))`.
 
 ```chirp
-let square(x: int) => x * x;
-let greet(name: string = "world") => name;
-let inc(x: int, step: int = 1) => x + step;
-let sum2(a: int = 0, b: int = 0) => a + b;
-let sum3(a: int, b: int, c: int = 0) => a + b + c;
-let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
-let box    = struct { value: int };
-let apply(f: fn((x: int) -> int)) => f(4);
-let make_adder(delta: int) => fn(x: int) => x + delta;
+let add(pos a: int, pos b: int): int => a + b;
+let advance(pos cur: int, count: int = 1): int => cur + count;
+let Box = struct { pos value: int };
 
-square(5);                // 25: single parameter `x`
-greet("Chirp");           // "Chirp": single parameter `name` (even though defaulted)
-inc(5);                   // 6: single non-default parameter `x` (`step` defaults to 1)
-inc(5, step=3);           // 8: sole remaining parameter `x`
-sum3(1, b=2);             // 3: sole remaining non-default parameter `a` (`c` defaults to 0)
+add(1, 2);                     // a=1, b=2
+add(1, a=0);                   // a=0, b=1
+add(b=2, a=1);                 // a=1, b=2
+1 |> add(2);                   // a=1, b=2
+10 |> advance(count=2);        // cur=10, count=2
+Box(42);                       // Box(value=42)
+```
 5 |> inc |> square;       // 36: left-associative pipe chaining
 5 |> inc(step=2) == 7;    // true: `|>` binds tighter than `==`
 5 |> (make_adder(3));     // 8: parenthesized call yields a callable

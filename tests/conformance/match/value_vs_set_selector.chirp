@@ -2,7 +2,7 @@
 let zero = 0;
 let small = {1, 2};
 
-let describe(v) => match (v) {
+let describe(pos v) => match (v) {
     ==zero => "zero",
     small => "one or two",
     {small} => "the set {1, 2}",

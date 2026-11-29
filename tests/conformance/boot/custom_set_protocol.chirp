@@ -4,9 +4,9 @@ _implement(
     trait=_Set,
     on=DivBy,
     impl=_interface_of(_Set)(DivBy)(
-        belongs = fn(self: DivBy, v)
+        belongs = fn(pos self: DivBy, v)
             if (v ∈ int) { v % self.k == 0 } else { false },
-        belongs_range = fn(self: DivBy, candidates) => {true, false},
+        belongs_range = fn(pos self: DivBy, candidates) => {true, false},
     )
 );
 

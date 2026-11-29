@@ -103,7 +103,7 @@ fn positive_fixtures_for_all_four_operators_and_empty_extension() {
         "empty_in",
         r#"
         _expect_warning("disjoint-natures");
-        let empty_check(x) => x ∈ {};
+        let empty_check(pos x) => x ∈ {};
         _expect(empty_check(1) == false);
         "#,
     );
@@ -159,7 +159,7 @@ fn negative_cases_emit_no_disjoint_natures_warnings_in_report() {
         let c2 = accepts(v=1, S={"ready", "done"});
 
         // 3. Invocation-specific captures
-        let make_cmp(a) => fn(b) => a == b;
+        let make_cmp(pos a) => fn(pos b) => a == b;
         let f = make_cmp(1);
         let c3 = f("hello");
 
@@ -216,7 +216,7 @@ fn repeated_evaluation_of_single_site_deduplicates_warning() {
         "dedup",
         r#"
         _expect_warning("disjoint-natures");
-        let probe(n: int) => n ∈ {"ready", "done"};
+        let probe(pos n: int) => n ∈ {"ready", "done"};
         for (i ∈ 0..5) {
             _expect(probe(i) == false);
         }

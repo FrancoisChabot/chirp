@@ -69,21 +69,21 @@ let Vec2 = struct { x: int, y: int };
 
 impl _Mul for Vec2 {
     rhs_domain = int,
-    mul(self: Vec2, rhs: int) => Vec2(x = self.x * rhs, y = self.y * rhs),
+    mul(pos self: Vec2, pos rhs: int) => Vec2(x = self.x * rhs, y = self.y * rhs),
 }
 
 impl _Div for Vec2 {
     rhs_domain = int \ {0},
-    div(self: Vec2, rhs: int \ {0}) => Vec2(x = self.x / rhs, y = self.y / rhs),
+    div(pos self: Vec2, pos rhs: int \ {0}) => Vec2(x = self.x / rhs, y = self.y / rhs),
 }
 
 impl _Rem for Vec2 {
     rhs_domain = int \ {0},
-    rem(self: Vec2, rhs: int \ {0}) => Vec2(x = self.x % rhs, y = self.y % rhs),
+    rem(pos self: Vec2, pos rhs: int \ {0}) => Vec2(x = self.x % rhs, y = self.y % rhs),
 }
 
 impl _Neg for Vec2 {
-    neg(self: Vec2) => Vec2(x = -self.x, y = -self.y),
+    neg(pos self: Vec2) => Vec2(x = -self.x, y = -self.y),
 }
 
 let mut v: Vec2 = Vec2(x = 6, y = -9);

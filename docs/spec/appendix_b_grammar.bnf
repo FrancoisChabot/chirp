@@ -101,13 +101,14 @@
 <signature-expression> ::= "fn" "(" "(" <signature-input> ")" <signature-result> ")"
 <signature-input> ::= ε | <required-parameters> <record-tail>
 <signature-result> ::= ε | "->" <expression>
+<opt-pos> ::= ε | "pos"
 <parameter-list> ::= "(" ")" | "(" <parameters> <record-tail> ")"
 <parameters> ::= <parameter> | <parameter> "," <parameters>
-<parameter> ::= IDENT <constraint> <default>
+<parameter> ::= <opt-pos> IDENT <constraint> <default>
 <required-parameters> ::= <required-parameter> | <required-parameter> "," <required-parameters>
-<required-parameter> ::= IDENT <constraint>
-<arguments> ::= ε | <expression> <trailing-comma> | <fields> <trailing-comma>
-              | <expression> "," <fields> <trailing-comma>
+<required-parameter> ::= <opt-pos> IDENT <constraint>
+<arguments> ::= ε | <expressions> <trailing-comma> | <fields> <trailing-comma>
+              | <expressions> "," <fields> <trailing-comma>
               | "..." <expression> <spread-tail>
 <spread-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <expressions> ::= <expression> | <expression> "," <expressions>
@@ -124,7 +125,7 @@
 <record-tail> ::= <trailing-comma> | <predicate-clause>
 <predicate-clause> ::= "|" <expression>
 <slots> ::= <slot> | <slot> "," <slots>
-<slot> ::= IDENT ":" <expression> <default>
+<slot> ::= <opt-pos> IDENT ":" <expression> <default>
 <enum-definition> ::= "enum" "{" "}" | "enum" "{" <symbols> <trailing-comma> "}"
 <symbols> ::= IDENT | IDENT "," <symbols>
 <trait-definition> ::= "trait" "(" IDENT ")" "{" "}"

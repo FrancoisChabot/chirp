@@ -79,6 +79,7 @@ impl MintId {
 pub struct StructDefBody {
     pub shape: Rc<Shape>,
     pub defaults: Rc<Record>,
+    pub param_order: Vec<String>,
 }
 
 /// A `struct` definition nature.
@@ -88,6 +89,7 @@ pub enum StructDef {
         origin: OriginId,
         shape: Rc<Shape>,
         defaults: Rc<Record>,
+        param_order: Vec<String>,
     },
     Recursive {
         key: RecursiveKey,
@@ -102,6 +104,21 @@ impl StructDef {
             origin,
             shape,
             defaults,
+            param_order: Vec::new(),
+        }
+    }
+
+    pub fn standard_with_order(
+        origin: OriginId,
+        shape: Rc<Shape>,
+        defaults: Rc<Record>,
+        param_order: Vec<String>,
+    ) -> Self {
+        Self::Standard {
+            origin,
+            shape,
+            defaults,
+            param_order,
         }
     }
 
@@ -137,6 +154,20 @@ impl StructDef {
         }
     }
 
+    pub fn try_param_order(&self) -> Option<Vec<String>> {
+        match self {
+            StructDef::Standard { param_order, .. } => Some(param_order.clone()),
+            StructDef::Recursive { group, index, .. } => {
+                let g = group.upgrade()?;
+                let entries = g.entries.borrow();
+                let MutualEntrySlot::Struct { body: Some(b), .. } = entries.get(*index)? else {
+                    return None;
+                };
+                Some(b.param_order.clone())
+            }
+        }
+    }
+
     pub fn is_validating(&self) -> bool {
         match self {
             StructDef::Standard { .. } => false,
@@ -168,13 +199,17 @@ impl StructDef {
         }
     }
 
-    pub fn resolve_recursive(&self, shape: Rc<Shape>, defaults: Rc<Record>) {
+    pub fn resolve_recursive(&self, shape: Rc<Shape>, defaults: Rc<Record>, param_order: Vec<String>) {
         if let StructDef::Recursive { group, index, .. } = self {
             if let Some(g) = group.upgrade() {
                 if let Some(MutualEntrySlot::Struct { body, .. }) =
                     g.entries.borrow_mut().get_mut(*index)
                 {
-                    *body = Some(StructDefBody { shape, defaults });
+                    *body = Some(StructDefBody {
+                        shape,
+                        defaults,
+                        param_order,
+                    });
                 }
             }
         }

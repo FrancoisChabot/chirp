@@ -1,8 +1,8 @@
 // Shape-based struct construction, single-slot shorthand, signatures, and call-site `...` spread.
 let Span = struct { start: u64, end: u64 | start <= end };
 let Vec3 = struct { x: int = 0, y: int = 0, z: int = 0 };
-let Box = struct { a: _any };
-let HasFields = struct { fields: int };
+let Box = struct { pos a: _any };
+let HasFields = struct { pos fields: int };
 
 // 1. Direct named construction and defaults
 let s = Span(start = 0, end = 10);
@@ -51,10 +51,11 @@ let make_point: fn((x: int, y: int) -> Point) = Point;
 let p3 = make_point(x = 1, y = 5);
 _expect(p3.x == 1 && p3.y == 5);
 _expect(Vec3 ∈ fn(() -> Vec3));
-_expect(Vec3 ∉ fn((y: int) -> Vec3)); // all 3 slots defaulted -> single-arg call would be ambiguous
-let Vec3ReqY = struct { x: int = 0, y: int, z: int = 0 };
-_expect(Vec3ReqY ∈ fn((y: int) -> Vec3ReqY));
-_expect(Vec3ReqY(5).y == 5);
+_expect(Vec3 ∈ fn((y: int) -> Vec3));
+_expect(Vec3 ∉ fn((pos y: int) -> Vec3)); // Vec3 does not mark `y` positional
+let Vec3PosY = struct { x: int = 0, pos y: int, z: int = 0 };
+_expect(Vec3PosY ∈ fn((pos y: int) -> Vec3PosY));
+_expect(Vec3PosY(5).y == 5);
 _expect(Vec3 ∈ fn((x: int, y: int, z: int) -> Vec3));
 _expect(int ∉ fn((x: int) -> int));
 

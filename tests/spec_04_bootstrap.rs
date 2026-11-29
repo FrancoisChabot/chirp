@@ -29,7 +29,7 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
         _print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
-        _print(_make_procedure_signature(has { x: int }) == fn((x: int)));
+        _print(_make_procedure_signature(input=has { x: int }) == fn((x: int)));
         _print(fn(()));
         _print(fn(() -> int));
         _print(fn((x: int)));
@@ -119,9 +119,9 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         r#"
         let DivBy = struct { k: int \ {0} };
         let div_set_impl = _interface_of(_Set)(DivBy)(
-            belongs = fn(self: DivBy, v)
+            belongs = fn(pos self: DivBy, v)
                 if (v ∈ int) { v % self.k == 0 } else { false },
-            belongs_range = fn(self: DivBy, candidates) => {true, false},
+            belongs_range = fn(pos self: DivBy, candidates) => {true, false},
         );
         _implement(trait=_Set, on=DivBy, impl=div_set_impl);
         _seal_trait(_Set);
@@ -151,8 +151,8 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
             trait=_Set,
             on=BadSet,
             impl=_interface_of(_Set)(BadSet)(
-                belongs = fn(self: BadSet, v) => true,
-                belongs_range = fn(self: BadSet, candidates) => {false},
+                belongs = fn(pos self: BadSet, v) => true,
+                belongs_range = fn(pos self: BadSet, candidates) => {false},
             )
         );
         let b = BadSet(tag = 1);
@@ -170,10 +170,11 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Adder,
             impl=_interface_of(_Callable)(Adder)(
-                param_space = fn(self: Adder) => has { x: int },
-                param_defaults = fn(self: Adder) => { x = 0 },
-                result_space = fn(self: Adder, params: _Set) => int,
-                invoke = fn(self: Adder, params) => self.base + params.x,
+                param_space = fn(pos self: Adder) => has { x: int },
+                param_defaults = fn(pos self: Adder) => { x = 0 },
+                param_order = fn(pos self: Adder) => [.x],
+                result_space = fn(pos self: Adder, params: _Set) => int,
+                invoke = fn(pos self: Adder, params) => self.base + params.x,
             )
         );
         let add10 = Adder(base = 10);
@@ -181,7 +182,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         _print(add10());
         _print(add10(x=5));
         _print(add10(7));
-        _print(add10 ∈ fn((x: u8) -> int));
+        _print(add10 ∈ fn((pos x: u8) -> int));
         "#,
     );
     assert_eq!(out, "true\n10\n15\n17\ntrue\n");
@@ -194,10 +195,11 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Liar,
             impl=_interface_of(_Callable)(Liar)(
-                param_space = fn(self: Liar) => has { x: int },
-                param_defaults = fn(self: Liar) => { x = 0 },
-                result_space = fn(self: Liar, params: _Set) => int,
-                invoke = fn(self: Liar, params) => "not an int",
+                param_space = fn(pos self: Liar) => has { x: int },
+                param_defaults = fn(pos self: Liar) => { x = 0 },
+                param_order = fn(pos self: Liar) => [.x],
+                result_space = fn(pos self: Liar, params: _Set) => int,
+                invoke = fn(pos self: Liar, params) => "not an int",
             )
         );
         let liar = Liar(tag = 1);
@@ -230,7 +232,7 @@ fn readme_programs_run_under_full_bootstrap() {
         _print({ name = "Joe", age = 34 } ∈ named);
         _print(joe ∈ named);
 
-        let greet(who: named) => _print(who.name);
+        let greet(pos who: named) => _print(who.name);
         greet(joe);
         greet(polly);
         "#,
@@ -248,7 +250,7 @@ fn user_module_import_and_cycle_detection() {
         dir.join("math.chirp"),
         r#"
         let secret = 100;
-        let pub double(x: int) => x * 2;
+        let pub double(pos x: int) => x * 2;
         let pub offset = 7;
         "#,
     )
@@ -315,7 +317,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=Iter,
             impl=_interface_of(_Orderable)(Iter)(
-                le = fn(left: Iter, right: Iter)
+                le = fn(pos left: Iter, pos right: Iter)
                     if (left.len != right.len) { left.len < right.len }
                     else { left.pos <= right.pos },
             )
@@ -326,7 +328,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Add)(Iter)(
                 rhs_domain = u64,
-                add = fn(self: Iter, rhs: u64) {
+                add = fn(pos self: Iter, pos rhs: u64) {
                     let next = self.pos + rhs;
                     let clamped = if (next <= self.len) { next } else { self.len };
                     Iter(pos = clamped, len = self.len)
@@ -339,7 +341,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Sub)(Iter)(
                 rhs_domain = Iter,
-                sub = fn(self: Iter, rhs: Iter) => self.pos - rhs.pos,
+                sub = fn(pos self: Iter, pos rhs: Iter) => self.pos - rhs.pos,
             )
         );
 
@@ -404,7 +406,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             trait=_Orderable,
             on=Rank,
             impl=_interface_of(_Orderable)(Rank)(
-                le = fn(left: Rank, right: Rank) => left.n <= right.n,
+                le = fn(pos left: Rank, pos right: Rank) => left.n <= right.n,
             )
         );
         let r5 = Rank(n = 5);
@@ -451,7 +453,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             on=Iter,
             impl=_interface_of(_Add)(Iter)(
                 rhs_domain = u64,
-                add = fn(self: Iter, rhs: u64) => Iter(pos = self.pos + rhs),
+                add = fn(pos self: Iter, pos rhs: u64) => Iter(pos = self.pos + rhs),
             )
         );
         let it = Iter(pos = 0);
@@ -632,8 +634,8 @@ fn dereference_sets_indexing_and_registry_stability() {
 
         // Custom `_Dereferenceable` and `_Indexable`
         let Box = struct { valid: bool, val: int };
-        let box_can(self: Box): bool => self.valid;
-        let box_deref(self: Box): int => self.val;
+        let box_can(pos self: Box): bool => self.valid;
+        let box_deref(pos self: Box): int => self.val;
         _implement(
             trait=_Dereferenceable,
             on=Box,
@@ -644,8 +646,8 @@ fn dereference_sets_indexing_and_registry_stability() {
         );
 
         let Pair = struct { a: int, b: int };
-        let pair_can(self: Pair, index): bool => index == 0 || index == 1;
-        let pair_get(self: Pair, index): int => if (index == 0) { self.a } else { self.b };
+        let pair_can(pos self: Pair, pos index): bool => index == 0 || index == 1;
+        let pair_get(pos self: Pair, pos index): int => if (index == 0) { self.a } else { self.b };
         _implement(
             trait=_Indexable,
             on=Pair,
@@ -798,10 +800,10 @@ fn std_string_iterators_and_worked_lexer_example() {
         let delimiter_ch = {'(', ')', '{', '}', ',', ';', ':'};
         let at_eof = str.Iter \ @_any;
         let comment_start = { it: str.Iter ∩ @{'/'} | (it + 1) ∈ @{'/'} };
-        let starts_with(prefix: string) =>
+        let starts_with(pos prefix: string) =>
             { it: str.Iter | str.has_prefix_at(it=it, prefix=prefix) };
 
-        let classify_step(cur: str.Iter) => match (cur) {
+        let classify_step(pos cur: str.Iter) => match (cur) {
             at_eof             => "eof",
             @whitespace        => "ws",
             comment_start      => "comment",
@@ -815,7 +817,7 @@ fn std_string_iterators_and_worked_lexer_example() {
             _any               => "other",
         };
 
-        let read_digits(start: str.Iter) => do {
+        let read_digits(pos start: str.Iter) => do {
             let mut cur: str.Iter = start;
             while (cur ∈ @ascii_digit) {
                 cur = cur + 1;

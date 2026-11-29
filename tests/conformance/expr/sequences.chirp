@@ -56,7 +56,7 @@ _expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: _seq_of(u8)) -> int));
 _expect((fn(xs: {[]}) => 0) ∈ fn((xs: _seq_of({})) -> int));
 
 // Indexing into `_seq_of(C)` propagates element constraint `C`
-let first_u8(xs: _seq_of(u8)): u8 => xs[0];
+let first_u8(pos xs: _seq_of(u8)): u8 => xs[0];
 _expect(first_u8([7, 8, 9]) == 7);
 
 // 5. Indexed path updates `xs[i] = v`, compound updates, and value semantics (no aliasing)
