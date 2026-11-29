@@ -333,18 +333,20 @@ let square(x : int): int => x * x;
 
 ## Calling lambdas
 
-Calls in Chirp use named arguments, with a single-argument shorthand: you may omit the parameter name when passing one argument to a callable that has either a single parameter total (defaulted or not) or a single non-default parameter.
+Calls in Chirp use named arguments, with a leading-unnamed-argument shorthand and a left-associative pipe operator (`|>`): you may omit the parameter name for at most one leading argument when the remaining parameters (those not supplied by name) have either a single parameter total or a single non-default parameter.
 
 ```chirp
 let add(a: int, b: int, c: int = 0) => a + b + c;
 let inc(x: int, step: int = 1) => x + step;
 
-add(a=1, b=2, c=3); // good
-add(a=1, b=2);      // good: c defaults to 0
-add(b=1, a=2);      // also good: order does not matter
+add(a=1, b=2, c=3);  // good
+add(a=1, b=2);       // good: c defaults to 0
+add(b=1, a=2);       // also good: order does not matter
 
-square(5);          // good: single parameter `x`
-inc(5);             // good: single non-default parameter `x` (`step` defaults to 1)
+square(5);           // good: single parameter `x`
+inc(5);              // good: single non-default parameter `x` (`step` defaults to 1)
+inc(5, step=2);      // good: sole remaining parameter `x`
+5 |> inc(step=2) |> square; // 49: pipe passes lhs as leading unnamed argument
 ```
 
 A single-field *signature* such as `fn((v: u8) -> string)` guarantees that any matching callable either has only parameter `v` or leaves `v` without a default while defaulting all other parameters, so `cb(3)` unambiguously targets `v`. Multi-field signatures still require named calls (`f(a=1, b=2)`), because matching callables may carry extra defaulted parameters.

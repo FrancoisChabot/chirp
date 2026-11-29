@@ -159,12 +159,27 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
+                CallArgs::LeadingUnnamed { first, named } => {
+                    collect_assigned_vars_expr_deep(first, out);
+                    for f in named {
+                        collect_assigned_vars_expr_deep(&f.value, out);
+                    }
+                }
                 CallArgs::Spread { base, overrides } => {
                     collect_assigned_vars_expr_deep(base, out);
                     for f in overrides {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
+            }
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            collect_assigned_vars_expr_deep(lhs, out);
+            collect_assigned_vars_expr_deep(callee, out);
+            for f in named {
+                collect_assigned_vars_expr_deep(&f.value, out);
             }
         }
         ExprKind::EnumeratedSet(items)
@@ -1239,12 +1254,54 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
+                CallArgs::LeadingUnnamed { first, named } => {
+                    let _ = analyze_expr(eval, first, env, depth - 1);
+                    for f in named {
+                        let _ = analyze_expr(eval, &f.value, env, depth - 1);
+                    }
+                }
                 CallArgs::Spread { base, overrides } => {
                     let _ = analyze_expr(eval, base, env, depth - 1);
                     for f in overrides {
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
+            }
+            match &callee_r {
+                Value::Signature(sig) => {
+                    if let Some(res) = &sig.result {
+                        return res.clone();
+                    }
+                }
+                Value::EnumeratedSet(es) if es.0.len() == 1 => match &es.0[0] {
+                    Value::Computation(c) => {
+                        if let Computation::UserLambda {
+                            result_constraint: Some(rc),
+                            ..
+                        } = c.as_ref()
+                        {
+                            return rc.as_ref().clone();
+                        }
+                        if let Ok(r) =
+                            analysis::lambda_result_space(eval, c, &Value::UniversalSet, None)
+                        {
+                            return r;
+                        }
+                    }
+                    Value::Nature(n) => return Value::Nature(n.clone()),
+                    _ => {}
+                },
+                _ => {}
+            }
+            Value::UniversalSet
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            let _ = analyze_expr(eval, lhs, env, depth - 1);
+            let callee_r = analyze_expr(eval, callee, env, depth - 1);
+            for f in named {
+                let _ = analyze_expr(eval, &f.value, env, depth - 1);
             }
             match &callee_r {
                 Value::Signature(sig) => {

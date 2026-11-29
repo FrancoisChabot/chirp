@@ -93,6 +93,9 @@ impl<'a> Lexer<'a> {
                     if self.starts_with("||") {
                         self.pos += 2;
                         TokenKind::OrOr
+                    } else if self.starts_with("|>") {
+                        self.pos += 2;
+                        TokenKind::PipeGt
                     } else {
                         self.pos += 1;
                         TokenKind::Pipe

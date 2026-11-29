@@ -306,6 +306,12 @@ fn expr_is_pure(
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_pure(eval, &f.value, caps, params, visited)),
+                CallArgs::LeadingUnnamed { first, named } => {
+                    expr_is_pure(eval, first, caps, params, visited)
+                        && named
+                            .iter()
+                            .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
+                }
                 CallArgs::Spread { base, overrides } => {
                     expr_is_pure(eval, base, caps, params, visited)
                         && overrides
@@ -337,7 +343,12 @@ fn expr_is_pure(
                                 ..
                             }
                         ) {
-                            if let CallArgs::Named(fs) = args {
+                            let named_fs = match args {
+                                CallArgs::Named(fs) => Some(fs.as_slice()),
+                                CallArgs::LeadingUnnamed { named, .. } => Some(named.as_slice()),
+                                _ => None,
+                            };
+                            if let Some(fs) = named_fs {
                                 if let Some(origin_arg) = fs.iter().find(|f| f.name == "origin") {
                                     return expr_is_established_origin(
                                         eval,
@@ -362,6 +373,28 @@ fn expr_is_pure(
                     if name == "_interface_of" {
                         return true;
                     }
+                }
+            }
+            false
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            if !expr_is_pure(eval, lhs, caps, params, visited)
+                || !expr_is_pure(eval, callee, caps, params, visited)
+                || !named
+                    .iter()
+                    .all(|f| expr_is_pure(eval, &f.value, caps, params, visited))
+            {
+                return false;
+            }
+            if let ExprKind::Ident(name) = &callee.kind {
+                let target_val = caps
+                    .get(name.as_str())
+                    .copied()
+                    .or_else(|| eval.env.globals.get(name).map(|b| &b.value));
+                if let Some(tv) = target_val {
+                    return is_callee_value_pure(eval, tv, visited);
                 }
             }
             false
@@ -676,6 +709,12 @@ fn expr_is_terminating(
                 CallArgs::Named(fs) => fs
                     .iter()
                     .all(|f| expr_is_terminating(eval, &f.value, caps, params)),
+                CallArgs::LeadingUnnamed { first, named } => {
+                    expr_is_terminating(eval, first, caps, params)
+                        && named
+                            .iter()
+                            .all(|f| expr_is_terminating(eval, &f.value, caps, params))
+                }
                 CallArgs::Spread { base, overrides } => {
                     expr_is_terminating(eval, base, caps, params)
                         && overrides
@@ -684,6 +723,27 @@ fn expr_is_terminating(
                 }
             };
             if !args_term || !expr_is_terminating(eval, callee, caps, params) {
+                return false;
+            }
+            if let ExprKind::Ident(name) = &callee.kind {
+                if let Some(cap_v) = caps.get(name.as_str()) {
+                    return is_terminating(eval, cap_v);
+                }
+                if let Some(b) = eval.env.globals.get(name) {
+                    return is_terminating(eval, &b.value);
+                }
+            }
+            false
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            if !expr_is_terminating(eval, lhs, caps, params)
+                || !expr_is_terminating(eval, callee, caps, params)
+                || !named
+                    .iter()
+                    .all(|f| expr_is_terminating(eval, &f.value, caps, params))
+            {
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
@@ -938,11 +998,22 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                     CallArgs::Named(fields) => {
                         fields.iter().any(|f| expr_contains_bare_return(&f.value))
                     }
+                    CallArgs::LeadingUnnamed { first, named } => {
+                        expr_contains_bare_return(first)
+                            || named.iter().any(|f| expr_contains_bare_return(&f.value))
+                    }
                     CallArgs::Spread { base, overrides } => {
                         expr_contains_bare_return(base)
                             || overrides.iter().any(|f| expr_contains_bare_return(&f.value))
                     }
                 }
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            expr_contains_bare_return(lhs)
+                || expr_contains_bare_return(callee)
+                || named.iter().any(|f| expr_contains_bare_return(&f.value))
         }
         ExprKind::DoBlock { entries, tail, .. } => {
             entries.iter().any(stmt_contains_bare_return)
@@ -1192,7 +1263,7 @@ fn classify_expr_value_producer(
                 None
             }
         }
-        ExprKind::Call { callee, .. } => {
+        ExprKind::Call { callee, .. } | ExprKind::Pipe { callee, .. } => {
             if let ExprKind::Ident(name) = &callee.kind {
                 if let Some(v) = caps.get(name.as_str()) {
                     return classify_value_producer_inner(eval, v, visited);
@@ -2033,7 +2104,7 @@ fn expr_range(
             }
             acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
         }
-        ExprKind::Call { callee, .. } => {
+        ExprKind::Call { callee, .. } | ExprKind::Pipe { callee, .. } => {
             if let ExprKind::Ident(_) = &callee.kind {
                 if let Some(callee_val) = eval_static_const(eval, callee, env) {
                     match &callee_val {
@@ -2817,6 +2888,13 @@ impl ControlFlowValidator {
                         }
                         Ok(())
                     }
+                    CallArgs::LeadingUnnamed { first, named } => {
+                        self.validate_expr(first)?;
+                        for f in named {
+                            self.validate_expr(&f.value)?;
+                        }
+                        Ok(())
+                    }
                     CallArgs::Spread { base, overrides } => {
                         self.validate_expr(base)?;
                         for f in overrides {
@@ -2825,6 +2903,16 @@ impl ControlFlowValidator {
                         Ok(())
                     }
                 }
+            }
+            ExprKind::Pipe {
+                lhs, callee, named, ..
+            } => {
+                self.validate_expr(lhs)?;
+                self.validate_expr(callee)?;
+                for f in named {
+                    self.validate_expr(&f.value)?;
+                }
+                Ok(())
             }
             ExprKind::EnumeratedSet(items)
             | ExprKind::TupleLit(items)

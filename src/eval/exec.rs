@@ -789,6 +789,9 @@ impl Evaluator {
                 }
             }
             ExprKind::Call { callee, args } => self.eval_call_expr(callee, args, expr.span),
+            ExprKind::Pipe {
+                lhs, callee, named, ..
+            } => self.eval_pipe_expr(lhs, callee, named, expr.span),
             ExprKind::EnumeratedSet(items) => self.eval_enumerated_set_expr(items),
             ExprKind::RecordLit(fields) => self.eval_record_lit_expr(fields),
             ExprKind::RecordUpdate { base, overrides } => {
@@ -1527,6 +1530,24 @@ impl Evaluator {
                 }
                 ResolvedCallArgs::Named(map)
             }
+            CallArgs::LeadingUnnamed { first, named } => {
+                let first_val = self.eval_value(first)?;
+                let mut map = BTreeMap::new();
+                for f in named {
+                    if map.contains_key(&f.name) {
+                        return Err(self.trap_error(
+                            format!("duplicate named argument `{}`", f.name),
+                            Some(f.span),
+                        ));
+                    }
+                    let v = self.eval_value(&f.value)?;
+                    map.insert(f.name.clone(), v);
+                }
+                ResolvedCallArgs::LeadingUnnamed {
+                    first: first_val,
+                    named: map,
+                }
+            }
             CallArgs::Spread { base, overrides } => {
                 let base_val = self.eval_value(base)?;
                 let mut map = match &base_val {
@@ -1579,6 +1600,38 @@ impl Evaluator {
             }
         }
         Ok(res)
+    }
+
+    #[inline(never)]
+    fn eval_pipe_expr(
+        &mut self,
+        lhs: &Expr,
+        callee: &Expr,
+        named: &[ast::FieldAssign],
+        span: Span,
+    ) -> EvalResult {
+        let first_val = self.eval_value(lhs)?;
+        let callee_val = self.eval_value(callee)?;
+        let resolved = if named.is_empty() {
+            ResolvedCallArgs::SingleUnnamed(first_val)
+        } else {
+            let mut map = BTreeMap::new();
+            for f in named {
+                if map.contains_key(&f.name) {
+                    return Err(self.trap_error(
+                        format!("duplicate named argument `{}`", f.name),
+                        Some(f.span),
+                    ));
+                }
+                let v = self.eval_value(&f.value)?;
+                map.insert(f.name.clone(), v);
+            }
+            ResolvedCallArgs::LeadingUnnamed {
+                first: first_val,
+                named: map,
+            }
+        };
+        call::call_callable(self, &callee_val, resolved, Some(span))
     }
 
     #[inline(never)]

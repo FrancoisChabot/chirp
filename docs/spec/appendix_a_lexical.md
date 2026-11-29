@@ -50,6 +50,7 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Dereference set | `@` |
 | Arrow body (functions, lambdas, and match arms) | `=>` |
 | Signature result | `->` |
+| Pipe | `\|>` |
 | Arithmetic | `+` `-` `*` `/` `%` |
 | Compound assignment | `+=` `-=` `*=` `/=` `%=` |
 | Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |

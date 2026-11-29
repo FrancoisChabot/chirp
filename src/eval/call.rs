@@ -14,6 +14,10 @@ pub enum ResolvedCallArgs {
     Empty,
     SingleUnnamed(Value),
     Named(BTreeMap<String, Value>),
+    LeadingUnnamed {
+        first: Value,
+        named: BTreeMap<String, Value>,
+    },
 }
 
 /// Completes `supplied` against `shape` and `defaults` under strict registry stability (`02_exec_model.md`).
@@ -242,10 +246,18 @@ pub fn call_callable(
         ResolvedCallArgs::Empty => BTreeMap::new(),
         ResolvedCallArgs::Named(map) => map,
         ResolvedCallArgs::SingleUnnamed(arg_val) => {
-            let target_param = resolve_single_arg_param(eval, &param_space, &param_defaults, span)?;
+            let empty = BTreeMap::new();
+            let target_param =
+                resolve_leading_unnamed_arg_param(eval, &param_space, &param_defaults, &empty, span)?;
             let mut map = BTreeMap::new();
             map.insert(target_param, arg_val);
             map
+        }
+        ResolvedCallArgs::LeadingUnnamed { first, mut named } => {
+            let target_param =
+                resolve_leading_unnamed_arg_param(eval, &param_space, &param_defaults, &named, span)?;
+            named.insert(target_param, first);
+            named
         }
     };
 
@@ -255,19 +267,33 @@ pub fn call_callable(
     invoke_value_direct(eval, callee, arg_record, span)
 }
 
-/// Resolves the single-argument shorthand target parameter (`03_core_language.md#single-argument-calls`).
-pub fn resolve_single_arg_param(
+/// Resolves the leading-unnamed-argument target parameter (`03_core_language.md#leading-unnamed-arguments-and-pipes`).
+pub fn resolve_leading_unnamed_arg_param(
     eval: &Evaluator,
     param_space: &Shape,
     param_defaults: &Record,
+    named: &BTreeMap<String, Value>,
     span: Option<Span>,
 ) -> Result<String, Signal> {
-    if param_space.fields.len() == 1 {
-        return Ok(param_space.fields.keys().next().unwrap().clone());
+    for key in named.keys() {
+        if !param_space.fields.contains_key(key) {
+            return Err(eval.trap_error(
+                format!("unknown named argument `{key}` in call"),
+                span,
+            ));
+        }
     }
-    let non_default: Vec<&String> = param_space
+    let remaining: Vec<&String> = param_space
         .fields
         .keys()
+        .filter(|k| !named.contains_key(*k))
+        .collect();
+    if remaining.len() == 1 {
+        return Ok(remaining[0].clone());
+    }
+    let non_default: Vec<&String> = remaining
+        .iter()
+        .copied()
         .filter(|k| !param_defaults.0.contains_key(*k))
         .collect();
     if non_default.len() == 1 {
@@ -275,13 +301,24 @@ pub fn resolve_single_arg_param(
     } else {
         Err(eval.trap_error(
             format!(
-                "ambiguous or invalid single-argument call: callable has {} parameters and {} non-default parameters",
-                param_space.fields.len(),
+                "ambiguous or invalid leading-unnamed-argument call: {} remaining parameters and {} remaining non-default parameters",
+                remaining.len(),
                 non_default.len()
             ),
             span,
         ))
     }
+}
+
+/// Resolves the single-argument shorthand target parameter.
+pub fn resolve_single_arg_param(
+    eval: &Evaluator,
+    param_space: &Shape,
+    param_defaults: &Record,
+    span: Option<Span>,
+) -> Result<String, Signal> {
+    let empty = BTreeMap::new();
+    resolve_leading_unnamed_arg_param(eval, param_space, param_defaults, &empty, span)
 }
 
 /// Invokes a callable directly with an already-constructed argument record (checking `param_space` admission).

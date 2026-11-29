@@ -1,0 +1,2 @@
+let sum3_def(a: int = 0, b: int = 0, c: int = 0) => a + b + c;
+let x = sum3_def(1, c=2);

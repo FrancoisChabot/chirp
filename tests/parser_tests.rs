@@ -1011,3 +1011,106 @@ fn fn_signature_syntax_and_reclaimed_sig_identifier() {
     assert_parse_fails("let bad = fn((| true) -> int);");
     assert_parse_fails("let bad = fn((x: int -> int));");
 }
+
+#[test]
+fn leading_unnamed_args_and_pipe_operator() {
+    let m = parse_src(
+        r#"
+        let a = f(1, y=2, z=3,);
+        let b = x |> f |> g(k=1);
+        let c = x |> f(k=1) == y |> g;
+        let d = 5 |> (make_adder(3));
+        let e = 5 |> (f)(k=1);
+        let h = a ∪ b |> f;
+        let i = if (ok) { 1 } else { 2 } |> f;
+    "#,
+    );
+    assert_eq!(m.entries.len(), 7);
+
+    // `a`: Call with LeadingUnnamed
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Call {
+                args: chirp::syntax::ast::CallArgs::LeadingUnnamed { named, .. },
+                ..
+            } if named.len() == 2
+        )),
+        other => panic!("expected let a, got {other:?}"),
+    }
+
+    // `b`: left-associative `(x |> f) |> g(k=1)`
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Pipe {
+                lhs,
+                named,
+                is_call_form: true,
+                ..
+            } if named.len() == 1
+                && matches!(lhs.kind, ExprKind::Pipe { is_call_form: false, .. })
+        )),
+        other => panic!("expected let b, got {other:?}"),
+    }
+
+    // `c`: `(x |> f(k=1)) == (y |> g)`
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Binary {
+                op: chirp::syntax::ast::BinaryOp::Eq,
+                left,
+                right,
+            } if matches!(left.kind, ExprKind::Pipe { is_call_form: true, .. })
+                && matches!(right.kind, ExprKind::Pipe { is_call_form: false, .. })
+        )),
+        other => panic!("expected let c, got {other:?}"),
+    }
+
+    // `d`: parenthesized call `(make_adder(3))` is bare callable form
+    match &m.entries[3].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Pipe {
+                callee,
+                named,
+                is_call_form: false,
+                ..
+            } if named.is_empty() && matches!(callee.kind, ExprKind::Call { .. })
+        )),
+        other => panic!("expected let d, got {other:?}"),
+    }
+
+    // `e`: `(f)(k=1)` is top-level call form
+    match &m.entries[4].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Pipe {
+                named,
+                is_call_form: true,
+                ..
+            } if named.len() == 1
+        )),
+        other => panic!("expected let e, got {other:?}"),
+    }
+
+    // `h`: `(a ∪ b) |> f`
+    match &m.entries[5].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::Pipe { lhs, .. }
+                if matches!(lhs.kind, ExprKind::Binary { op: chirp::syntax::ast::BinaryOp::Union, .. })
+        )),
+        other => panic!("expected let h, got {other:?}"),
+    }
+
+    // Rejected forms
+    assert_parse_fails("f(1, 2);");
+    assert_parse_fails("f(x=1, 2);");
+    assert_parse_fails("f(1, ...r);");
+    assert_parse_fails("x |> f(y);");
+    assert_parse_fails("x |> f(y, k=v);");
+    assert_parse_fails("x |> f(...r);");
+    assert_parse_fails("x |> f(...r, k=v);");
+}

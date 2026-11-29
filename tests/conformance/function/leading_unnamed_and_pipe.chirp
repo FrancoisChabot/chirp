@@ -1,0 +1,89 @@
+let square(x: int) => x * x;
+let inc(x: int, step: int = 1) => x + step;
+let sum3(a: int, b: int, c: int = 0) => a + b + c;
+let make_adder(delta: int) => fn(x: int) => x + delta;
+
+// Leading unnamed argument with named arguments
+_expect(inc(5) == 6);
+_expect(inc(5, step=3) == 8);
+_expect(inc(5, step=3,) == 8);
+_expect(sum3(1, b=2) == 3);
+_expect(sum3(1, b=2, c=3) == 6);
+_expect(sum3(10, a=1) == 11); // sole remaining non-default is `b`, `c` defaults to 0
+
+// Struct-definition with leading unnamed argument
+let Point = struct { x: int, y: int, z: int = 0 };
+let p1 = Point(1, y=2);
+_expect(p1.x == 1 && p1.y == 2 && p1.z == 0);
+let p2 = Point(2, x=1, z=3);
+_expect(p2.x == 1 && p2.y == 2 && p2.z == 3);
+
+// Pipe operator: bare callable, empty call, named call, left-associative chaining
+_expect(5 |> square == 25);
+_expect(5 |> square() == 25);
+_expect(5 |> inc == 6);
+_expect(5 |> inc() == 6);
+_expect(5 |> inc(step=3) == 8);
+_expect(5 |> inc |> square == 36);
+_expect(5 |> inc(step=2) |> square == 49);
+_expect(1 |> sum3(b=2) == 3);
+_expect(1 |> sum3(b=2, c=3) == 6);
+_expect(1 |> Point(y=2) == p1);
+
+// Precedence: tighter than comparisons, looser than arithmetic and set algebra
+_expect(2 + 3 |> square == 25);
+_expect(5 |> inc(step=2) == 7);
+_expect(5 |> inc ∈ {6, 7});
+_expect(5 |> inc != 5);
+_expect(5 |> inc < 10);
+
+let is_set(v) => v ∈ _Set;
+_expect({1, 2} ∪ {3} |> is_set);
+
+// Value-producing `if` into pipe
+_expect(if (true) { 3 } else { 4 } |> square == 9);
+
+// Parenthesized call returning a callable
+_expect(5 |> (make_adder(3)) == 8);
+_expect(5 |> ((make_adder(3))) == 8);
+
+// Member projection on RHS (including on a call result)
+let ops = { inc = inc, square = square };
+_expect(5 |> ops.inc(step=4) == 9);
+_expect(5 |> ops.square == 25);
+let get_ops() => ops;
+_expect(5 |> get_ops().inc == 6);
+
+// Evaluation order: pipe evaluates lhs first, then callee, then named args in source order
+let mut trace: int = 0;
+let piped = do { trace = trace * 10 + 1; 10 }
+    |> (do { trace = trace * 10 + 2; sum3 })(
+        b = do { trace = trace * 10 + 3; 20 },
+        c = do { trace = trace * 10 + 4; 30 },
+    );
+_expect(piped == 60);
+_expect(trace == 1234);
+
+// Evaluation order: bare pipe evaluates lhs first, then callee
+let mut bare_trace: int = 0;
+let bare_piped = do { bare_trace = bare_trace * 10 + 1; 5 }
+    |> do { bare_trace = bare_trace * 10 + 2; square };
+_expect(bare_piped == 25);
+_expect(bare_trace == 12);
+
+// Evaluation order: leading-unnamed call evaluates callee, then arg0, then named args
+let mut call_trace: int = 0;
+let direct = (do { call_trace = call_trace * 10 + 1; sum3 })(
+    do { call_trace = call_trace * 10 + 2; 10 },
+    b = do { call_trace = call_trace * 10 + 3; 20 },
+    c = do { call_trace = call_trace * 10 + 4; 30 },
+);
+_expect(direct == 60);
+_expect(call_trace == 1234);
+
+// Purity analysis works through leading unnamed arguments and `|>`
+let pure_pipe(x: int) => x |> inc(step=2) |> square;
+_expect(_is_pure(pure_pipe));
+let S = { x: int | x |> inc(step=1) == 5 };
+_expect(4 ∈ S);
+_expect(!(3 ∈ S));

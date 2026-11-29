@@ -184,6 +184,10 @@ pub enum CallArgs {
     Empty,
     Single(Box<Expr>),
     Named(Vec<FieldAssign>),
+    LeadingUnnamed {
+        first: Box<Expr>,
+        named: Vec<FieldAssign>,
+    },
     Spread {
         base: Box<Expr>,
         overrides: Vec<FieldAssign>,
@@ -281,6 +285,12 @@ pub enum ExprKind {
     Call {
         callee: Box<Expr>,
         args: CallArgs,
+    },
+    Pipe {
+        lhs: Box<Expr>,
+        callee: Box<Expr>,
+        named: Vec<FieldAssign>,
+        is_call_form: bool,
     },
     EnumeratedSet(Vec<Expr>),
     RecordLit(Vec<FieldAssign>),
@@ -569,6 +579,16 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
+                CallArgs::LeadingUnnamed { first, named } => {
+                    indent(depth + 1, out);
+                    out.push_str("leading_arg:\n");
+                    dump_expr(first, depth + 2, out);
+                    for f in named {
+                        indent(depth + 1, out);
+                        out.push_str(&format!("{} =\n", f.name));
+                        dump_expr(&f.value, depth + 2, out);
+                    }
+                }
                 CallArgs::Spread { base, overrides } => {
                     indent(depth + 1, out);
                     out.push_str("spread:\n");
@@ -579,6 +599,25 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
+            }
+        }
+        ExprKind::Pipe {
+            lhs,
+            callee,
+            named,
+            is_call_form,
+        } => {
+            out.push_str(if *is_call_form {
+                "Pipe(call)\n"
+            } else {
+                "Pipe(bare)\n"
+            });
+            dump_expr(lhs, depth + 1, out);
+            dump_expr(callee, depth + 1, out);
+            for f in named {
+                indent(depth + 1, out);
+                out.push_str(&format!("{} =\n", f.name));
+                dump_expr(&f.value, depth + 2, out);
             }
         }
         ExprKind::EnumeratedSet(items) => {

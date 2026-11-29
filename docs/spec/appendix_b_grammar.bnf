@@ -70,7 +70,8 @@
 <expression> ::= <disjunction> | <arrow-lambda-literal>
 <disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
-<comparison> ::= <union> | <union> <comparison-op> <union>
+<comparison> ::= <pipe> | <pipe> <comparison-op> <pipe>
+<pipe> ::= <union> | <pipe> "|>" <union>
 <comparison-op> ::= "==" | "!=" | "∈" | "∉" | "⊆" | "⊂"
                   | "<" | "≤" | ">" | "≥"
 <union> ::= <intersection> | <union> "∪" <intersection> | <union> "\" <intersection>
@@ -103,6 +104,7 @@
 <required-parameters> ::= <required-parameter> | <required-parameter> "," <required-parameters>
 <required-parameter> ::= IDENT <constraint>
 <arguments> ::= ε | <expression> <trailing-comma> | <fields> <trailing-comma>
+              | <expression> "," <fields> <trailing-comma>
               | "..." <expression> <spread-tail>
 <spread-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <expressions> ::= <expression> | <expression> "," <expressions>

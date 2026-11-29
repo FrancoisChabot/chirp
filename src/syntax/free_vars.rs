@@ -181,12 +181,27 @@ impl FreeVarCollector {
                             self.visit_expr(&mut f.value);
                         }
                     }
+                    CallArgs::LeadingUnnamed { first, named } => {
+                        self.visit_expr(first);
+                        for f in named {
+                            self.visit_expr(&mut f.value);
+                        }
+                    }
                     CallArgs::Spread { base, overrides } => {
                         self.visit_expr(base);
                         for f in overrides {
                             self.visit_expr(&mut f.value);
                         }
                     }
+                }
+            }
+            ExprKind::Pipe {
+                lhs, callee, named, ..
+            } => {
+                self.visit_expr(lhs);
+                self.visit_expr(callee);
+                for f in named {
+                    self.visit_expr(&mut f.value);
                 }
             }
             ExprKind::EnumeratedSet(items)

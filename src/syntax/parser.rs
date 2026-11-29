@@ -767,6 +767,7 @@ impl<'a> Parser<'a> {
         let lhs = self.parse_range_from(lhs)?;
         let lhs = self.parse_intersection_from(lhs)?;
         let lhs = self.parse_union_from(lhs)?;
+        let lhs = self.parse_pipe_from(lhs)?;
         let lhs = self.parse_comparison_from(lhs)?;
         let lhs = self.parse_and_from(lhs)?;
         self.parse_or_from(lhs)
@@ -948,7 +949,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_comparison(&mut self) -> Result<Expr, Trap> {
-        let lhs = self.parse_union()?;
+        let lhs = self.parse_pipe()?;
         self.parse_comparison_from(lhs)
     }
 
@@ -967,7 +968,7 @@ impl<'a> Parser<'a> {
             _ => return Ok(lhs),
         };
         self.bump();
-        let rhs = self.parse_union()?;
+        let rhs = self.parse_pipe()?;
         let span = lhs.span.merge(rhs.span);
         Ok(Expr {
             span,
@@ -977,6 +978,50 @@ impl<'a> Parser<'a> {
                 right: Box::new(rhs),
             },
         })
+    }
+
+    fn parse_pipe(&mut self) -> Result<Expr, Trap> {
+        let lhs = self.parse_union()?;
+        self.parse_pipe_from(lhs)
+    }
+
+    fn parse_pipe_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
+        while self.eat(&TokenKind::PipeGt) {
+            let rhs = self.parse_union()?;
+            let span = lhs.span.merge(rhs.span);
+            let rhs_span = rhs.span;
+            let (callee, named, is_call_form) = match rhs.kind {
+                ExprKind::Call { callee, args } if callee.span.start == rhs_span.start => {
+                    match args {
+                        CallArgs::Empty => (callee, Vec::new(), true),
+                        CallArgs::Named(fields) => (callee, fields, true),
+                        CallArgs::Single(_) | CallArgs::LeadingUnnamed { .. } => {
+                            return Err(Trap::error(
+                                "cannot supply an unnamed argument on the right-hand side of `|>`",
+                                Some(rhs_span),
+                            ));
+                        }
+                        CallArgs::Spread { .. } => {
+                            return Err(Trap::error(
+                                "cannot combine `|>` with a record spread",
+                                Some(rhs_span),
+                            ));
+                        }
+                    }
+                }
+                _ => (Box::new(rhs), Vec::new(), false),
+            };
+            lhs = Expr {
+                span,
+                kind: ExprKind::Pipe {
+                    lhs: Box::new(lhs),
+                    callee,
+                    named,
+                    is_call_form,
+                },
+            };
+        }
+        Ok(lhs)
     }
 
     fn parse_union(&mut self) -> Result<Expr, Trap> {
@@ -1243,9 +1288,30 @@ impl<'a> Parser<'a> {
             Ok((CallArgs::Named(fields), end))
         } else {
             let arg = self.parse_expression()?;
-            let _ = self.eat(&TokenKind::Comma);
-            let end = self.expect(&TokenKind::RParen)?;
-            Ok((CallArgs::Single(Box::new(arg)), end))
+            if self.eat(&TokenKind::Comma) && !self.at(&TokenKind::RParen) {
+                let mut fields = Vec::new();
+                while !self.at(&TokenKind::RParen) {
+                    let (name, name_sp) = self.expect_argument_label()?;
+                    self.expect(&TokenKind::Eq)?;
+                    let value = self.parse_expression()?;
+                    let span = name_sp.merge(value.span);
+                    fields.push(FieldAssign { span, name, value });
+                    if !self.eat(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+                let end = self.expect(&TokenKind::RParen)?;
+                Ok((
+                    CallArgs::LeadingUnnamed {
+                        first: Box::new(arg),
+                        named: fields,
+                    },
+                    end,
+                ))
+            } else {
+                let end = self.expect(&TokenKind::RParen)?;
+                Ok((CallArgs::Single(Box::new(arg)), end))
+            }
         }
     }
 
@@ -2076,6 +2142,12 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
                     CallArgs::Named(fs) => fs
                         .iter()
                         .any(|f| expr_has_targeted_value_break(&f.value, label)),
+                    CallArgs::LeadingUnnamed { first, named } => {
+                        expr_has_targeted_value_break(first, label)
+                            || named
+                                .iter()
+                                .any(|f| expr_has_targeted_value_break(&f.value, label))
+                    }
                     CallArgs::Spread { base, overrides } => {
                         expr_has_targeted_value_break(base, label)
                             || overrides
@@ -2083,6 +2155,15 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
                                 .any(|f| expr_has_targeted_value_break(&f.value, label))
                     }
                 }
+        }
+        ExprKind::Pipe {
+            lhs, callee, named, ..
+        } => {
+            expr_has_targeted_value_break(lhs, label)
+                || expr_has_targeted_value_break(callee, label)
+                || named
+                    .iter()
+                    .any(|f| expr_has_targeted_value_break(&f.value, label))
         }
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)

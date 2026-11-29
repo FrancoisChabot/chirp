@@ -17,6 +17,6 @@ Under [trait_syntax_and_lookup.md](../spec/01_data_model.md#traits), `T[N]` look
 
 ## Open questions
 
-- **Dispatch syntax:** Should value-dispatched invocation use a dedicated trait-qualified projection/call operator, integrate with `|>` ([receiver_and_pipe_calls.md](receiver_and_pipe_calls.md)), or introduce a first-class syntax for extracting an *implementation* from a *value*'s *nature*?
+- **Dispatch syntax:** Should value-dispatched invocation use a dedicated trait-qualified projection/call operator, integrate with `|>` ([Pipe operator](../spec/03_core_language.md#pipe-operator)), or introduce a first-class syntax for extracting an *implementation* from a *value*'s *nature*?
 - **Multi-argument and binary traits:** How should value-dispatched syntax handle operations that take multiple *values* of the same *nature* (such as `_Orderable.le(left=a, right=b)` when `a ∈ _Orderable`, `b ∈ _Orderable`, and `_nature_of(a) == _nature_of(b)`)?
 - **Static analysis:** How does value-dispatched invocation interact with *constraint* refinement and *trait* sealing in [05_static_analysis.md](../spec/05_static_analysis.md)?
