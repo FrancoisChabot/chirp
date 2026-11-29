@@ -7,9 +7,9 @@ use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, EnumDef, EnumValue,
-    EnumeratedSet, LabelSet, Nature, PredicateSet, RangeKind, RangeSet, Record, Shape, Signature,
-    StructDef, TupleShape, Value,
+    same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, DependentResult, EnumDef,
+    EnumValue, EnumeratedSet, LabelSet, Nature, PredicateSet, RangeKind, RangeSet, Record,
+    ResultConstraint, Shape, Signature, StructDef, TupleShape, Value,
 };
 use crate::syntax::ast::{
     self, BinaryOp, CallArgs, Expr, ExprKind, PredicateClause, Stmt, StmtKind, UnaryOp,
@@ -2003,7 +2003,7 @@ impl Evaluator {
 
     fn build_inline_result_behavioral_constraint(
         comp: &crate::model::Computation,
-        result_constraint: Value,
+        result_constraint: ResultConstraint,
     ) -> Value {
         let ps = comp
             .try_param_space()
@@ -2017,7 +2017,10 @@ impl Evaluator {
             param_order: po.clone(),
             result: Some(result_constraint.clone()),
         }));
-        if pd.0.is_empty() || ps.predicate.is_some() {
+        if matches!(result_constraint, ResultConstraint::Dependent(_))
+            || pd.0.is_empty()
+            || ps.predicate.is_some()
+        {
             return base_sig;
         }
         let mut required_fields = BTreeMap::new();
@@ -2190,7 +2193,9 @@ impl Evaluator {
 
         let result = (|| -> Result<Value, Signal> {
             // 2. Phase 1 — Evaluate formation descriptors (pure and registry-stable).
+            let pending_purity_start = self.pending_result_purity.len();
             self.pure_eval_depth += 1;
+            self.result_formation_depth += 1;
             self.stability.push(StabilityMode::Strict);
             let phase1_res: Result<Vec<Phase1Desc>, Signal> = (|| {
                 let mut descs = Vec::with_capacity(entries.len());
@@ -2255,6 +2260,8 @@ impl Evaluator {
                 Ok(descs)
             })();
             self.pure_eval_depth -= 1;
+            self.result_formation_depth -= 1;
+            let pending_purity = self.pending_result_purity.split_off(pending_purity_start);
             let stab_res = self.stability.finish_strict(Some(span));
             let descs = phase1_res?;
             stab_res?;
@@ -2345,12 +2352,32 @@ impl Evaluator {
                 }
             }
 
+            for (result, site) in pending_purity {
+                if self.result_formation_depth > 0 {
+                    self.pending_result_purity.push((result, site));
+                } else if !super::analysis::is_comp_pure(self, &result) {
+                    return Err(
+                        self.trap_error("dependent result expression must be pure", Some(site))
+                    );
+                }
+            }
+
             for ((entry, desc), eff_c) in entries
                 .iter()
                 .zip(descs.iter())
                 .zip(declared_constraints.iter())
             {
                 if let (Phase1Desc::Lambda(_, target_comp), Some(c_val)) = (desc, eff_c) {
+                    if let Some(ResultConstraint::Dependent(result)) =
+                        target_comp.result_constraint()
+                    {
+                        super::analysis::validate_recursive_dependent_result(
+                            self,
+                            target_comp,
+                            &result,
+                            Some(entry.span),
+                        )?;
+                    }
                     self.stability.push(StabilityMode::Strict);
                     let ok = sets::belongs(
                         self,
@@ -2391,7 +2418,7 @@ impl Evaluator {
         origin: crate::syntax::OriginId,
         params: &[ast::LambdaParam],
         param_predicate: Option<&PredicateClause>,
-        result_constraint: Option<&Expr>,
+        result_constraint: Option<&ast::ResultClause>,
         body: &Stmt,
         free_vars: &[String],
         span: Span,
@@ -2443,19 +2470,13 @@ impl Evaluator {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
             None => None,
         };
-        let evaluated_result_constraint = match result_constraint {
-            Some(rc_expr) => {
-                let rv = self.eval_value(rc_expr)?;
-                sets::require_set(self, &rv, Some(rc_expr.span))?;
-                Some(Box::new(rv))
-            }
-            None => None,
-        };
-        let captures = self.capture_vars(free_vars, span)?;
         let param_space = Rc::new(Shape {
             fields: field_map,
             predicate: pred_comp,
         });
+        let evaluated_result_constraint =
+            self.form_result_constraint(result_constraint, &param_space)?;
+        let captures = self.capture_vars(free_vars, span)?;
         let param_order: Vec<String> = params
             .iter()
             .filter(|p| p.is_pos)
@@ -2480,7 +2501,7 @@ impl Evaluator {
         &mut self,
         params: &[ast::SignatureParam],
         param_predicate: Option<&PredicateClause>,
-        result: Option<&Expr>,
+        result: Option<&ast::ResultClause>,
     ) -> EvalResult {
         let mut field_map = BTreeMap::new();
         let mut param_order = Vec::new();
@@ -2508,21 +2529,56 @@ impl Evaluator {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
             None => None,
         };
-        let res_val = match result {
-            Some(r_expr) => {
-                let rv = self.eval_value(r_expr)?;
-                sets::require_set(self, &rv, Some(r_expr.span))?;
-                Some(rv)
-            }
-            None => None,
-        };
+        let input = Rc::new(Shape {
+            fields: field_map,
+            predicate: pred_comp,
+        });
+        let result = self.form_result_constraint(result, &input)?;
         Ok(Completion::Value(Value::Signature(Rc::new(Signature {
-            input: Rc::new(Shape {
-                fields: field_map,
-                predicate: pred_comp,
-            }),
+            input,
             param_order,
-            result: res_val,
+            result,
         }))))
+    }
+
+    fn form_result_constraint(
+        &mut self,
+        clause: Option<&ast::ResultClause>,
+        input: &Rc<Shape>,
+    ) -> Result<Option<ResultConstraint>, Signal> {
+        let Some(clause) = clause else {
+            return Ok(None);
+        };
+        if !clause.dependent {
+            let value = self.eval_value(&clause.expr)?;
+            sets::require_set(self, &value, Some(clause.span))?;
+            return Ok(Some(ResultConstraint::Fixed(value)));
+        }
+        let computation = Rc::new(crate::model::Computation::UserLambda {
+            origin: clause.origin,
+            param_space: input.clone(),
+            param_defaults: Rc::new(Record::empty()),
+            param_order: Vec::new(),
+            param_names: input.fields.keys().cloned().collect(),
+            captures: self.capture_vars(&clause.captures, clause.span)?,
+            lexical_finals: self.env.lexical_finals(),
+            result_constraint: None,
+            body: Rc::new(Stmt {
+                span: clause.span,
+                kind: StmtKind::Expr(clause.expr.clone()),
+            }),
+        });
+        if self.result_formation_depth > 0 {
+            self.pending_result_purity
+                .push((computation.clone(), clause.span));
+        } else if !super::analysis::is_comp_pure(self, &computation) {
+            return Err(self.trap_error(
+                "dependent result expression must be pure",
+                Some(clause.span),
+            ));
+        }
+        Ok(Some(ResultConstraint::Dependent(DependentResult::new(
+            computation,
+        ))))
     }
 }

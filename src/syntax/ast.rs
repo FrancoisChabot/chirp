@@ -264,6 +264,34 @@ pub struct TraitDef {
     pub free_vars: Vec<String>,
 }
 
+/// A result expression and its closure information after lexical resolution.
+#[derive(Debug, Clone)]
+pub struct ResultClause {
+    pub origin: OriginId,
+    pub expr: Expr,
+    pub captures: Vec<String>,
+    pub dependent: bool,
+}
+
+impl ResultClause {
+    pub fn new(origin: OriginId, expr: Expr) -> Self {
+        Self {
+            origin,
+            expr,
+            captures: Vec::new(),
+            dependent: false,
+        }
+    }
+}
+
+impl std::ops::Deref for ResultClause {
+    type Target = Expr;
+
+    fn deref(&self) -> &Expr {
+        &self.expr
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Ident(String),
@@ -330,14 +358,14 @@ pub enum ExprKind {
         origin: OriginId,
         params: Vec<LambdaParam>,
         param_predicate: Option<PredicateClause>,
-        result_constraint: Option<Box<Expr>>,
+        result_constraint: Option<Box<ResultClause>>,
         body: Box<Stmt>,
         free_vars: Vec<String>,
     },
     Signature {
         params: Vec<SignatureParam>,
         param_predicate: Option<PredicateClause>,
-        result: Option<Box<Expr>>,
+        result: Option<Box<ResultClause>>,
     },
     Mutual(Box<MutualDef>),
     DoBlock {

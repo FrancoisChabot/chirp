@@ -5,8 +5,8 @@ use crate::diag::Span;
 use crate::eval::{analysis, call, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
     same, ChirpInt, ChirpString, ComposedSet, Computation, EnumeratedSet, NativeId, Nature,
-    PredicateSet, RangeKind, RangeSet, Record, Shape, Signature, StructDef, StructValue, Trait,
-    TraitRegistry, Value,
+    PredicateSet, RangeKind, RangeSet, Record, ResultConstraint, Shape, Signature, StructDef,
+    StructValue, Trait, TraitRegistry, Value,
 };
 use crate::syntax::OriginId;
 
@@ -90,7 +90,7 @@ pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<Struct
             ("v", Value::UniversalSet),
         ]),
         param_order: vec!["self".to_string()],
-        result: Some(bool_outcomes),
+        result: Some(ResultConstraint::Fixed(bool_outcomes)),
     }));
     let belongs_constraint = Value::ComposedSet(Rc::new(crate::model::ComposedSet::Intersection(
         predicates,
@@ -111,7 +111,7 @@ pub fn make_set_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<Struct
             ("candidates", Value::Trait(set_trait.clone())),
         ]),
         param_order: vec!["self".to_string()],
-        result: Some(br_outcomes),
+        result: Some(ResultConstraint::Fixed(br_outcomes)),
     }));
     let belongs_range_constraint = Value::ComposedSet(Rc::new(
         crate::model::ComposedSet::Intersection(range_producers, belongs_range_sig),
@@ -136,18 +136,18 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
     let ps_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
         param_order: vec!["self".to_string()],
-        result: Some(Value::Nature(Nature::Shape)),
+        result: Some(ResultConstraint::Fixed(Value::Nature(Nature::Shape))),
     }));
     let pd_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
         param_order: vec!["self".to_string()],
-        result: Some(Value::Nature(Nature::Record)),
+        result: Some(ResultConstraint::Fixed(Value::Nature(Nature::Record))),
     }));
     let po_sig = Value::Signature(Rc::new(Signature {
         input: shape_fields(&[("self", Value::Nature(self_nat.clone()))]),
         param_order: vec!["self".to_string()],
-        result: Some(Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(
-            Value::Nature(Nature::LabelSet),
+        result: Some(ResultConstraint::Fixed(Value::SeqOfSet(Rc::new(
+            crate::model::SeqOfSet(Value::Nature(Nature::LabelSet)),
         )))),
     }));
     let rs_sig = Value::Signature(Rc::new(Signature {
@@ -156,7 +156,7 @@ pub fn make_callable_interface(self_nat: &Nature, set_trait: &Rc<Trait>) -> Rc<S
             ("params", set_val.clone()),
         ]),
         param_order: vec!["self".to_string()],
-        result: Some(set_val),
+        result: Some(ResultConstraint::Fixed(set_val)),
     }));
 
     let invoke_fields = shape_fields(&[
@@ -476,6 +476,24 @@ pub fn make_import_value() -> Value {
     )
 }
 
+pub(crate) fn dependent_signature_factory() -> Value {
+    native_fn(
+        NativeId::ComputeMakeDependentSignature,
+        97,
+        &[
+            ("input", Value::Nature(Nature::Shape)),
+            ("result_fn", Value::Nature(Nature::Computation)),
+            (
+                "order",
+                Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
+                    Nature::LabelSet,
+                )))),
+            ),
+        ],
+        &[("order", Value::Seq(Rc::from(Vec::new())))],
+    )
+}
+
 /// Resolves a `__chirp_boot` intrinsic key.
 pub fn resolve_boot_intrinsic(
     eval: &mut Evaluator,
@@ -761,6 +779,7 @@ pub fn resolve_boot_intrinsic(
             ],
             &[("order", Value::Seq(Rc::from(Vec::new())))],
         ),
+        "compute.make_dependent_signature" => dependent_signature_factory(),
         "compute.make_procedure_signature" => native_fn(
             NativeId::ComputeMakeProcedureSignature,
             48,

@@ -1,0 +1,2 @@
+let noisy(x) => do { _print(x); int };
+let f(x: int): noisy(x) => x;

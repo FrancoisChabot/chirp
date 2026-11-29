@@ -414,12 +414,13 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 fields.insert(p.name.clone(), c);
             }
             let res = match result {
+                Some(re) if re.dependent => return None,
                 Some(re) => {
                     let v = eval_lex_const(eval, re, env)?;
                     if !sets::is_set(eval, &v) {
                         return None;
                     }
-                    Some(v)
+                    Some(crate::model::ResultConstraint::Fixed(v))
                 }
                 None => None,
             };
@@ -1098,18 +1099,22 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             match &callee_r {
                 Value::Signature(sig) => {
-                    if let Some(res) = &sig.result {
+                    if let Some(res) = sig
+                        .result
+                        .as_ref()
+                        .and_then(crate::model::ResultConstraint::fixed)
+                    {
                         return res.clone();
                     }
                 }
                 Value::EnumeratedSet(es) if es.0.len() == 1 => match &es.0[0] {
                     Value::Computation(c) => {
                         if let Computation::UserLambda {
-                            result_constraint: Some(rc),
+                            result_constraint: Some(crate::model::ResultConstraint::Fixed(rc)),
                             ..
                         } = c.as_ref()
                         {
-                            return rc.as_ref().clone();
+                            return rc.clone();
                         }
                         if let Ok(r) =
                             analysis::lambda_result_space(eval, c, &Value::UniversalSet, None)
@@ -1141,18 +1146,22 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             match &callee_r {
                 Value::Signature(sig) => {
-                    if let Some(res) = &sig.result {
+                    if let Some(res) = sig
+                        .result
+                        .as_ref()
+                        .and_then(crate::model::ResultConstraint::fixed)
+                    {
                         return res.clone();
                     }
                 }
                 Value::EnumeratedSet(es) if es.0.len() == 1 => match &es.0[0] {
                     Value::Computation(c) => {
                         if let Computation::UserLambda {
-                            result_constraint: Some(rc),
+                            result_constraint: Some(crate::model::ResultConstraint::Fixed(rc)),
                             ..
                         } = c.as_ref()
                         {
-                            return rc.as_ref().clone();
+                            return rc.clone();
                         }
                         if let Ok(r) =
                             analysis::lambda_result_space(eval, c, &Value::UniversalSet, None)

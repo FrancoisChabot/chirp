@@ -54,6 +54,12 @@ Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div
 
 Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(fn(()))`). Expose `_panic` (`compute.panic`, `has { message: string }` with default `"explicit panic"`) as a *pure*, terminating *value producer* with empty *value-range* `{}` that raises a **panic** with the supplied message.
 
+### Dependent signature constructor
+
+`_make_dependent_signature(input=S, result_fn=f, order=O)` constructs a signature with input shape `S`, dependent result computation `f`, and positional order `O`, which defaults to the empty sequence. The ordinary signature shape and positional order requirements apply.
+
+`f` MUST be a pure lambda with parameter space the same as `S` and empty defaults. The constructor stores `f` directly. It receives the exact fields of `S` by name. As with the surface form, Dynamic Chirp defers checking whether `f` produces a set until the result declaration is evaluated.
+
 ## Trait dispatcher queries
 
 `_is_pure` and `_is_terminating` yield `false` for [*trait dispatchers*](01_data_model.md#trait-dispatchers) in every registry state.

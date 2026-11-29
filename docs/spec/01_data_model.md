@@ -48,12 +48,12 @@ A *computation* is a *value* that encapsulates executable behavior and can be [*
 - Every *computation* has:
   - A *parameter space*, which is a *shape* (with one field per parameter).
   - *Parameter defaults*, which is a *record* mapping a subset of the *parameter space*'s declared field identifiers to default *values*. Each default *value* MUST *belong* to its field's *constraint*.
-  - An optional *result constraint*, which, when present, MUST be a *set*.
+  - A *result declaration* as specified for [signatures](#signatures).
 - Within a *computation*, each outer *binding* it refers to resolves to the *value* that *binding* held when the *computation* was created (its *captured value*), not the *binding* itself.
 - *Computations* use [sameness by origin and components](#sameness-by-origin-and-components). The compared components are:
   - The *parameter space*.
   - The *parameter defaults*.
-  - The optional *result constraint* (both omit it or both supply the *same* *result constraint*).
+  - The *positional order* and the *result declaration*, compared as for [signatures](#signatures).
   - The sequence of *captured values* in a fixed order for that origin, one per outer *binding* it refers to.
 - The *computation nature* implements the *callable trait*.
 
@@ -382,23 +382,24 @@ joe ∈ named;                        // true
 
 #### Signatures
 
-A *signature* is a *set* of *callables* specifying the *calls* a caller may make and an optional *constraint* on their results. *Signatures* share a distinct built-in *nature* implementing the *set trait*.
+A *signature* is a *set* of *callables* specifying the *calls* a caller may make and a *result declaration*. *Signatures* share a distinct built-in *nature* implementing the *set trait*.
 
 - Every *signature* has:
   - An *input shape*, which MUST be a *shape*.
   - A *positional order*, a `_seq` of distinct `_label` values whose names are declared in the *input shape* (`[]` when only named arguments are admitted).
-  - An optional *result constraint*, which, when present, MUST be a *set*.
+  - A *result declaration*. A *procedure declaration* supplies no result constraint. A *fixed declaration* stores a set. A *dependent declaration* stores a pure computation evaluated with an exact argument record to obtain a set. The [inferred value-range](#value-ranges) is a separate query.
 - A *call* is admitted by a *signature* if and only if resolving its positional and named arguments against the *signature*'s *positional order* yields a *record* with the exact fields of the *input shape* (no missing fields and no additional fields) that *belongs* to that *input shape*.
 - Mathematical belonging: a *value* `c` *belongs* to a *signature* if and only if:
   - Its *nature* *implements* the *callable trait*; and
   - For every argument *record* admitted by the *signature*, looking up `c`'s *parameter space* and *parameter defaults* and completing that *record* against them (see [Record completion](02_exec_model.md#record-completion)) both succeed (using `c`'s own defaults for any additional fields); and
   - Whenever the *signature*'s *positional order* `O_sig` is non-empty, `c`'s *positional order* `O_c` resolves under strict registry stability and, after removing from `O_c` every field declared in the *signature*'s *input shape* that is absent from `O_sig`, `O_sig` is a prefix of the remaining sequence; and
-  - If a *result constraint* `R` is present: for every such completed argument *record* `args`, every *invocation* of `c` with `args` that completes normally yields a *value* `v` and `v` *belongs* to `R`.
-- When no *result constraint* is present, a *callable* MAY yield any *value* or no *value* on normal completion.
+  - For a fixed declaration, every such invocation that completes normally yields a value belonging to the declared set.
+  - For a dependent declaration, for each exact record admitted by the signature and each corresponding normal invocation of `c`, the signature's result computation MUST complete normally with a set in the return state, and the candidate MUST yield a value belonging to that set. Supply the signature's result computation with the exact record admitted by the signature. Any candidate declaration uses the candidate's completed record, including extra defaulted fields. This condition is pointwise in the admitted record and reachable return state.
+- A *procedure signature* permits normal completion with or without a value.
 - Two *signatures* are the *same* if and only if:
   - Their *input shapes* are the *same*; and
   - Their *positional orders* are the *same*; and
-  - Both lack a *result constraint*, or both have one and their *result constraints* are the *same*.
+  - Their result declarations have the same form. Fixed declarations compare their sets by sameness. Dependent declarations compare their computations by ordinary computation sameness, including origin and captures.
 
 (For evaluating `belongs` on a *signature*, see [Establishing facts](02_exec_model.md#establishing-facts).)
 

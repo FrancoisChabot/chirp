@@ -139,6 +139,7 @@ let pub final _Callable = _import(key="traits.callable", format="__chirp_boot");
 
 // Signature constructors and signature nature.
 let pub _make_signature = _import(key="compute.make_signature", format="__chirp_boot");
+let pub _make_dependent_signature = _import(key="compute.make_dependent_signature", format="__chirp_boot");
 let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
 let pub final _signature = _nature_of(fn(()));
 

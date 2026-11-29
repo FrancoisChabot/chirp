@@ -9,7 +9,7 @@ use crate::model::nature::{
 };
 use crate::model::set::{
     ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeSet, Record,
-    RecursiveSet, SeqOfSet, Shape, Signature, StructInputSet, TupleShape,
+    RecursiveSet, ResultConstraint, SeqOfSet, Shape, Signature, StructInputSet, TupleShape,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -60,6 +60,7 @@ pub enum NativeId {
     CallableDefaultParamOrder,
     ComputeMakeSignature,
     ComputeMakeProcedureSignature,
+    ComputeMakeDependentSignature,
 
     IntrinsicSetInterfaceFactory,
     IntrinsicCallableInterfaceFactory,
@@ -164,6 +165,7 @@ impl NativeId {
             | NativeId::NaturesConstructionOrder
             | NativeId::CallableDefaultParamOrder
             | NativeId::ComputeMakeSignature
+            | NativeId::ComputeMakeDependentSignature
             | NativeId::ComputeMakeProcedureSignature
             | NativeId::IntrinsicSetInterfaceFactory
             | NativeId::IntrinsicCallableInterfaceFactory
@@ -275,6 +277,7 @@ impl NativeId {
             NativeId::CallableDefaultParamOrder => "callable.default_param_order",
             NativeId::ComputeMakeSignature => "_make_signature",
             NativeId::ComputeMakeProcedureSignature => "_make_procedure_signature",
+            NativeId::ComputeMakeDependentSignature => "_make_dependent_signature",
             NativeId::IntrinsicSetInterfaceFactory => "intrinsic.set_interface_factory",
             NativeId::IntrinsicCallableInterfaceFactory => "intrinsic.callable_interface_factory",
             NativeId::IntrinsicCallableInvokePred => "intrinsic.callable_invoke_pred",
@@ -329,7 +332,7 @@ pub enum Computation {
         param_names: Vec<String>,
         captures: Vec<(String, Value)>,
         lexical_finals: Rc<BTreeSet<String>>,
-        result_constraint: Option<Box<Value>>,
+        result_constraint: Option<ResultConstraint>,
         body: Rc<ast::Stmt>,
     },
     PredicateLambda {
@@ -464,11 +467,11 @@ impl Computation {
         }
     }
 
-    pub fn result_constraint(&self) -> Option<Value> {
+    pub fn result_constraint(&self) -> Option<ResultConstraint> {
         match self {
             Computation::UserLambda {
                 result_constraint, ..
-            } => result_constraint.as_deref().map(upgrade_value_knots),
+            } => result_constraint.clone(),
             Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.result_constraint())
@@ -639,7 +642,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
             let ups = try_upgrade_shape(param_space);
             let upd = try_upgrade_record(param_defaults);
             let ucaps = try_upgrade_captures(captures);
-            let urc = result_constraint.as_deref().and_then(try_upgrade_value);
+            let urc = result_constraint.as_ref().and_then(try_upgrade_result);
             if ups.is_none() && upd.is_none() && ucaps.is_none() && urc.is_none() {
                 return None;
             }
@@ -651,7 +654,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 param_names: param_names.clone(),
                 captures: ucaps.unwrap_or_else(|| captures.clone()),
                 lexical_finals: lexical_finals.clone(),
-                result_constraint: urc.map(Box::new).or_else(|| result_constraint.clone()),
+                result_constraint: urc.or_else(|| result_constraint.clone()),
                 body: body.clone(),
             }))
         }
@@ -722,6 +725,15 @@ fn try_upgrade_slice(items: &[Value]) -> Option<Rc<[Value]>> {
         }
     }
     changed.then(|| Rc::from(out))
+}
+
+fn try_upgrade_result(result: &ResultConstraint) -> Option<ResultConstraint> {
+    match result {
+        ResultConstraint::Fixed(set) => try_upgrade_value(set).map(ResultConstraint::Fixed),
+        ResultConstraint::Dependent(dependent) => try_upgrade_computation(&dependent.computation)
+            .map(crate::model::DependentResult::new)
+            .map(ResultConstraint::Dependent),
+    }
 }
 
 fn try_upgrade_value(val: &Value) -> Option<Value> {
@@ -803,10 +815,12 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
             }
             changed.then(|| Value::TupleShape(Rc::new(TupleShape(out))))
         }
-        Value::SeqOfSet(sos) => try_upgrade_value(&sos.0).map(|u| Value::SeqOfSet(Rc::new(SeqOfSet(u)))),
+        Value::SeqOfSet(sos) => {
+            try_upgrade_value(&sos.0).map(|u| Value::SeqOfSet(Rc::new(SeqOfSet(u))))
+        }
         Value::Signature(sig) => {
             let ui = try_upgrade_shape(&sig.input);
-            let ur = sig.result.as_ref().and_then(try_upgrade_value);
+            let ur = sig.result.as_ref().and_then(try_upgrade_result);
             if ui.is_none() && ur.is_none() {
                 return None;
             }
@@ -1083,8 +1097,12 @@ impl fmt::Display for Value {
                     write!(f, " | <pred>")?;
                 }
                 write!(f, ")")?;
-                if let Some(r) = &sig.result {
-                    write!(f, " -> {r}")?;
+                match &sig.result {
+                    Some(ResultConstraint::Fixed(set)) => write!(f, " -> {set}")?,
+                    Some(ResultConstraint::Dependent(result)) => {
+                        write!(f, " -> <result@{}>", result.computation.origin())?
+                    }
+                    None => {}
                 }
                 write!(f, ")")
             }

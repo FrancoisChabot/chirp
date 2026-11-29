@@ -1,0 +1,2 @@
+let result_fn(x: int=1) => {x};
+_make_dependent_signature(input=has {x: int}, result_fn=result_fn);

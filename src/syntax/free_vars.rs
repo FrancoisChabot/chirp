@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use crate::syntax::ast::{CallArgs, Expr, ExprKind, Module, PredicateClause, Stmt, StmtKind};
+use crate::syntax::ast::{
+    CallArgs, Expr, ExprKind, Module, PredicateClause, ResultClause, Stmt, StmtKind,
+};
 
 /// Populates sorted, deduplicated `free_vars` on every `Lambda` and `PredicateClause` in `module`.
 pub fn resolve_free_vars(module: &mut Module) {
@@ -161,6 +163,25 @@ impl FreeVarCollector {
         // Propagate any free vars not bound in the enclosing local scope outward.
         for name in captured {
             self.record_ref(&name);
+        }
+    }
+
+    fn visit_result_clause(&mut self, params: &[String], clause: &mut ResultClause) {
+        // Resolve the expression in isolation to distinguish free parameter uses
+        // from declarations and bindings inside nested forms.
+        let outer_scopes = std::mem::replace(&mut self.scopes, vec![BTreeSet::new()]);
+        self.free.push(BTreeSet::new());
+        self.visit_expr(&mut clause.expr);
+        let free = self.free.pop().unwrap();
+        self.scopes = outer_scopes;
+
+        clause.dependent = free.iter().any(|name| params.contains(name));
+        clause.captures = free
+            .into_iter()
+            .filter(|name| !params.contains(name))
+            .collect();
+        for name in &clause.captures {
+            self.record_ref(name);
         }
     }
 
@@ -325,7 +346,7 @@ impl FreeVarCollector {
                     self.visit_predicate_clause(&param_names, p);
                 }
                 if let Some(rc) = result_constraint {
-                    self.visit_expr(rc);
+                    self.visit_result_clause(&param_names, rc);
                 }
 
                 // Body runs in a fresh lexical scope containing only the lambda's parameters.
@@ -363,7 +384,7 @@ impl FreeVarCollector {
                     self.visit_predicate_clause(&param_names, p);
                 }
                 if let Some(r) = result {
-                    self.visit_expr(r);
+                    self.visit_result_clause(&param_names, r);
                 }
             }
             ExprKind::Mutual(m) => {

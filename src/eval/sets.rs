@@ -2236,7 +2236,7 @@ fn small_finite_enumerable_len(eval: &Evaluator, set: &Value, max: usize) -> Opt
     }
 }
 
-fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
+pub(super) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
     if is_universal_value(eval, set) {
         return true;
     }

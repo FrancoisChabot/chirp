@@ -6,8 +6,8 @@ use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, Computation, EnumValue, NativeId, Nature, RangeBound, Record, Shape,
-    StructValue, Value,
+    same, same_nature, Computation, EnumValue, NativeId, Nature, RangeBound, Record,
+    ResultConstraint, Shape, StructValue, Value,
 };
 
 #[derive(Debug, Clone)]
@@ -469,7 +469,11 @@ fn call_with_placement(
     let completed = record_completion(eval, &param_space, &param_defaults, &supplied, span)?;
     let arg_record = Value::Record(Rc::new(completed));
 
-    invoke_value_direct(eval, callee, arg_record, span)
+    if let Value::Computation(comp) = callee {
+        invoke_computation_raw(eval, comp, arg_record, span)
+    } else {
+        invoke_value_direct(eval, callee, arg_record, span)
+    }
 }
 
 /// Invokes a callable directly with an already-constructed argument record (checking `param_space` admission).
@@ -597,7 +601,7 @@ fn invoke_user_lambda(
     param_space: &Shape,
     captures: &[(String, Value)],
     lexical_finals: &Rc<std::collections::BTreeSet<String>>,
-    result_constraint: Option<&Value>,
+    result_constraint: Option<&ResultConstraint>,
     body: &crate::syntax::ast::Stmt,
     arg_record: Value,
     span: Option<Span>,
@@ -662,46 +666,49 @@ fn invoke_user_lambda(
         }
         Err(e @ Signal::Trap(_)) => Err(e),
     };
-    match (normalized, result_constraint) {
-        (Err(sig), _) => {
-            eval.call_stack.pop();
-            Err(sig)
-        }
-        (Ok(Completion::NoValue), Some(rc)) => {
-            let err = eval.trap_error(
-                format!(
-                    "result-constrained lambda@{origin} completed normally without yielding a value (expected value in {rc})"
-                ),
+    let checked = (|| {
+        let completion = normalized?;
+        let Some(declaration) = result_constraint else {
+            return Ok(completion);
+        };
+        let Completion::Value(value) = completion else {
+            return Err(eval.trap_error(
+                format!("result-constrained lambda@{origin} completed normally without yielding a value"),
                 span,
-            );
-            eval.call_stack.pop();
-            Err(err)
+            ));
+        };
+        let constraint = match declaration {
+            ResultConstraint::Fixed(set) => set.clone(),
+            ResultConstraint::Dependent(dependent) => {
+                evaluate_dependent_result(eval, dependent, arg_record, span)?
+            }
+        };
+        if !sets::belongs(eval, &value, &constraint, span)? {
+            return Err(eval.trap_error(
+                format!("value {value} returned by lambda@{origin} does not belong to inline result constraint {constraint}"),
+                span,
+            ));
         }
-        (Ok(Completion::Value(v)), Some(rc)) => match sets::belongs(eval, &v, rc, span) {
-            Ok(true) => {
-                eval.call_stack.pop();
-                Ok(Completion::Value(v))
-            }
-            Ok(false) => {
-                let err = eval.trap_error(
-                    format!(
-                        "value {v} returned by lambda@{origin} does not belong to inline result constraint {rc}"
-                    ),
-                    span,
-                );
-                eval.call_stack.pop();
-                Err(err)
-            }
-            Err(sig) => {
-                eval.call_stack.pop();
-                Err(sig)
-            }
-        },
-        (Ok(completion), None) => {
-            eval.call_stack.pop();
-            Ok(completion)
-        }
-    }
+        Ok(Completion::Value(value))
+    })();
+    eval.call_stack.pop();
+    checked
+}
+
+fn evaluate_dependent_result(
+    eval: &mut Evaluator,
+    result: &crate::model::DependentResult,
+    args: Value,
+    span: Option<Span>,
+) -> Result<Value, Signal> {
+    eval.pure_eval_depth += 1;
+    let completion = invoke_computation_raw(eval, &result.computation, args, span);
+    eval.pure_eval_depth -= 1;
+    let Completion::Value(set) = completion? else {
+        return Err(eval.trap_error("dependent result computation completed without a set", span));
+    };
+    sets::require_set(eval, &set, span)?;
+    Ok(set)
 }
 
 /// Executes a `Computation` directly given a validated `arg_record` (does NOT re-check `param_space`).
@@ -736,7 +743,7 @@ pub fn invoke_computation_raw(
             param_space,
             captures,
             lexical_finals,
-            result_constraint.as_deref(),
+            result_constraint.as_ref(),
             body,
             arg_record,
             span,
@@ -948,7 +955,7 @@ fn invoke_native(
     {
         return Err(eval.trap_error(
             format!(
-                "side-effecting operation `{}` is not permitted during pure `mutual` Phase 1 formation",
+                "side-effecting operation `{}` is not permitted during pure evaluation",
                 id.name()
             ),
             span,
@@ -1575,51 +1582,49 @@ fn invoke_native(
             };
             analysis::lambda_result_space(eval, comp, params, span).map(Completion::Value)
         }
-        NativeId::ComputeMakeSignature => {
+        NativeId::ComputeMakeSignature
+        | NativeId::ComputeMakeDependentSignature
+        | NativeId::ComputeMakeProcedureSignature => {
+            let name = id.name();
             let Some(Value::Shape(input)) = rec.0.get("input") else {
-                return Err(eval.trap_error("`_make_signature` `input` must be a shape", span));
+                return Err(eval.trap_error(format!("`{name}` `input` must be a shape"), span));
             };
-            let result = rec.0.get("result").unwrap().clone();
-            sets::require_set(eval, &result, span)?;
-            let param_order = match rec.0.get("order") {
-                Some(ov) => parse_and_validate_param_order(
-                    eval,
-                    ov,
-                    input,
-                    "`_make_signature` `order`",
-                    span,
-                )?,
-                None => Vec::new(),
+            let param_order =
+                parse_and_validate_param_order(eval, &rec.0["order"], input, name, span)?;
+            let result = match id {
+                NativeId::ComputeMakeSignature => {
+                    let set = rec.0["result"].clone();
+                    sets::require_set(eval, &set, span)?;
+                    Some(ResultConstraint::Fixed(set))
+                }
+                NativeId::ComputeMakeDependentSignature => {
+                    let Value::Computation(result_fn) = &rec.0["result_fn"] else {
+                        return Err(eval.trap_error("`result_fn` must be a lambda", span));
+                    };
+                    if !result_fn
+                        .try_param_space()
+                        .is_some_and(|space| crate::model::same::same_shape(&space, input))
+                        || !result_fn
+                            .try_param_defaults()
+                            .is_some_and(|defaults| defaults.0.is_empty())
+                        || !analysis::is_comp_pure(eval, result_fn)
+                    {
+                        return Err(eval.trap_error(
+                            "`result_fn` must be a pure lambda with the declared input shape and no defaults",
+                            span,
+                        ));
+                    }
+                    Some(ResultConstraint::Dependent(
+                        crate::model::DependentResult::new(result_fn.clone()),
+                    ))
+                }
+                _ => None,
             };
             Ok(Completion::Value(Value::Signature(Rc::new(
                 crate::model::Signature {
                     input: input.clone(),
                     param_order,
-                    result: Some(result),
-                },
-            ))))
-        }
-        NativeId::ComputeMakeProcedureSignature => {
-            let Some(Value::Shape(input)) = rec.0.get("input") else {
-                return Err(
-                    eval.trap_error("`_make_procedure_signature` `input` must be a shape", span)
-                );
-            };
-            let param_order = match rec.0.get("order") {
-                Some(ov) => parse_and_validate_param_order(
-                    eval,
-                    ov,
-                    input,
-                    "`_make_procedure_signature` `order`",
-                    span,
-                )?,
-                None => Vec::new(),
-            };
-            Ok(Completion::Value(Value::Signature(Rc::new(
-                crate::model::Signature {
-                    input: input.clone(),
-                    param_order,
-                    result: None,
+                    result,
                 },
             ))))
         }

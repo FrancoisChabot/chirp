@@ -72,7 +72,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
                 && x.param_order == y.param_order
                 && match (&x.result, &y.result) {
                     (None, None) => true,
-                    (Some(ra), Some(rb)) => same(ra, rb),
+                    (Some(ra), Some(rb)) => same_result(ra, rb),
                     _ => false,
                 }
         }
@@ -199,6 +199,30 @@ pub fn same_shape(a: &Shape, b: &Shape) -> bool {
     }
 }
 
+fn same_result(a: &crate::model::ResultConstraint, b: &crate::model::ResultConstraint) -> bool {
+    use crate::model::ResultConstraint::*;
+    match (a, b) {
+        (Fixed(a), Fixed(b)) => same(a, b),
+        (Dependent(a), Dependent(b)) => same_computation(&a.computation, &b.computation),
+        _ => false,
+    }
+}
+
+fn hash_result<H: Hasher>(result: &Option<crate::model::ResultConstraint>, state: &mut H) {
+    use crate::model::ResultConstraint::*;
+    match result {
+        None => 0u8.hash(state),
+        Some(Fixed(set)) => {
+            1u8.hash(state);
+            same_hash(set, state);
+        }
+        Some(Dependent(result)) => {
+            2u8.hash(state);
+            hash_computation(&result.computation, state);
+        }
+    }
+}
+
 pub fn same_computation(a: &Computation, b: &Computation) -> bool {
     match (a, b) {
         (
@@ -232,7 +256,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                     .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
                 && match (rca, rcb) {
                     (None, None) => true,
-                    (Some(ra), Some(rb)) => same(ra, rb),
+                    (Some(ra), Some(rb)) => same_result(ra, rb),
                     _ => false,
                 }
         }
@@ -384,13 +408,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             15u8.hash(state);
             hash_shape(&cs.input, state);
             cs.param_order.hash(state);
-            match &cs.result {
-                None => 0u8.hash(state),
-                Some(r) => {
-                    1u8.hash(state);
-                    same_hash(r, state);
-                }
-            }
+            hash_result(&cs.result, state);
         }
         Value::PredicateSet(ps) => {
             16u8.hash(state);
@@ -575,13 +593,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
                 n.hash(state);
                 same_hash(v, state);
             }
-            match result_constraint {
-                None => 0u8.hash(state),
-                Some(rc) => {
-                    1u8.hash(state);
-                    same_hash(rc, state);
-                }
-            }
+            hash_result(result_constraint, state);
         }
         Computation::PredicateLambda {
             param_space,

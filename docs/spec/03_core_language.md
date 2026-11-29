@@ -306,8 +306,21 @@ Cover capture by value, fixed parameter constraints, whole-record invariants, de
 - A signature expression `fn((params [| p]) [-> R])` constructs a *signature*:
   1. Evaluate the parameter *constraints* once in declaration order in the surrounding scope. Each MUST yield a *set*. Parameter identifiers MUST be pairwise distinct. Parameters MUST omit defaults.
   2. Form the optional *whole-record predicate* (`| p`) under the usual *shape* capture and definition-site rules, with parameter names in scope within `p` (see [Structs, enums, and definition sites](#structs-enums-and-definition-sites)). A predicate requires at least one parameter.
-  3. If `-> R` is present, evaluate `R` once in the surrounding scope. Parameter names are not in scope within `R`. `R` MUST yield a *set*. (`->` with no result expression is a syntax **error**.)
-  4. Construct the *input shape* from these fields and predicate, and construct the *signature* without looking up any *binding* (so `fn((...) [-> R])` works during bootstrap before those *bindings* exist).
+  3. Construct the input shape from these fields and predicate. If `-> R` is present, form the result declaration using the [same lexical rules as `: R`](02_exec_model.md#forming-and-invoking-a-result-constrained-lambda). An arrow without a following expression is a syntax **error**.
+  4. Construct the signature directly without looking up a constructor binding.
+
+### Dependent result syntax
+
+A free parameter reference in `: R` or `-> R` makes the declaration dependent. A parameter can select the result set even when an outer binding has the same name.
+
+```chirp
+let keep(T: _nature, x | x ∈ T): T => x;
+keep(T=int, x=2);       // 2
+keep(T=int, x="two");   // error during argument admission
+
+let bad(x: int): x => x;
+bad(x=2);               // error during the result check
+```
 
 ### Explicit positional arguments and pipes
 

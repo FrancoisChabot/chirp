@@ -86,6 +86,8 @@ pub struct Evaluator {
     pub belongs_depth: usize,
     /// Depth of active pure-only evaluation (e.g., `mutual` Phase 1 formation).
     pub pure_eval_depth: usize,
+    result_formation_depth: usize,
+    pending_result_purity: Vec<(Rc<Computation>, Span)>,
     /// Active `(recursive_set, candidates)` queries in `belongs_range` for cycle detection.
     pub active_belongs_range: Vec<(Value, Value)>,
     /// Active `(a, b)` queries in `try_subset` involving a `RecursiveSet` for cycle detection.
@@ -120,6 +122,8 @@ impl Evaluator {
             mint_finite_result_def: None,
             belongs_depth: 0,
             pure_eval_depth: 0,
+            result_formation_depth: 0,
+            pending_result_purity: Vec::new(),
             active_belongs_range: Vec::new(),
             active_subset: Vec::new(),
             failed_subset: Vec::new(),
@@ -359,6 +363,10 @@ impl Evaluator {
                     ],
                     &[("order", Value::Seq(Rc::from(Vec::new())))],
                 ),
+            ),
+            (
+                "_make_dependent_signature",
+                crate::boot::intrinsics::dependent_signature_factory(),
             ),
             (
                 "_make_procedure_signature",

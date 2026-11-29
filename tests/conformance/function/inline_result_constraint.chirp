@@ -32,10 +32,10 @@ let tracked(pos x: int): make_result_set() => x;
 _expect(tracked(10) == 10);
 _expect(tracked(20) == 20);
 
-// Parameter names are NOT in scope in `: R` (surrounding binding is used)
-let x = int;
-let shadowed(pos x: string): x => 42;
-_expect(shadowed("ignored") == 42);
+// A parameter reference shadows the surrounding binding in the result declaration.
+let x = string;
+let shadowed(pos x: _nature): x => 42;
+_expect(shadowed(int) == 42);
 
 // Later mut reassignment does not alter the captured result constraint
 let mut res_set: _Set = u8;

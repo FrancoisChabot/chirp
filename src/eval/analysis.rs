@@ -1,3 +1,11 @@
+mod results;
+
+pub(super) use results::validate_recursive_dependent_result;
+use results::{
+    check_dependent_signature, dependent_result_bound, parameter_belonging,
+    prove_parameter_predicate,
+};
+
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
@@ -5,8 +13,9 @@ use crate::diag::{Span, Trap};
 use crate::eval::{call, sets, Evaluator, Signal};
 use crate::model::set::DerefSet;
 use crate::model::{
-    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
-    Nature, RangeKind, RangeSet, Record, Shape, Signature, TupleShape, Value,
+    same, same_nature, ChirpInt, ComposedSet, Computation, DependentResult, EnumeratedSet,
+    LabelSet, NativeId, Nature, RangeKind, RangeSet, Record, ResultConstraint, Shape, Signature,
+    TupleShape, Value,
 };
 use crate::syntax::ast::{self, BinaryOp, CallArgs, Expr, ExprKind, Stmt, StmtKind, UnaryOp};
 
@@ -91,6 +100,35 @@ fn is_comp_pure_inner(
     }
 }
 
+fn pure_statement_scope<'a>(
+    eval: &Evaluator,
+    entries: &'a [Stmt],
+    caps: &HashMap<&str, &Value>,
+    params: &HashMap<&'a str, &'a Value>,
+    visited: &mut Vec<crate::model::RecursiveKey>,
+) -> Option<HashMap<&'a str, &'a Value>> {
+    let mut scope = params.clone();
+    for statement in entries {
+        if !stmt_is_pure(eval, statement, caps, &scope, visited) {
+            return None;
+        }
+        match &statement.kind {
+            StmtKind::Let { name, .. } => {
+                scope.insert(name, &Value::UniversalSet);
+            }
+            StmtKind::LetDestructure { items, .. } => {
+                scope.extend(
+                    items
+                        .iter()
+                        .map(|item| (item.local.as_str(), &Value::UniversalSet)),
+                );
+            }
+            _ => {}
+        }
+    }
+    Some(scope)
+}
+
 fn stmt_is_pure(
     eval: &Evaluator,
     stmt: &Stmt,
@@ -122,16 +160,20 @@ fn stmt_is_pure(
             }) && expr_is_pure(eval, value, caps, params, visited)
         }
         StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params, visited),
-        StmtKind::Block { entries, .. } => entries
-            .iter()
-            .all(|s| stmt_is_pure(eval, s, caps, params, visited)),
+        StmtKind::Block { entries, .. } => {
+            pure_statement_scope(eval, entries, caps, params, visited).is_some()
+        }
         StmtKind::While { cond, body, .. } => {
             expr_is_pure(eval, cond, caps, params, visited)
                 && stmt_is_pure(eval, body, caps, params, visited)
         }
-        StmtKind::For { source, body, .. } => {
+        StmtKind::For {
+            var, source, body, ..
+        } => {
+            let mut inner = params.clone();
+            inner.insert(var, &Value::UniversalSet);
             expr_is_pure(eval, source, caps, params, visited)
-                && stmt_is_pure(eval, body, caps, params, visited)
+                && stmt_is_pure(eval, body, caps, &inner, visited)
         }
         StmtKind::If {
             cond,
@@ -251,7 +293,7 @@ fn expr_is_pure(
                         .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited))
             }) && result_constraint
                 .as_ref()
-                .is_none_or(|r| expr_is_pure(eval, r, caps, params, visited))
+                .is_none_or(|r| r.dependent || expr_is_pure(eval, r, caps, params, visited))
         }
         ExprKind::Signature {
             params: sparams,
@@ -264,7 +306,7 @@ fn expr_is_pure(
                     .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
             }) && result
                 .as_ref()
-                .is_none_or(|r| expr_is_pure(eval, r, caps, params, visited))
+                .is_none_or(|r| r.dependent || expr_is_pure(eval, r, caps, params, visited))
         }
         ExprKind::DoBlock {
             constraint,
@@ -275,12 +317,10 @@ fn expr_is_pure(
             constraint
                 .as_ref()
                 .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
-                && entries
-                    .iter()
-                    .all(|s| stmt_is_pure(eval, s, caps, params, visited))
-                && tail
-                    .as_ref()
-                    .is_none_or(|t| expr_is_pure(eval, t, caps, params, visited))
+                && pure_statement_scope(eval, entries, caps, params, visited).is_some_and(|scope| {
+                    tail.as_ref()
+                        .is_none_or(|t| expr_is_pure(eval, t, caps, &scope, visited))
+                })
         }
         ExprKind::Return { value } | ExprKind::Break { value, .. } => value
             .as_ref()
@@ -327,6 +367,9 @@ fn expr_is_pure(
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
+                if params.contains_key(name.as_str()) {
+                    return false;
+                }
                 let target_val = caps
                     .get(name.as_str())
                     .copied()
@@ -400,6 +443,9 @@ fn expr_is_pure(
                 return false;
             }
             if let ExprKind::Ident(name) = &callee.kind {
+                if params.contains_key(name.as_str()) {
+                    return false;
+                }
                 let target_val = caps
                     .get(name.as_str())
                     .copied()
@@ -452,6 +498,7 @@ pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
             body,
             captures,
             param_space,
+            result_constraint,
             ..
         } => {
             let cap_map: HashMap<&str, &Value> =
@@ -462,8 +509,42 @@ pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
                 .map(|(k, v)| (k.as_str(), v))
                 .collect();
             stmt_is_terminating(eval, body, &cap_map, &param_map)
+                && match result_constraint {
+                    Some(ResultConstraint::Fixed(set)) => {
+                        sets::is_set_belongs_terminating(eval, set)
+                    }
+                    Some(ResultConstraint::Dependent(result)) => {
+                        dependent_result_is_terminating(eval, result, param_space)
+                    }
+                    None => true,
+                }
         }
     }
+}
+
+fn dependent_result_is_terminating(
+    eval: &Evaluator,
+    result: &DependentResult,
+    space: &Shape,
+) -> bool {
+    if let Some(name) = result.direct_parameter() {
+        return match space.fields.get(name) {
+            Some(Value::Nature(Nature::Nature)) => true,
+            Some(Value::EnumeratedSet(values)) => values
+                .0
+                .iter()
+                .all(|set| sets::is_set(eval, set) && sets::is_set_belongs_terminating(eval, set)),
+            _ => false,
+        };
+    }
+    let Computation::UserLambda { body, .. } = result.computation.as_ref() else {
+        return false;
+    };
+    let StmtKind::Expr(expr) = &body.kind else {
+        return false;
+    };
+    matches!(expr.kind, ExprKind::EnumeratedSet(_))
+        && is_terminating(eval, &Value::Computation(result.computation.clone()))
 }
 
 fn stmt_is_terminating(
@@ -663,7 +744,7 @@ fn expr_is_terminating(
                         .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
             }) && result_constraint
                 .as_ref()
-                .is_none_or(|r| expr_is_terminating(eval, r, caps, params))
+                .is_none_or(|r| r.dependent || expr_is_terminating(eval, r, caps, params))
         }
         ExprKind::Signature {
             params: cparams,
@@ -676,7 +757,7 @@ fn expr_is_terminating(
                     .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
             }) && result
                 .as_ref()
-                .is_none_or(|r| expr_is_terminating(eval, r, caps, params))
+                .is_none_or(|r| r.dependent || expr_is_terminating(eval, r, caps, params))
         }
         ExprKind::DoBlock {
             constraint,
@@ -795,7 +876,11 @@ fn constraint_implies_value_producer(c: &Value) -> bool {
 
 fn extract_constraint_result_bound(c: &Value) -> Option<Value> {
     match c {
-        Value::Signature(sig) => sig.result.clone(),
+        Value::Signature(sig) => sig
+            .result
+            .as_ref()
+            .and_then(ResultConstraint::fixed)
+            .cloned(),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Intersection(a, b) => match (
                 extract_constraint_result_bound(a),
@@ -1009,13 +1094,15 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                     || p.default.as_ref().is_some_and(expr_contains_bare_return)
             }) || result_constraint
                 .as_deref()
-                .is_some_and(expr_contains_bare_return)
+                .is_some_and(|result| expr_contains_bare_return(&result.expr))
         }
         ExprKind::Signature { params, result, .. } => {
             params
                 .iter()
                 .any(|p| p.constraint.as_ref().is_some_and(expr_contains_bare_return))
-                || result.as_deref().is_some_and(expr_contains_bare_return)
+                || result
+                    .as_deref()
+                    .is_some_and(|result| expr_contains_bare_return(&result.expr))
         }
         ExprKind::Call { callee, args } => {
             expr_contains_bare_return(callee)
@@ -1354,6 +1441,12 @@ pub fn lambda_result_space(
     params: &Value,
     span: Option<Span>,
 ) -> Result<Value, Signal> {
+    if params.is_empty_enumerated_set() {
+        return Ok(params.clone());
+    }
+    if let Some(ResultConstraint::Dependent(dependent)) = comp.result_constraint() {
+        return Ok(dependent_result_bound(eval, &dependent, params).unwrap_or(Value::UniversalSet));
+    }
     match comp {
         Computation::Native { id, .. } => match id {
             NativeId::MathIntAdd => {
@@ -1489,9 +1582,9 @@ pub fn lambda_result_space(
             for r in ret_ranges {
                 body_range = union_ranges(body_range, r);
             }
-            if let Some(rc) = result_constraint {
+            if let Some(ResultConstraint::Fixed(rc)) = result_constraint {
                 if matches!(body_range, Value::UniversalSet) {
-                    return Ok(rc.as_ref().clone());
+                    return Ok(rc.clone());
                 }
                 if matches!(
                     sets::try_subset(eval, &body_range, rc, eval.config.proof_budget, span),
@@ -1503,11 +1596,11 @@ pub fn lambda_result_space(
                     sets::try_subset(eval, rc, &body_range, eval.config.proof_budget, span),
                     Ok(Some(true))
                 ) {
-                    return Ok(rc.as_ref().clone());
+                    return Ok(rc.clone());
                 }
                 return Ok(Value::ComposedSet(Rc::new(ComposedSet::Intersection(
                     body_range,
-                    rc.as_ref().clone(),
+                    rc.clone(),
                 ))));
             }
             Ok(body_range)
@@ -1575,9 +1668,9 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::NaturesResultSpace
         | NativeId::IntrinsicSetInterfaceFactory
         | NativeId::IntrinsicCallableInterfaceFactory => Value::Nature(Nature::Nature),
-        NativeId::ComputeMakeSignature | NativeId::ComputeMakeProcedureSignature => {
-            Value::Nature(Nature::Signature)
-        }
+        NativeId::ComputeMakeSignature
+        | NativeId::ComputeMakeProcedureSignature
+        | NativeId::ComputeMakeDependentSignature => Value::Nature(Nature::Signature),
         NativeId::NaturesConstructionArgs | NativeId::ComputeLambdaParamSpace => {
             Value::Nature(Nature::Shape)
         }
@@ -1771,14 +1864,11 @@ fn collect_assigned_vars_stmt(stmt: &Stmt, out: &mut Vec<String>) {
 
 fn eval_static_const(eval: &Evaluator, expr: &Expr, env: &HashMap<String, Value>) -> Option<Value> {
     match &expr.kind {
-        ExprKind::Ident(n) => {
-            if let Some(Value::EnumeratedSet(es)) = env.get(n) {
-                if es.0.len() == 1 {
-                    return Some(es.0[0].clone());
-                }
-            }
-            eval.env.globals.get(n).map(|b| b.value.clone())
-        }
+        ExprKind::Ident(n) => match env.get(n) {
+            Some(Value::EnumeratedSet(es)) if es.0.len() == 1 => Some(es.0[0].clone()),
+            Some(_) => None,
+            None => eval.env.globals.get(n).map(|b| b.value.clone()),
+        },
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits).ok().map(Value::Int),
         ExprKind::LabelSet(name) => Some(Value::LabelSet(Rc::new(LabelSet(name.clone())))),
         ExprKind::CharLit(c) => Some(Value::Char(crate::model::CodePoint::from_char(*c))),
@@ -1836,6 +1926,31 @@ fn eval_static_const(eval: &Evaluator, expr: &Expr, env: &HashMap<String, Value>
             };
             Some(Value::RangeSet(Rc::new(rs)))
         }
+        ExprKind::Binary {
+            op: op @ (BinaryOp::Eq | BinaryOp::Ne),
+            left,
+            right,
+        } => {
+            let left = eval_static_const(eval, left, env)?;
+            let right = eval_static_const(eval, right, env)?;
+            Some(Value::Bool(same(&left, &right) == (*op == BinaryOp::Eq)))
+        }
+        ExprKind::IfExpr {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let Value::Bool(condition) = eval_static_const(eval, cond, env)? else {
+                return None;
+            };
+            eval_static_const(eval, if condition { then_expr } else { else_expr }, env)
+        }
+        ExprKind::DoBlock {
+            label: None,
+            constraint: None,
+            entries,
+            tail: Some(tail),
+        } if entries.is_empty() => eval_static_const(eval, tail, env),
         ExprKind::Binary {
             op: BinaryOp::RangeHalf | BinaryOp::RangeClosed,
             left,
@@ -2917,6 +3032,22 @@ impl ControlFlowValidator {
         res
     }
 
+    fn validate_result_clause(&mut self, result: &ast::ResultClause) -> Result<(), Trap> {
+        if !result.dependent {
+            return self.validate_expr(&result.expr);
+        }
+        let saved_in_lambda = self.in_lambda;
+        let saved_has_result = self.lambda_has_result_constraint;
+        let saved_targets = std::mem::take(&mut self.targets);
+        self.in_lambda = true;
+        self.lambda_has_result_constraint = false;
+        let checked = self.validate_expr(&result.expr);
+        self.in_lambda = saved_in_lambda;
+        self.lambda_has_result_constraint = saved_has_result;
+        self.targets = saved_targets;
+        checked
+    }
+
     fn validate_expr(&mut self, expr: &Expr) -> Result<(), Trap> {
         match &expr.kind {
             ExprKind::Ident(_)
@@ -3072,7 +3203,7 @@ impl ControlFlowValidator {
                     self.validate_predicate(pp)?;
                 }
                 if let Some(rc) = result_constraint {
-                    self.validate_expr(rc)?;
+                    self.validate_result_clause(rc)?;
                 }
                 let saved_in_lambda = self.in_lambda;
                 let saved_has_rc = self.lambda_has_result_constraint;
@@ -3099,7 +3230,7 @@ impl ControlFlowValidator {
                     self.validate_predicate(pp)?;
                 }
                 if let Some(r) = result {
-                    self.validate_expr(r)?;
+                    self.validate_result_clause(r)?;
                 }
                 Ok(())
             }
@@ -4004,10 +4135,12 @@ pub fn check_signature_belongs(
     }
     // If `cand_ps` has a whole-record predicate, check implication from `cs.input.predicate`.
     if let Some(cand_pred) = &cand_ps.predicate {
-        let implied = match &cs.input.predicate {
-            Some(cs_pred) => predicate_implies(eval, &cs.input, cs_pred, cand_pred),
-            None => false,
-        };
+        let implied = cs
+            .input
+            .predicate
+            .as_ref()
+            .is_some_and(|cs_pred| predicate_implies(eval, &cs.input, cs_pred, cand_pred))
+            || prove_parameter_predicate(eval, &cs.input, &cand_pd, cand_pred);
         if !implied {
             return Err(eval.trap_error(
                 "cannot establish candidate callable's whole-record parameter predicate over signature input",
@@ -4021,6 +4154,14 @@ pub fn check_signature_belongs(
         return Ok(true);
     };
 
+    if matches!(res_constraint, ResultConstraint::Dependent(_)) {
+        if let Value::Computation(computation) = candidate {
+            if results::known_no_normal_return(eval, computation, None) {
+                return Ok(true);
+            }
+        }
+    }
+
     // 4. Check value production and result range.
     match classify_value_producer(eval, candidate) {
         Some(false) => return Ok(false),
@@ -4033,10 +4174,31 @@ pub fn check_signature_belongs(
         }
     }
 
+    let declared = match candidate {
+        Value::Computation(comp) => comp.result_constraint(),
+        _ => None,
+    };
+    if matches!(res_constraint, ResultConstraint::Dependent(_))
+        || matches!(declared, Some(ResultConstraint::Dependent(_)))
+    {
+        return check_dependent_signature(
+            eval,
+            candidate,
+            cs,
+            &cand_pd,
+            res_constraint,
+            declared.as_ref(),
+            span,
+        );
+    }
+    let ResultConstraint::Fixed(res_constraint) = res_constraint else {
+        unreachable!();
+    };
+
     // An enforced annotation bounds every normally returned value. Identity
     // holds even across registry extensions, including for an open trait.
     if let Value::Computation(comp) = candidate {
-        if let Some(declared) = comp.result_constraint() {
+        if let Some(ResultConstraint::Fixed(declared)) = comp.result_constraint() {
             let invariant = |v: &Value| match v {
                 Value::Nature(_) | Value::EnumeratedSet(_) => true,
                 Value::RangeSet(range) => {
@@ -4173,6 +4335,11 @@ fn predicate_implies(
 ) -> bool {
     if crate::model::same::same_computation(cs_pred, cand_pred) {
         return true;
+    }
+    if let Some(relation) = parameter_belonging(cs_pred) {
+        if parameter_belonging(cand_pred) == Some(relation) {
+            return true;
+        }
     }
     let (
         Computation::PredicateLambda {

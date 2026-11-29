@@ -1534,9 +1534,10 @@ impl<'a> Parser<'a> {
         Ok((params, param_predicate, start.merge(end)))
     }
 
-    fn parse_opt_result_constraint(&mut self) -> Result<Option<Box<Expr>>, Trap> {
+    fn parse_opt_result_constraint(&mut self) -> Result<Option<Box<ResultClause>>, Trap> {
         if self.eat(&TokenKind::Colon) {
-            Ok(Some(Box::new(self.parse_or()?)))
+            let origin = self.fresh_origin();
+            Ok(Some(Box::new(ResultClause::new(origin, self.parse_or()?))))
         } else {
             Ok(None)
         }
@@ -1627,7 +1628,11 @@ impl<'a> Parser<'a> {
 
         self.expect(&TokenKind::RParen)?;
         let result = if self.eat(&TokenKind::ThinArrow) {
-            Some(Box::new(self.parse_expression()?))
+            let origin = self.fresh_origin();
+            Some(Box::new(ResultClause::new(
+                origin,
+                self.parse_expression()?,
+            )))
         } else {
             None
         };

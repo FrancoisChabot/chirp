@@ -335,7 +335,7 @@ if (x != 3) {
 Where `arg` is:
 - `id [: constraint] [= default]`
 
-All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `fn() => ...` the parameter space is `has {}`. An omitted constraint admits any value (`_any`). A parameter list may end with a `| predicate` whole-record invariant over its parameters. An optional inline `: constraint` after the parameter list is evaluated once in the surrounding scope and constrains the value yielded on normal completion. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
+All lambdas share one nature. A lambda’s parameter space is a shape with one field per parameter, paired with a record of any parameter defaults. For `fn() => ...` the parameter space is `has {}`. An omitted constraint admits any value (`_any`). A parameter list may end with a `| predicate` whole-record invariant over its parameters. An optional inline `: constraint` limits the value yielded on normal completion. If it refers to a parameter, it runs once after the body using the admitted arguments and the return registry state. Otherwise it runs once when the lambda is formed. A call supplies arguments by name, filling any omitted parameters with their defaults, and the resulting argument record must belong to the parameter space. The body sees each parameter as an immutable binding.
 
 Functions are just regular bindings with a lambda assigned to them.
 

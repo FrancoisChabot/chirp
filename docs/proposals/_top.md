@@ -82,7 +82,7 @@ The following drafts propose v0.1 rules. Adoption requires reconciling the affec
 | 4 | [Modules and declaration modifiers](../spec/03_core_language.md#modules-and-the-initial-environment) | Adopted. |
 | 4 | [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) | Adopted. |
 | 4 | [Value-dispatched trait invocation](../spec/03_core_language.md#value-dispatched-trait-invocation) | Adopted. |
-| 5 | [Dependent result constraints](dependent_result_constraints.md) | Preserve input/result correlation across defaults, recursive calls and changes to the registry. |
+| 5 | [Dependent result constraints](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) | Adopted. |
 | 5 | [Range and nature inspection](../spec/04_bootstrapped_environment.md#range-and-nature-inspection) | Adopted. |
 | 5 | [Enumeration and for loops](enumerable_and_for_loops.md) | Use immutable cursors, a uniform collection loop, a checked set loop and a separate finiteness certificate. |
 

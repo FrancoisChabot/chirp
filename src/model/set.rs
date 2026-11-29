@@ -76,7 +76,56 @@ pub struct SeqOfSet(pub Value);
 pub struct Signature {
     pub input: Rc<Shape>,
     pub param_order: Vec<String>,
-    pub result: Option<Value>,
+    pub result: Option<ResultConstraint>,
+}
+
+/// A result declaration shared by signatures and computations.
+#[derive(Debug, Clone)]
+pub enum ResultConstraint {
+    Fixed(Value),
+    Dependent(DependentResult),
+}
+
+impl ResultConstraint {
+    pub fn fixed(&self) -> Option<&Value> {
+        match self {
+            Self::Fixed(set) => Some(set),
+            Self::Dependent(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DependentResult {
+    pub computation: Rc<Computation>,
+}
+
+impl DependentResult {
+    pub fn new(computation: Rc<Computation>) -> Self {
+        Self { computation }
+    }
+
+    pub fn direct_parameter(&self) -> Option<&str> {
+        use crate::syntax::ast::{ExprKind, StmtKind};
+        let Computation::UserLambda {
+            body,
+            param_space,
+            result_constraint: None,
+            ..
+        } = self.computation.as_ref()
+        else {
+            return None;
+        };
+        let StmtKind::Expr(expr) = &body.kind else {
+            return None;
+        };
+        if let ExprKind::Ident(name) = &expr.kind {
+            if param_space.fields.contains_key(name) {
+                return Some(name);
+            }
+        }
+        None
+    }
 }
 
 /// Predicate-defined set `{ x: D | P }`, backed by a one-field shape with invariant.

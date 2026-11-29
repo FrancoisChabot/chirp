@@ -117,20 +117,22 @@ keep(T=int, x="abc");   // error: the invariant `x ∈ T` does not hold
 
 ### Forming and invoking a result-constrained lambda
 
-When a lambda literal `fn(params): R => body` (or control-bodied `fn(params): R <control-body>`) is evaluated:
+Form the parameter space and defaults before forming the result declaration. In both `: R` for a lambda and `-> R` for a signature, the declared parameter names shadow outer bindings. Resolve lexical names, including inside nested forms, before classifying `R`:
 
-1. Its *parameter space* and *parameter defaults* are evaluated as usual (in declaration order, in the surrounding scope).
-2. The result *constraint* expression `R` is evaluated once in the surrounding scope (after the *parameter space* and *parameter defaults*, and before forming the *computation*). Parameter identifiers declared by `params` are NOT in scope inside `R`.
-3. `R` MUST yield a *set*.
-4. In Dynamic Chirp:
-   - Whenever the resulting *computation* is *invoked* and completes normally, it MUST yield a *value* `v` (completing normally without a *value* is an **error**), and `v` MUST *belong* to `R` (with [registry stability](#registry-stability-of-constraints) if the *trait registry* is open and the result is committed to a persistent context; the checked result itself MUST hold in `R_return`).
-   - If the *invocation* diverges or **panics**, that outcome propagates unchanged.
-5. In Static Chirp:
-   - The analyzer MUST establish at formation time that the *computation* *belongs* to the *signature* constructed by `_make_signature(input=P, result=R)`, where `P` is the *parameter space*. That is, for every valid *argument* *belonging* to its *parameter space*, the body is a *value producer* and its yielded *value* *belongs* to `R`.
+- With no free reference to a declared parameter, evaluate `R` once in the surrounding scope. It MUST yield a set. Store that set as a fixed declaration.
+- Otherwise, form a dependent computation with ordinary captures and immutable parameter bindings. Formation MUST establish purity. The computation receives the input shape's exact fields by name. Dynamic Chirp checks whether it produces a set when evaluating the declaration. Purity permits divergence and **panic**. Capture and registry rules apply through helpers.
 
-> [!Note]
-> - Requiring `R` to be evaluated in the surrounding scope matches signature expressions (`fn((params) -> R)` in [03_core_language.md](03_core_language.md#lambdas-calls-and-signatures)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
-> - Because `result_space` of a validated result-constrained *computation* is always a *subset* of `R`, any caller immediately observes `R` as an upper bound on the call's *value-range* (and Static Chirp may still refine it further when the body yields a tighter *subset* of `R`).
+In Dynamic Chirp, complete positional placement and defaults, check admission in the entry state, and retain the admitted parameter values. When the lambda body completes normally, an explicit return and a block tail follow the same rule for both result declarations:
+
+1. Require a yielded value.
+2. For a dependent declaration, evaluate its computation once with the retained values in the return state. Use the admitted fields without repeating the entry invariant. The computation MUST yield a set.
+3. Test whether the body value belongs to the declared set in the return state. A false result is an **error**.
+
+Body failure, divergence, and **panic** bypass the result computation. Failure, divergence, and **panic** from the result check propagate. A complete invocation is guaranteed to terminate only if its result computation and belonging test also terminate. A persistent use of its result must satisfy [registry stability](#registry-stability-of-constraints).
+
+For Static Chirp's formation requirements, see [Dependent result constraints](05_static_analysis.md#dependent-result-constraints). For a fixed result declaration, establish that every admitted normal body return yields a value belonging to the declared set.
+
+For `result_space` of a computation with a dependent declaration, an explicitly empty enumerated argument set MUST yield the empty set. For enumerated completed records and a declaration consisting solely of a parameter reference, if each referenced value is an intrinsic nature, the reported range MUST be a subset of their union. For a singleton argument set and another expression, an established, return-state-valid result set is a sound bound. Implementations MAY combine bounds over finite partitions or analyze the body. In other cases the universal set is permitted. A query need never run the body or speculatively evaluate an arbitrary result expression. Entry-state evaluation of the result expression alone cannot justify a bound after an effectful call.
 
 ### Side-effects and purity
 
@@ -359,7 +361,7 @@ Evaluating a `mutual { ... }` expression resolves the *recursive group* eagerly 
    - Performing any operation during Phase 1 that inspects the unresolved internals of a knot *value* whose *recursive group* is still in progress—*invoking* a knot *computation* or querying its `param_space`, `param_defaults`, or `result_space`; constructing a *struct-value* of a knot *struct-definition* or querying its *shape* or defaults; or evaluating `belongs`, `belongs_range`, or `_natures_in_set` on a knot *recursive set*—is an **error**.
    - For each `_struct_nature` entry `k = struct { ... }`: evaluate its slot *constraints*, slot defaults, and optional `| predicate` to form `(shape_k, defaults_k)` without minting a separate *struct-definition*.
    - For each `_Set` entry `k [: C_k] = rhs_k`: evaluate `C_k` if present (defaulting to `_Set`; MUST yield a *set*) and evaluate `rhs_k` (MUST yield a *set* `T_k`).
-   - For each `_lambda` entry `k [: C_k] = fn(...) ...`: evaluate `C_k` if present (MUST yield a *behavioral callable constraint*: `_Callable`, `_pure_fn`, a *signature*, or an intersection (`∩`) of *behavioral callable constraints*), and form the *computation* `target_k` (evaluating its parameter *shape*, defaults, and any inline result *constraint*, without executing its body).
+   - For each `_lambda` entry `k [: C_k] = fn(...) ...`: evaluate `C_k` if present (MUST yield a *behavioral callable constraint*: `_Callable`, `_pure_fn`, a *signature*, or an intersection (`∩`) of *behavioral callable constraints*), and form the *computation* `target_k` (evaluating its parameter *shape*, defaults, and any inline result *constraint*, without executing its body or a dependent result computation).
    - Divergence, **panic**, or an **error** during Phase 1 propagates to the caller.
 3. **Phase 2 — Resolve and validate structs and sets:**
    - Attach `(shape_k, defaults_k)` to each `_struct_nature` knot and target `T_k` to each `_Set` knot.
@@ -373,6 +375,7 @@ Evaluating a `mutual { ... }` expression resolves the *recursive group* eagerly 
      - Otherwise, if `target_j` carries an inline result *constraint* `R_j` ([Forming and invoking a result-constrained lambda](#forming-and-invoking-a-result-constrained-lambda)), `C_j` is the intersection of the *signatures* admitted by `target_j`'s parameter space and defaults with result *constraint* `R_j`.
      - Otherwise, `j` has no declared behavioral callable constraint (see [Establishing facts for recursive definitions](#establishing-facts-for-recursive-definitions)).
    - For each `_lambda` entry `k` in source order that has a behavioral callable constraint `C_k`, `target_k` MUST be established to *belong* to `C_k` under the inductive assumption that each `_lambda` knot `j` with a declared constraint *belongs* to `C_j` (and satisfying registry stability when the *trait registry* is open).
+   - For a dependent declaration, the full-call signature uses the declared input shape and positional order. For each admitted omission of defaulted fields, project them out of the shape and order and complete the projected record with those defaults before checking admission and applying the dependent result expression. The induction on call depth requires valid recursive arguments and a valid result at each non-recursive return.
 5. **Yield:**
    - Once all phases succeed, yield the *record* mapping each declared field identifier `k` to its resolved knot *value*.
 
@@ -404,13 +407,17 @@ Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with
 > [!Note]
 > Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `fn(() -> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `fn(() -> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
 
-For a [signature](01_data_model.md#signatures) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.
+For a [signature](01_data_model.md#signatures) with a fixed result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.
+
+For a dependent declaration, an established normal candidate return is a counterexample if the signature's result computation diverges, **panics**, encounters an **error**, completes without a set, or yields a set that excludes the value. Candidate invocation divergence and **panic** supply no normal return to check. Calling a callable already established to belong to a signature uses the callable's ordinary checks. The signature supplies its result guarantee without a separate runtime evaluation of the signature's result computation.
 
 ### Minimum Dynamic proofs
 
 For any pair drawn from `int`, built-in integer ranges and enumerated sets of integers, Dynamic Chirp MUST decide internal inclusion, proper inclusion and coextensiveness independently of the optional proof budget. One-sided and empty ranges are included. These proofs compose with the inclusion rules for sequence shapes and homogeneous sequence sets.
 
 For a lambda and signature with no whole-record parameter predicates, Dynamic Chirp MUST recognize argument admission when the lambda provides every signature parameter, defaults every extra parameter, has compatible positional order, and the minimum rules establish inclusion of each signature field constraint in the corresponding lambda field constraint. A declared lambda result constraint suffices when the minimum rules establish its inclusion in the signature result constraint in every reachable return registry state. Ordinary registry stability requirements apply.
+
+Once argument admission and value production are established, Dynamic Chirp MUST recognize the same declared dependent computation on identical projected inputs and direct references to the same supplied nature parameter. Distinct dependent expressions, and comparisons of fixed with dependent declarations, require a sound pointwise proof. The finite nature-projection bound can establish inclusion in a fixed result. A common union of results from different inputs cannot establish their individual correlations.
 
 ### Checked promises
 

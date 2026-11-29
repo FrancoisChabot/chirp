@@ -1,0 +1,4 @@
+let group = mutual {
+    f = fn(n: int, T: {int}=int): T =>
+        if (n <= 0) { n } else { f(n="bad") },
+};
