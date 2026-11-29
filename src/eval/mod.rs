@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod call;
+pub(crate) mod enumeration;
 pub mod env;
 pub mod exec;
 pub(crate) mod modules;
@@ -293,14 +294,14 @@ impl Evaluator {
             (
                 "_is_enumerable",
                 crate::model::NativeId::SetsEnumerable,
-                one_any("s"),
-                vec!["s".to_string()],
+                one_any("v"),
+                vec!["v".to_string()],
             ),
             (
                 "_is_finite",
                 crate::model::NativeId::SetsFinite,
-                one_any("s"),
-                vec!["s".to_string()],
+                one_any("v"),
+                vec!["v".to_string()],
             ),
             (
                 "_interface_of",
@@ -740,20 +741,27 @@ impl Evaluator {
         span: Option<Span>,
     ) -> Result<Rc<EnumDef>, Signal> {
         sets::require_set(self, &symbols_val, span)?;
-        if !sets::is_finite(self, &symbols_val) || !sets::is_enumerable(self, &symbols_val) {
-            return Err(self.trap_error(
-                "`_make_enum` `symbols` must be established finite and enumerable",
-                span,
-            ));
-        }
         self.stability.push(stability::StabilityMode::Strict);
         let enum_res: Result<std::collections::BTreeSet<String>, Signal> = (|| {
-            let mut iter = sets::make_set_iter(self, &symbols_val, span)?;
+            if !enumeration::is_finite(self, &symbols_val, span)? {
+                return Err(self.trap_error(
+                    "`_make_enum` `symbols` must be established finite and enumerable",
+                    span,
+                ));
+            }
+            let mut cursor = enumeration::start(self, &symbols_val, span)?;
             let mut syms = std::collections::BTreeSet::new();
-            while let Some(elem) = iter.next_item(self, span)? {
+            while enumeration::live(self, &cursor, span)? {
+                let elem = enumeration::read(self, &cursor, span)?;
+                enumeration::check_set_item(self, &symbols_val, &elem, None, span)?;
                 match elem {
                     Value::LabelSet(ls) => {
-                        syms.insert(ls.0.clone());
+                        if !syms.insert(ls.0.clone()) {
+                            return Err(self.trap_error(
+                                "obligation violation: symbol enumeration yielded the same label twice",
+                                span,
+                            ));
+                        }
                     }
                     other => {
                         return Err(self.trap_error(
@@ -765,6 +773,7 @@ impl Evaluator {
                         ));
                     }
                 }
+                cursor = enumeration::advance(self, &cursor, span)?;
             }
             Ok(syms)
         })();

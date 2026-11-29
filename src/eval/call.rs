@@ -469,11 +469,7 @@ fn call_with_placement(
     let completed = record_completion(eval, &param_space, &param_defaults, &supplied, span)?;
     let arg_record = Value::Record(Rc::new(completed));
 
-    if let Value::Computation(comp) = callee {
-        invoke_computation_raw(eval, comp, arg_record, span)
-    } else {
-        invoke_value_direct(eval, callee, arg_record, span)
-    }
+    invoke_value_with_admission(eval, callee, arg_record, false, span)
 }
 
 /// Invokes a callable directly with an already-constructed argument record (checking `param_space` admission).
@@ -481,6 +477,42 @@ pub fn invoke_value_direct(
     eval: &mut Evaluator,
     callee: &Value,
     arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    invoke_value_with_admission(eval, callee, arg_record, true, span)
+}
+
+/// The protocol signature already admits the receiver. Supply extra defaults
+/// without reevaluating its guard or the operation's equivalent predicate.
+pub(super) fn invoke_admitted_receiver(
+    eval: &mut Evaluator,
+    operation: &Value,
+    receiver: &Value,
+    span: Option<Span>,
+) -> EvalResult {
+    let (space, defaults) = resolve_callable_params(eval, operation, span)?;
+    if !space.fields.contains_key("self") {
+        return Err(eval.trap_error("protocol operation is missing its receiver", span));
+    }
+    let mut fields = defaults.0.clone();
+    fields.insert("self".to_owned(), receiver.clone());
+    if space.fields.keys().any(|field| !fields.contains_key(field)) {
+        return Err(eval.trap_error("protocol operation has a required extra argument", span));
+    }
+    invoke_value_with_admission(
+        eval,
+        operation,
+        Value::Record(Rc::new(Record(fields))),
+        false,
+        span,
+    )
+}
+
+fn invoke_value_with_admission(
+    eval: &mut Evaluator,
+    callee: &Value,
+    arg_record: Value,
+    check_admission: bool,
     span: Option<Span>,
 ) -> EvalResult {
     if eval.call_stack.len() >= eval.config.max_call_depth {
@@ -495,37 +527,43 @@ pub fn invoke_value_direct(
 
     match callee {
         Value::Computation(comp) => {
-            let ps = comp.try_param_space().ok_or_else(|| {
-                eval.trap_error(
-                    "cannot invoke unresolved recursive computation during Phase 1",
-                    span,
-                )
-            })?;
-            // Check argument belongs to parameter space under Strict stability.
-            eval.stability.push(StabilityMode::Strict);
-            let ok = sets::validate_shape(eval, &arg_record, &ps, span);
-            let stab = eval.stability.finish_strict(span);
-            if !ok? {
-                return Err(eval.trap_error(
-                    format!("argument {arg_record} does not belong to callable's parameter space"),
-                    span,
-                ));
+            if check_admission {
+                let ps = comp.try_param_space().ok_or_else(|| {
+                    eval.trap_error(
+                        "cannot invoke unresolved recursive computation during Phase 1",
+                        span,
+                    )
+                })?;
+                // Check argument belongs to parameter space under Strict stability.
+                eval.stability.push(StabilityMode::Strict);
+                let ok = sets::validate_shape(eval, &arg_record, &ps, span);
+                let stab = eval.stability.finish_strict(span);
+                if !ok? {
+                    return Err(eval.trap_error(
+                        format!(
+                            "argument {arg_record} does not belong to callable's parameter space"
+                        ),
+                        span,
+                    ));
+                }
+                stab?;
             }
-            stab?;
             invoke_computation_raw(eval, comp, arg_record, span)
         }
         Value::Nature(nat) => {
-            let space = construction_args_shape(eval, nat, span)?;
-            eval.stability.push(StabilityMode::Strict);
-            let ok = sets::validate_shape(eval, &arg_record, &space, span);
-            let stab = eval.stability.finish_strict(span);
-            if !ok? {
-                return Err(eval.trap_error(
-                    format!("argument {arg_record} is invalid for constructing nature {nat}"),
-                    span,
-                ));
+            if check_admission {
+                let space = construction_args_shape(eval, nat, span)?;
+                eval.stability.push(StabilityMode::Strict);
+                let ok = sets::validate_shape(eval, &arg_record, &space, span);
+                let stab = eval.stability.finish_strict(span);
+                if !ok? {
+                    return Err(eval.trap_error(
+                        format!("argument {arg_record} is invalid for constructing nature {nat}"),
+                        span,
+                    ));
+                }
+                stab?;
             }
-            stab?;
             construct_nature(eval, nat, &arg_record, span).map(Completion::Value)
         }
         other => {
@@ -543,18 +581,21 @@ pub fn invoke_value_direct(
                     span,
                 ));
             };
-            let (ps, _) = resolve_callable_params(eval, other, span)?;
-            eval.stability.push(StabilityMode::Strict);
-            let ok = sets::validate_shape(eval, &arg_record, &ps, span);
-            let stab = eval.stability.finish_strict(span);
-            if !ok? {
-                return Err(eval.trap_error(
-                    format!("argument {arg_record} does not belong to callable's parameter space"),
-                    span,
-                ));
+            if check_admission {
+                let (ps, _) = resolve_callable_params(eval, other, span)?;
+                eval.stability.push(StabilityMode::Strict);
+                let ok = sets::validate_shape(eval, &arg_record, &ps, span);
+                let stab = eval.stability.finish_strict(span);
+                if !ok? {
+                    return Err(eval.trap_error(
+                        format!(
+                            "argument {arg_record} does not belong to callable's parameter space"
+                        ),
+                        span,
+                    ));
+                }
+                stab?;
             }
-            stab?;
-
             // Query `result_space` at entry for dynamic obligation verification when invoke returns a value.
             let rs_fn = impl_sv.members.get("result_space").cloned();
             let invoke_fn = impl_sv.members.get("invoke").ok_or_else(|| {
@@ -1048,12 +1089,24 @@ fn invoke_native(
             sets::natures_in_set(eval, s, eval.config.proof_budget, span).map(Completion::Value)
         }
         NativeId::SetsEnumerable => {
-            let s = rec.0.values().next().unwrap();
-            Ok(Completion::Value(Value::Bool(sets::is_enumerable(eval, s))))
+            let value = rec.0.values().next().unwrap();
+            super::enumeration::is_enumerable(eval, value, span)
+                .map(|b| Completion::Value(Value::Bool(b)))
         }
         NativeId::SetsFinite => {
-            let s = rec.0.values().next().unwrap();
-            Ok(Completion::Value(Value::Bool(sets::is_finite(eval, s))))
+            let value = rec.0.values().next().unwrap();
+            super::enumeration::is_finite(eval, value, span)
+                .map(|b| Completion::Value(Value::Bool(b)))
+        }
+        NativeId::EnumerationCan
+        | NativeId::EnumerationFinite
+        | NativeId::EnumerationStart
+        | NativeId::CursorCanAdvance
+        | NativeId::BuiltinCursorCanDeref
+        | NativeId::BuiltinCursorDeref
+        | NativeId::BuiltinCursorNext => {
+            super::enumeration::invoke_builtin(eval, id, &rec.0["self"], span)
+                .map(Completion::Value)
         }
         NativeId::SetsIsSet => {
             let v = rec.0.values().next().unwrap();

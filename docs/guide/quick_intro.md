@@ -419,11 +419,11 @@ Loops are never expressions, always statements.
 
 ### For loops
 
-`for (var ∈ enumerable_set) { ... }`
+Use `for (x in source)` for an enumerable collection, such as a sequence or string. The loop preserves duplicate elements. Use `for (x ∈ source)` when the source must be a set and each yielded element must still belong to it when bound.
 
-For loops accept any source for which `_is_enumerable(source)` is true. Its nature supplies the `_Enumerable` implementation, which can inspect the source value. Integer ranges and enumerated sets can always be iterated.
+`_is_enumerable(source)` checks whether the source supports traversal. `_is_finite(source)` checks whether that traversal is guaranteed to finish normally. A loop can traverse an uncertified source, including `int` and one-sided integer ranges. Use `break` to stop early.
 
-In the case of sets, if the values in the set are `_Orderable`, they will be iterated in that order **if possible**. For example `int` is both ordered and enumerable, but can't be iterated upon in order, since it has no minimum value. It still can be iterated upon though.
+An enumerated set with one orderable nature is traversed in ascending order. The `int` nature visits 0, 1, −1, 2, −2, and so on.
 
 ```chirp
 for (x ∈ 0..100) {

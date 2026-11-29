@@ -40,7 +40,9 @@
 <value-block> ::= "do" "{" <entries> <expression> "}"
 <statement-block> ::= "do" "{" <entries> "}"
 <if-head> ::= "if" "(" <expression> ")"
-<loop-head> ::= "while" "(" <expression> ")" | "for" "(" IDENT "∈" <expression> ")"
+<loop-head> ::= "while" "(" <expression> ")"
+              | "for" "(" IDENT "in" <expression> ")"
+              | "for" "(" IDENT "∈" <expression> ")"
 
 <declaration> ::= "let" <immut-modifiers> IDENT <constraint> "=" <expression>
                 | "let" "mut" IDENT ":" <expression> "=" <expression>

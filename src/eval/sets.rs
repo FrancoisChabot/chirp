@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::diag::Span;
 use crate::eval::stability::StabilityMode;
-use crate::eval::{analysis, call, Completion, Evaluator, Signal};
+use crate::eval::{analysis, call, enumeration, Completion, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, CodePoint, ComposedSet, EnumValue, EnumeratedSet, FiniteValue,
     Nature, RangeBound, RangeSet, Record, Shape, StructDef, Trait, TupleShape, Value,
@@ -216,57 +216,10 @@ fn belongs_deref_set(
     if !check_trait_belongs(eval, &deref_trait, &nat) {
         return Ok(false);
     }
-    let Some(impl_sv) = eval.registry.get_implementation(&deref_trait, &nat) else {
-        return Ok(false);
-    };
-    let can_fn = impl_sv
-        .members
-        .get("can_deref")
-        .ok_or_else(|| {
-            eval.trap_error(
-                "`_Dereferenceable` implementation missing `can_deref`",
-                span,
-            )
-        })?
-        .clone();
-    let mut args = BTreeMap::new();
-    args.insert("self".to_string(), candidate.clone());
-    let arg_rec = Value::Record(Rc::new(Record(args)));
-    let can_ok = match call::invoke_value_direct(eval, &can_fn, arg_rec.clone(), span)? {
-        Completion::Value(Value::Bool(b)) => b,
-        Completion::Value(other) => {
-            return Err(eval.trap_error(
-                format!(
-                    "`_Dereferenceable.can_deref` must return a bool, got {}",
-                    other.nature()
-                ),
-                span,
-            ));
-        }
-        Completion::NoValue => {
-            return Err(eval.trap_error(
-                "`_Dereferenceable.can_deref` completed without returning a bool",
-                span,
-            ));
-        }
-    };
-    if !can_ok {
+    if !enumeration::live(eval, candidate, span)? {
         return Ok(false);
     }
-    let deref_fn = impl_sv
-        .members
-        .get("deref")
-        .ok_or_else(|| eval.trap_error("`_Dereferenceable` implementation missing `deref`", span))?
-        .clone();
-    let target = match call::invoke_value_direct(eval, &deref_fn, arg_rec, span)? {
-        Completion::Value(v) => v,
-        Completion::NoValue => {
-            return Err(eval.trap_error(
-                "`_Dereferenceable.deref` completed without yielding a value",
-                span,
-            ));
-        }
-    };
+    let target = enumeration::read(eval, candidate, span)?;
     belongs(eval, &target, target_set, span)
 }
 
@@ -1393,320 +1346,7 @@ fn belongs_range_deref_set(
     })
 }
 
-pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
-    match set {
-        Value::EnumeratedSet(_)
-        | Value::Nature(Nature::Bool)
-        | Value::Nature(Nature::Int)
-        | Value::Nature(Nature::Char)
-        | Value::Nature(Nature::Enum(_))
-        | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => matches!(rs.bound_nature(), Nature::Int | Nature::Char),
-        Value::PredicateSet(ps) => is_enumerable(eval, ps.domain()),
-        Value::TupleShape(ts) => ts.0.is_empty(),
-        Value::SeqOfSet(sos) => sos.0.is_empty_enumerated_set(),
-        Value::ComposedSet(cs) => match cs.as_ref() {
-            ComposedSet::Union(a, b) => is_enumerable(eval, a) && is_enumerable(eval, b),
-            ComposedSet::Intersection(a, b) => {
-                is_finite(eval, a) && is_enumerable(eval, a)
-                    || is_finite(eval, b) && is_enumerable(eval, b)
-            }
-            ComposedSet::Complement(_) => false,
-        },
-        _ => false,
-    }
-}
-
-pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
-    match set {
-        Value::EnumeratedSet(_)
-        | Value::Nature(Nature::Bool)
-        | Value::Nature(Nature::Char)
-        | Value::Nature(Nature::Enum(_))
-        | Value::Nature(Nature::Finite(_)) => true,
-        Value::RangeSet(rs) => match rs.bound_nature() {
-            Nature::Char => true,
-            Nature::Int => rs.is_two_bounded(),
-            _ => false,
-        },
-        Value::PredicateSet(ps) => is_finite(eval, ps.domain()),
-        Value::TupleShape(ts) => ts.0.is_empty(),
-        Value::SeqOfSet(sos) => sos.0.is_empty_enumerated_set(),
-        Value::ComposedSet(cs) => match cs.as_ref() {
-            ComposedSet::Union(a, b) => is_finite(eval, a) && is_finite(eval, b),
-            ComposedSet::Intersection(a, b) => is_finite(eval, a) || is_finite(eval, b),
-            ComposedSet::Complement(_) => false,
-        },
-        Value::Trait(tr) if eval.registry.is_trait_sealed(tr) => eval
-            .registry
-            .implementing_natures(tr)
-            .iter()
-            .all(|n| is_finite(eval, &Value::Nature(n.clone()))),
-        _ => false,
-    }
-}
-
-/// Iterator over enumerable sets, ordering `_Orderable` finite/range sources when possible.
-pub enum SetIter {
-    Vec {
-        items: Vec<Value>,
-        idx: usize,
-    },
-    IntRange {
-        cur: ChirpInt,
-        upper: ChirpInt,
-        inclusive: bool,
-    },
-    IntAscendingFrom {
-        cur: ChirpInt,
-    },
-    IntDescendingFrom {
-        cur: ChirpInt,
-    },
-    CharRange {
-        cur: u32,
-        upper: u32,
-        inclusive: bool,
-    },
-    AllInts {
-        step: i64, // 0, 1, -1, 2, -2, ...
-    },
-    Filtered {
-        inner: Box<SetIter>,
-        filter_set: Value,
-    },
-}
-
-impl SetIter {
-    pub fn next_item(
-        &mut self,
-        eval: &mut Evaluator,
-        span: Option<Span>,
-    ) -> Result<Option<Value>, Signal> {
-        match self {
-            SetIter::Vec { items, idx } => {
-                if *idx < items.len() {
-                    let v = items[*idx].clone();
-                    *idx += 1;
-                    Ok(Some(v))
-                } else {
-                    Ok(None)
-                }
-            }
-            SetIter::IntRange {
-                cur,
-                upper,
-                inclusive,
-            } => {
-                let done = if *inclusive {
-                    *cur > *upper
-                } else {
-                    *cur >= *upper
-                };
-                if done {
-                    Ok(None)
-                } else {
-                    let v = Value::Int(cur.clone());
-                    *cur = cur.add(&ChirpInt::from_i64(1));
-                    Ok(Some(v))
-                }
-            }
-            SetIter::IntAscendingFrom { cur } => {
-                let v = Value::Int(cur.clone());
-                *cur = cur.add(&ChirpInt::from_i64(1));
-                Ok(Some(v))
-            }
-            SetIter::IntDescendingFrom { cur } => {
-                let v = Value::Int(cur.clone());
-                *cur = cur.sub(&ChirpInt::from_i64(1));
-                Ok(Some(v))
-            }
-            SetIter::CharRange {
-                cur,
-                upper,
-                inclusive,
-            } => {
-                let done = if *inclusive {
-                    *cur > *upper
-                } else {
-                    *cur >= *upper
-                };
-                if done {
-                    Ok(None)
-                } else {
-                    let cp = CodePoint(*cur);
-                    *cur += 1;
-                    Ok(Some(Value::Char(cp)))
-                }
-            }
-            SetIter::AllInts { step } => {
-                let val = *step;
-                *step = if *step <= 0 { -*step + 1 } else { -*step };
-                Ok(Some(Value::Int(ChirpInt::from_i64(val))))
-            }
-            SetIter::Filtered { inner, filter_set } => {
-                while let Some(v) = inner.next_item(eval, span)? {
-                    if belongs(eval, &v, filter_set, span)? {
-                        return Ok(Some(v));
-                    }
-                }
-                Ok(None)
-            }
-        }
-    }
-}
-
-pub fn make_set_iter(
-    eval: &mut Evaluator,
-    source: &Value,
-    span: Option<Span>,
-) -> Result<SetIter, Signal> {
-    require_set(eval, source, span)?;
-    match source {
-        Value::EnumeratedSet(es) => {
-            let mut items = es.0.clone();
-            sort_if_uniform_orderable(eval, &mut items, span)?;
-            Ok(SetIter::Vec { items, idx: 0 })
-        }
-        Value::Nature(Nature::Bool) => Ok(SetIter::Vec {
-            items: vec![Value::Bool(false), Value::Bool(true)],
-            idx: 0,
-        }),
-        Value::TupleShape(ts) if ts.0.is_empty() => Ok(SetIter::Vec {
-            items: vec![Value::Seq(Rc::from(Vec::new()))],
-            idx: 0,
-        }),
-        Value::SeqOfSet(sos) if sos.0.is_empty_enumerated_set() => Ok(SetIter::Vec {
-            items: vec![Value::Seq(Rc::from(Vec::new()))],
-            idx: 0,
-        }),
-        Value::Nature(Nature::Enum(def)) => {
-            let items = def
-                .symbols
-                .iter()
-                .map(|sym| {
-                    Value::EnumValue(Rc::new(EnumValue {
-                        def: def.clone(),
-                        symbol: sym.clone(),
-                    }))
-                })
-                .collect();
-            Ok(SetIter::Vec { items, idx: 0 })
-        }
-        Value::Nature(Nature::Finite(fin)) => {
-            let items = (0..fin.count)
-                .map(|index| {
-                    Value::FiniteValue(Rc::new(FiniteValue {
-                        nature: fin.clone(),
-                        index,
-                    }))
-                })
-                .collect();
-            Ok(SetIter::Vec { items, idx: 0 })
-        }
-        Value::Nature(Nature::Char) => Ok(SetIter::CharRange {
-            cur: 0,
-            upper: CodePoint::MAX,
-            inclusive: true,
-        }),
-        Value::Nature(Nature::Int) => Ok(SetIter::AllInts { step: 0 }),
-        Value::RangeSet(rs) => match rs.bound_nature() {
-            Nature::Int => {
-                let one = ChirpInt::from_i64(1);
-                match (&rs.lower, &rs.upper) {
-                    (Some(lo), Some(hi)) => {
-                        let (Value::Int(l), Value::Int(u)) = (&lo.value, &hi.value) else {
-                            unreachable!()
-                        };
-                        let start = if lo.inclusive { l.clone() } else { l.add(&one) };
-                        Ok(SetIter::IntRange {
-                            cur: start,
-                            upper: u.clone(),
-                            inclusive: hi.inclusive,
-                        })
-                    }
-                    (Some(lo), None) => {
-                        let Value::Int(l) = &lo.value else {
-                            unreachable!()
-                        };
-                        let start = if lo.inclusive { l.clone() } else { l.add(&one) };
-                        Ok(SetIter::IntAscendingFrom { cur: start })
-                    }
-                    (None, Some(hi)) => {
-                        let Value::Int(u) = &hi.value else {
-                            unreachable!()
-                        };
-                        let start = if hi.inclusive { u.clone() } else { u.sub(&one) };
-                        Ok(SetIter::IntDescendingFrom { cur: start })
-                    }
-                    (None, None) => unreachable!(),
-                }
-            }
-            Nature::Char => match char_interval(rs) {
-                Some((lo, hi)) => Ok(SetIter::CharRange {
-                    cur: lo,
-                    upper: hi,
-                    inclusive: true,
-                }),
-                None => Ok(SetIter::Vec {
-                    items: Vec::new(),
-                    idx: 0,
-                }),
-            },
-            other => {
-                Err(eval.trap_error(format!("range of nature {other} is not enumerable"), span))
-            }
-        },
-        Value::PredicateSet(ps) => {
-            let inner = make_set_iter(eval, ps.domain(), span)?;
-            Ok(SetIter::Filtered {
-                inner: Box::new(inner),
-                filter_set: source.clone(),
-            })
-        }
-        Value::ComposedSet(cs) => match cs.as_ref() {
-            ComposedSet::Union(a, b) if is_finite(eval, a) && is_finite(eval, b) => {
-                let mut ia = make_set_iter(eval, a, span)?;
-                let mut ib = make_set_iter(eval, b, span)?;
-                let mut items = Vec::new();
-                while let Some(v) = ia.next_item(eval, span)? {
-                    items.push(v);
-                }
-                while let Some(v) = ib.next_item(eval, span)? {
-                    if !items.iter().any(|x| same(x, &v)) {
-                        items.push(v);
-                    }
-                }
-                sort_if_uniform_orderable(eval, &mut items, span)?;
-                Ok(SetIter::Vec { items, idx: 0 })
-            }
-            ComposedSet::Intersection(a, b) => {
-                if is_finite(eval, a) && is_enumerable(eval, a) {
-                    let inner = make_set_iter(eval, a, span)?;
-                    Ok(SetIter::Filtered {
-                        inner: Box::new(inner),
-                        filter_set: b.clone(),
-                    })
-                } else if is_finite(eval, b) && is_enumerable(eval, b) {
-                    let inner = make_set_iter(eval, b, span)?;
-                    Ok(SetIter::Filtered {
-                        inner: Box::new(inner),
-                        filter_set: a.clone(),
-                    })
-                } else {
-                    Err(eval.trap_error("set is not enumerable", span))
-                }
-            }
-            _ => Err(eval.trap_error("set is not enumerable", span)),
-        },
-        _ => Err(eval.trap_error(
-            format!("set of nature {} is not enumerable", source.nature()),
-            span,
-        )),
-    }
-}
-
-fn sort_if_uniform_orderable(
+pub(super) fn sort_if_uniform_orderable(
     eval: &mut Evaluator,
     items: &mut [Value],
     span: Option<Span>,
@@ -1744,6 +1384,8 @@ fn sort_if_uniform_orderable(
                 }
             }
         }
+    } else {
+        items.sort_by_cached_key(crate::model::same::canonical_key);
     }
     Ok(())
 }
@@ -2004,16 +1646,16 @@ pub fn try_subset(
         }
         // Small integer/char range against finite set `b`
         if let Some(len) = small_range_len(ra, budget) {
-            let mut it = make_set_iter(eval, a, span)?;
-            let mut count = 0;
-            while let Some(elem) = it.next_item(eval, span)? {
-                count += 1;
-                if count > len {
+            let mut cursor = enumeration::start(eval, a, span)?;
+            for _ in 0..len {
+                if !enumeration::live(eval, &cursor, span)? {
                     break;
                 }
-                if !belongs(eval, &elem, b, span)? {
+                let item = enumeration::read(eval, &cursor, span)?;
+                if !belongs(eval, &item, b, span)? {
                     return Ok(Some(false));
                 }
+                cursor = enumeration::advance(eval, &cursor, span)?;
             }
             return Ok(Some(true));
         }
@@ -2149,27 +1791,13 @@ pub fn try_subset(
                         return Ok(Some(ans));
                     }
                 }
-                let can_filter_x = small_finite_enumerable_len(eval, x, budget).is_some()
-                    && is_set_belongs_terminating(eval, y);
-                let can_filter_y = small_finite_enumerable_len(eval, y, budget).is_some()
-                    && is_set_belongs_terminating(eval, x);
-                if can_filter_x || can_filter_y {
-                    let mut it = make_set_iter(eval, a, span)?;
-                    let mut steps = 0;
-                    let mut ok = true;
-                    while let Some(elem) = it.next_item(eval, span)? {
-                        steps += 1;
-                        if steps > budget {
-                            ok = false;
-                            break;
-                        }
-                        if !belongs(eval, &elem, b, span)? {
+                if let Some(items) = small_set_values(eval, a, budget, span)? {
+                    for item in items {
+                        if !belongs(eval, &item, b, span)? {
                             return Ok(Some(false));
                         }
                     }
-                    if ok {
-                        return Ok(Some(true));
-                    }
+                    return Ok(Some(true));
                 }
             }
             ComposedSet::Complement(_) => {}
@@ -2225,14 +1853,71 @@ fn small_finite_enumerable_len(eval: &Evaluator, set: &Value, max: usize) -> Opt
                 la.checked_add(lb).filter(|&n| n <= max)
             }
             ComposedSet::Intersection(a, b) => small_finite_enumerable_len(eval, a, max)
-                .filter(|_| is_set_belongs_terminating(eval, b))
+                .filter(|_| analysis::normal_belonging_over(eval, b, a))
                 .or_else(|| {
                     small_finite_enumerable_len(eval, b, max)
-                        .filter(|_| is_set_belongs_terminating(eval, a))
+                        .filter(|_| analysis::normal_belonging_over(eval, a, b))
                 }),
             ComposedSet::Complement(_) => None,
         },
         _ => None,
+    }
+}
+
+/// Probe only a known small set. An intersection can use either certified
+/// small operand for an inclusion proof regardless of its public cursor order.
+fn small_set_values(
+    eval: &mut Evaluator,
+    set: &Value,
+    budget: usize,
+    span: Option<Span>,
+) -> Result<Option<Vec<Value>>, Signal> {
+    if small_finite_enumerable_len(eval, set, budget).is_none() {
+        return Ok(None);
+    }
+    match set {
+        Value::ComposedSet(set) => match set.as_ref() {
+            ComposedSet::Union(a, b) => {
+                let Some(mut left) = small_set_values(eval, a, budget, span)? else {
+                    return Ok(None);
+                };
+                let Some(right) = small_set_values(eval, b, budget - left.len(), span)? else {
+                    return Ok(None);
+                };
+                left.extend(right);
+                Ok(Some(left))
+            }
+            ComposedSet::Intersection(a, b) => {
+                for (driver, test) in [(a, b), (b, a)] {
+                    if analysis::normal_belonging_over(eval, test, driver) {
+                        if let Some(items) = small_set_values(eval, driver, budget, span)? {
+                            let mut filtered = Vec::new();
+                            for item in items {
+                                if belongs(eval, &item, test, span)? {
+                                    filtered.push(item);
+                                }
+                            }
+                            return Ok(Some(filtered));
+                        }
+                    }
+                }
+                Ok(None)
+            }
+            ComposedSet::Complement(_) => Ok(None),
+        },
+        Value::EnumeratedSet(set) => Ok(Some(set.0.clone())),
+        _ => {
+            let mut cursor = enumeration::start(eval, set, span)?;
+            let mut items = Vec::new();
+            while enumeration::live(eval, &cursor, span)? {
+                if items.len() == budget {
+                    return Ok(None);
+                }
+                items.push(enumeration::read(eval, &cursor, span)?);
+                cursor = enumeration::advance(eval, &cursor, span)?;
+            }
+            Ok(Some(items))
+        }
     }
 }
 
@@ -2351,7 +2036,7 @@ fn is_known_non_empty(eval: &mut Evaluator, s: &Value, span: Option<Span>) -> Re
     }
 }
 
-fn char_interval(rs: &RangeSet) -> Option<(u32, u32)> {
+pub(super) fn char_interval(rs: &RangeSet) -> Option<(u32, u32)> {
     if !matches!(rs.bound_nature(), Nature::Char) {
         return None;
     }

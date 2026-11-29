@@ -25,7 +25,7 @@ Scan the entire word before classifying it. The following spellings have grammat
 | Declaration and binding modifiers | `let`, `pub`, `mut`, `final` |
 | Nature, trait, shape, lambda, signature, and mutual group forms | `struct`, `enum`, `trait`, `impl`, `has`, `fn`, `mutual` |
 | Block and selection | `do`, `if`, `else`, `match` |
-| Iteration and loop control | `for`, `while`, `break`, `continue` |
+| Iteration and loop control | `for`, `in`, `while`, `break`, `continue` |
 | Function control | `return` |
 | Transient ASCII spellings of set operators | `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`) |
 

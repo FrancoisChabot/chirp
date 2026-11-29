@@ -1,0 +1,2 @@
+let source = _import("../../../control/fixtures/set_source").repeated;
+for (x ∈ source) { _expect(x == 7); }

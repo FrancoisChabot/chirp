@@ -1,0 +1,2 @@
+let source = _import("./fixtures/set_source").panic_on_check;
+for (x ∈ source) { _expect(false); }

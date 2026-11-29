@@ -1,0 +1,42 @@
+let Source = struct { limit: int, certified: bool };
+let Counter = struct { index: int, limit: int };
+
+impl _Dereferenceable for Counter {
+    can_deref(pos self: Counter): bool => self.index < self.limit,
+    deref(pos self: Counter): int => self.index,
+}
+
+impl _Cursor for Counter {
+    next(pos self: Counter): Counter =>
+        if (self.limit == 99) { _panic("unexpected advance") }
+        else { Counter(index=self.index + 1, limit=self.limit) },
+}
+
+impl _Enumerable for Source {
+    can_enumerate(pos self: Source): bool => self.limit >= 0,
+    is_finite(pos self: Source): bool => self.certified,
+    start(pos self: Source): Counter => Counter(index=0, limit=self.limit),
+}
+
+let ready = Source(limit=4, certified=false);
+_expect(_is_enumerable(ready) && !_is_finite(ready));
+_expect(_is_finite(Source(limit=4, certified=true)));
+_expect(!_is_enumerable(Source(limit=-1, certified=true)));
+_expect(!_is_finite(Source(limit=-1, certified=true)));
+let mut count: int = 0;
+for (x in ready) {
+    count += 1;
+    if (x != 3) { continue; }
+    _expect(count == 4);
+}
+_expect(count == 4);
+
+for (x in Source(limit=99, certified=false)) {
+    _expect(x == 0);
+    break;
+}
+let first() {
+    for (x in Source(limit=99, certified=false)) { return x; }
+    _panic("empty source")
+}
+_expect(first() == 0);

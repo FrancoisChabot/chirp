@@ -72,11 +72,11 @@ Solid arrows denote hard upstream dependencies; dashed arrows denote recommended
 5. [Minimum Dynamic proofs](../spec/02_exec_model.md#minimum-dynamic-proofs)
 6. [Checked promises](../spec/02_exec_model.md#checked-promises)
 
-### Waves 4 and 5 — Specified for review
+### Waves 4 and 5 — Done
 
-The following drafts propose v0.1 rules. Adoption requires reconciling the affected chapters, bootstrap, grammar and conformance cases. Existing normative chapters continue to describe the adopted language.
+The adopted rules are in the normative chapters and appendices.
 
-| Wave | Proposal | Decision to review |
+| Wave | Proposal | Status |
 | --- | --- | --- |
 | 4 | [Lexical rules](../spec/appendix_a_lexical.md) | Adopted. |
 | 4 | [Modules and declaration modifiers](../spec/03_core_language.md#modules-and-the-initial-environment) | Adopted. |
@@ -84,7 +84,7 @@ The following drafts propose v0.1 rules. Adoption requires reconciling the affec
 | 4 | [Value-dispatched trait invocation](../spec/03_core_language.md#value-dispatched-trait-invocation) | Adopted. |
 | 5 | [Dependent result constraints](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) | Adopted. |
 | 5 | [Range and nature inspection](../spec/04_bootstrapped_environment.md#range-and-nature-inspection) | Adopted. |
-| 5 | [Enumeration and for loops](enumerable_and_for_loops.md) | Use immutable cursors, a uniform collection loop, a checked set loop and a separate finiteness certificate. |
+| 5 | [Enumeration and for loops](../spec/03_core_language.md#collection-and-set-loops) | Adopted. |
 
 ### Deferred beyond v0.1
 

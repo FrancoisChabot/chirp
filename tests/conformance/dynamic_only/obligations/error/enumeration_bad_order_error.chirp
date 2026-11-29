@@ -1,0 +1,5 @@
+let Box = struct { value: int };
+impl _Orderable for Box {
+    le(pos left: Box, pos right: Box): bool => true,
+}
+for (x in {Box(value=1), Box(value=2)}) { _expect(false); }

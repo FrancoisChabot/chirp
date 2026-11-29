@@ -102,6 +102,7 @@ pub enum StmtKind {
     For {
         label: Option<String>,
         var: String,
+        check_set: bool,
         source: Expr,
         body: Box<Stmt>,
     },
@@ -516,10 +517,13 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
         StmtKind::For {
             label,
             var,
+            check_set,
             source,
             body,
         } => {
-            if let Some(lbl) = label {
+            if !check_set {
+                out.push_str(&format!("For collection(label={label:?}, var={var})\n"));
+            } else if let Some(lbl) = label {
                 out.push_str(&format!("For(#{lbl}, var={var})\n"));
             } else {
                 out.push_str(&format!("For(var={var})\n"));

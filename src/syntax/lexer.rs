@@ -395,6 +395,7 @@ impl<'a> Lexer<'a> {
             "else" => TokenKind::Else,
             "match" => TokenKind::Match,
             "for" => TokenKind::For,
+            "in" => TokenKind::InCollection,
             "while" => TokenKind::While,
             "break" => TokenKind::Break,
             "continue" => TokenKind::Continue,

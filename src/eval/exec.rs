@@ -5,7 +5,7 @@ use crate::diag::Span;
 use crate::eval::call::{self, ResolvedCallArgs};
 use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
-use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
+use crate::eval::{enumeration, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
     same, same_nature, ChirpInt, ChirpString, CodePoint, ComposedSet, DependentResult, EnumDef,
     EnumValue, EnumeratedSet, LabelSet, Nature, PredicateSet, RangeKind, RangeSet, Record,
@@ -471,6 +471,7 @@ impl Evaluator {
             StmtKind::For {
                 label,
                 var,
+                check_set,
                 source,
                 body,
             } => {
@@ -495,14 +496,35 @@ impl Evaluator {
                     ));
                 }
                 let src_val = self.eval_value(source)?;
-                let mut iter = sets::make_set_iter(self, &src_val, Some(source.span))?;
-                while let Some(item) = iter.next_item(self, Some(source.span))? {
+                let site = Some(source.span);
+                if *check_set {
+                    sets::require_set(self, &src_val, site)?;
+                }
+                let mut cursor = enumeration::start(self, &src_val, site)?;
+                let mut seen = (*check_set && enumeration::tracks_set_duplicates(&src_val))
+                    .then(std::collections::HashSet::new);
+                while enumeration::live(self, &cursor, site)? {
+                    let item = enumeration::read(self, &cursor, site)?;
+                    let fact = if *check_set {
+                        Some(enumeration::check_set_item(
+                            self,
+                            &src_val,
+                            &item,
+                            seen.as_mut(),
+                            site,
+                        )?)
+                    } else {
+                        None
+                    };
                     self.env.push_block();
+                    if let Some(fact) = fact {
+                        self.env.remember(fact);
+                    }
                     self.env.declare_internal(
                         var.clone(),
                         Binding {
+                            constraint: Value::Nature(item.nature()),
                             value: item,
-                            constraint: src_val.clone(),
                             is_mut: false,
                             is_final: false,
                             is_pub: false,
@@ -514,10 +536,7 @@ impl Evaluator {
                         Ok(_) => {}
                         Err(Signal::Continue(c))
                             if c.label.is_none()
-                                || (label.is_some() && c.label.as_deref() == label.as_deref()) =>
-                        {
-                            continue
-                        }
+                                || (label.is_some() && c.label.as_deref() == label.as_deref()) => {}
                         Err(Signal::Break(b))
                             if (b.label.is_none()
                                 || (label.is_some() && b.label.as_deref() == label.as_deref()))
@@ -538,6 +557,7 @@ impl Evaluator {
                         }
                         Err(other) => return Err(other),
                     }
+                    cursor = enumeration::advance(self, &cursor, site)?;
                 }
                 Ok(Completion::NoValue)
             }
@@ -1356,78 +1376,20 @@ impl Evaluator {
 
         match call::invoke_value_direct(self, &op_fn, arg_rec, Some(span))? {
             Completion::Value(v) => Ok(Completion::Value(v)),
-            Completion::NoValue => Err(self.trap_error(
-                "`_Neg.neg` completed without yielding a value",
-                Some(span),
-            )),
+            Completion::NoValue => {
+                Err(self.trap_error("`_Neg.neg` completed without yielding a value", Some(span)))
+            }
         }
     }
 
-    fn eval_deref(&mut self, val: Value, span: Span) -> EvalResult {
-        let Some(deref_trait) = self.registry.dereferenceable_trait.clone() else {
-            return Err(self.trap_error("`_Dereferenceable` trait is not registered", Some(span)));
-        };
-        let nat = val.nature();
-        let Some(impl_sv) = self.registry.get_implementation(&deref_trait, &nat) else {
+    fn eval_deref(&mut self, value: Value, span: Span) -> EvalResult {
+        if !enumeration::live(self, &value, Some(span))? {
             return Err(self.trap_error(
-                format!("value of nature {nat} does not implement `_Dereferenceable`"),
-                Some(span),
-            ));
-        };
-        let can_fn = impl_sv
-            .members
-            .get("can_deref")
-            .ok_or_else(|| {
-                self.trap_error(
-                    "`_Dereferenceable` implementation missing `can_deref`",
-                    Some(span),
-                )
-            })?
-            .clone();
-        let deref_fn = impl_sv
-            .members
-            .get("deref")
-            .ok_or_else(|| {
-                self.trap_error(
-                    "`_Dereferenceable` implementation missing `deref`",
-                    Some(span),
-                )
-            })?
-            .clone();
-        let mut args = BTreeMap::new();
-        args.insert("self".to_string(), val.clone());
-        let arg_rec = Value::Record(Rc::new(Record(args)));
-        let can_ok = match call::invoke_value_direct(self, &can_fn, arg_rec.clone(), Some(span))? {
-            Completion::Value(Value::Bool(b)) => b,
-            Completion::Value(other) => {
-                return Err(self.trap_error(
-                    format!(
-                        "`_Dereferenceable.can_deref` must return a bool, got {}",
-                        other.nature()
-                    ),
-                    Some(span),
-                ));
-            }
-            Completion::NoValue => {
-                return Err(self.trap_error(
-                    "`_Dereferenceable.can_deref` completed without returning a bool",
-                    Some(span),
-                ));
-            }
-        };
-        if !can_ok {
-            return Err(self.trap_error(
-                format!("cannot dereference value {val} (can_deref returned false)"),
+                format!("cannot dereference value {value} (can_deref returned false)"),
                 Some(span),
             ));
         }
-        match call::invoke_value_direct(self, &deref_fn, arg_rec, Some(span))? {
-            Completion::Value(v) => Ok(Completion::Value(v)),
-            Completion::NoValue => Err(self.trap_error(
-                "`_Dereferenceable.deref` completed without yielding a value",
-                Some(span),
-            )),
-        }
+        enumeration::read(self, &value, Some(span)).map(Completion::Value)
     }
 }
 

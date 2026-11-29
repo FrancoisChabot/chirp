@@ -123,7 +123,7 @@ let pub _pure_fn = { v | _is_pure(v) };
 // - The resulting set is always a subset of `_nature`.
 let pub _natures_in_set = _import(key="sets.natures_in_set", format="__chirp_boot");
 
-// A finite enumeration is one that is known to reach its end.
+// Query the enumeration protocols for a source value.
 let pub _is_enumerable = _import(key="sets.enumerable", format="__chirp_boot");
 let pub _is_finite = _import(key="sets.finite", format="__chirp_boot");
 
@@ -297,6 +297,26 @@ let pub _Indexable = _make_trait(fn(Self: _nature) => struct {
 
 register(key="traits.dereferenceable", value=_Dereferenceable);
 register(key="traits.indexable", value=_Indexable);
+
+// ------------------ Enumeration protocols ------------------ //
+
+let can_advance = _import(key="cursor.can_advance", format="__chirp_boot");
+let decisions = predicates ∩ {v | _is_terminating(v)};
+
+let pub _Cursor = _make_trait(fn(Self: _nature) => struct {
+    next: _pure_fn ∩ _Callable,
+    | next ∈ fn((pos self: {x: Self | can_advance(x)}) -> Self)
+});
+
+let pub _Enumerable = _make_trait(fn(Self: _nature) => struct {
+    can_enumerate: decisions ∩ fn((pos self: Self) -> bool),
+    is_finite:     decisions ∩ fn((pos self: Self) -> bool),
+    start:         _pure_fn ∩ _Callable,
+    | start ∈ fn((pos self: {x: Self | can_enumerate(self=x)}) -> _Cursor ∩ _Dereferenceable)
+});
+
+register(key="traits.cursor", value=_Cursor);
+register(key="traits.enumerable", value=_Enumerable);
 
 let str_can_index = _import(key="str.can_index", format="__chirp_boot");
 let str_index = _import(key="str.index", format="__chirp_boot");

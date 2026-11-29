@@ -28,6 +28,10 @@ The *value-range* of a dispatcher call MUST cover the result ranges of every rea
 
 During staging, positive facts about a registered pair remain valid across registry extensions. Exhaustive inference that relies on the absence of further implementations requires sealing, freezing, or independent evidence that restricts the possible receivers.
 
+### Collection and set loops
+
+For a [collection or set loop](03_core_language.md#collection-and-set-loops), Static Chirp MUST establish the source requirements and method admission over all reachable paths in the frozen environment. The analyzer MAY assume the enumeration and cursor **obligations**. An optimization of the set form's extra belonging test MUST preserve its observable outcome, including divergence and **panic**.
+
 ## Control-flow refinement
 
 Describe how branch tests (including belonging `∈`, non-belonging `∉`, short-circuit `&&` and `||`, ordering comparisons `<`/`≤`/`>`/`≥`, dereference sets `@S`, and shape belonging tests) narrow bindings and member constraints, how reassignment changes available facts, and how reachable arms determine exhaustiveness and result constraints. Establishing `it ∈ @S` narrows both `it ∈ @_any` and `*it ∈ S`; for `cur: str.Iter`, arms covering `~@_any` and `@char` are exhaustive.

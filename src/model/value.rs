@@ -70,6 +70,13 @@ pub enum NativeId {
     SetsEnumerable,
     SetsFinite,
     SetsIsSet,
+    EnumerationCan,
+    EnumerationFinite,
+    EnumerationStart,
+    CursorCanAdvance,
+    BuiltinCursorCanDeref,
+    BuiltinCursorDeref,
+    BuiltinCursorNext,
 
     MathIntLe,
     MathCharLe,
@@ -174,6 +181,13 @@ impl NativeId {
             | NativeId::SetsEnumerable
             | NativeId::SetsFinite
             | NativeId::SetsIsSet
+            | NativeId::EnumerationCan
+            | NativeId::EnumerationFinite
+            | NativeId::EnumerationStart
+            | NativeId::CursorCanAdvance
+            | NativeId::BuiltinCursorCanDeref
+            | NativeId::BuiltinCursorDeref
+            | NativeId::BuiltinCursorNext
             | NativeId::MathIntLe
             | NativeId::MathCharLe
             | NativeId::MathStringLe
@@ -205,6 +219,9 @@ impl NativeId {
             // Interface resolution or custom set belonging inside sets.* / traits.* might call user code
             NativeId::TraitsInterface
             | NativeId::TraitsInterfaceCurried
+            | NativeId::EnumerationStart
+            | NativeId::BuiltinCursorNext
+            | NativeId::CursorCanAdvance
             | NativeId::NaturesMakeStruct
             | NativeId::NaturesMakeEnum
             | NativeId::SetsIsSet
@@ -285,6 +302,13 @@ impl NativeId {
             NativeId::SetsEnumerable => "_is_enumerable",
             NativeId::SetsFinite => "_is_finite",
             NativeId::SetsIsSet => "sets.is_set",
+            NativeId::EnumerationCan => "_Enumerable.can_enumerate",
+            NativeId::EnumerationFinite => "_Enumerable.is_finite",
+            NativeId::EnumerationStart => "_Enumerable.start",
+            NativeId::CursorCanAdvance => "cursor.can_advance",
+            NativeId::BuiltinCursorCanDeref => "_Dereferenceable.can_deref",
+            NativeId::BuiltinCursorDeref => "_Dereferenceable.deref",
+            NativeId::BuiltinCursorNext => "_Cursor.next",
             NativeId::MathIntLe => "math.int_le",
             NativeId::MathCharLe => "math.char_le",
             NativeId::MathStringLe => "math.string_le",
@@ -736,7 +760,7 @@ fn try_upgrade_result(result: &ResultConstraint) -> Option<ResultConstraint> {
     }
 }
 
-fn try_upgrade_value(val: &Value) -> Option<Value> {
+pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
     match val {
         Value::Bool(_)
         | Value::Int(_)
@@ -752,6 +776,7 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
         }
         Value::Nature(_) => None,
         Value::Record(r) => try_upgrade_record(r).map(Value::Record),
+        Value::EnumerationCursor(cursor) => cursor.upgrade_knots().map(Value::EnumerationCursor),
         Value::Seq(items) => try_upgrade_slice(items).map(Value::Seq),
         Value::StructValue(sv) => {
             let udef = try_upgrade_struct_def(&sv.def);
@@ -940,6 +965,7 @@ pub enum Value {
     String(ChirpString),
     Record(Rc<Record>),
     Seq(Rc<[Value]>),
+    EnumerationCursor(Rc<crate::model::EnumerationCursor>),
     StructValue(Rc<StructValue>),
     EnumValue(Rc<EnumValue>),
     FiniteValue(Rc<FiniteValue>),
@@ -972,6 +998,7 @@ impl Value {
             Value::String(_) => Nature::String,
             Value::Record(_) => Nature::Record,
             Value::Seq(_) => Nature::Seq,
+            Value::EnumerationCursor(_) => Nature::EnumerationCursor,
             Value::StructValue(s) => Nature::Struct(s.def.clone()),
             Value::EnumValue(e) => Nature::Enum(e.def.clone()),
             Value::FiniteValue(f) => Nature::Finite(f.nature.clone()),
@@ -1018,6 +1045,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+            Value::EnumerationCursor(_) => write!(f, "<enumeration cursor>"),
             Value::Seq(items) => {
                 write!(f, "[")?;
                 for (idx, v) in items.iter().enumerate() {

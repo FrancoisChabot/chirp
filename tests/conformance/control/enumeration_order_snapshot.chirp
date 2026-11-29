@@ -1,0 +1,20 @@
+let Box = struct { value: int };
+let source = {Box(value=1), Box(value=2), Box(value=3)};
+
+let initial = _Enumerable.start(source);
+let expected = [(*initial).value, (*_Cursor.next(initial)).value,
+    (*_Cursor.next(_Cursor.next(initial))).value];
+
+let order(pos left: Box, pos right: Box): bool => left.value >= right.value;
+let mut i: int = 0;
+for (x in source) {
+    _expect(x.value == expected[i]);
+    if (i == 0) { impl _Orderable for Box { le=order } }
+    i += 1;
+}
+_expect(i == 3);
+i = 3;
+for (x ∈ source) {
+    _expect(x.value == i);
+    i -= 1;
+}

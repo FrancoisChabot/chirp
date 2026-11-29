@@ -1,0 +1,2 @@
+let source = _import("../../../control/fixtures/set_source").rejected;
+for (x ∈ source) { _expect(false); }

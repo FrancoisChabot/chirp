@@ -1,5 +1,6 @@
 pub mod bigint;
 pub mod codepoint;
+pub mod cursor;
 pub mod nature;
 pub mod same;
 pub mod set;
@@ -8,6 +9,7 @@ pub mod value;
 
 pub use bigint::{BigInt, ChirpInt};
 pub use codepoint::{ChirpString, CodePoint};
+pub use cursor::EnumerationCursor;
 pub use nature::{
     EnumDef, FiniteNature, GroupRef, MintId, MutualEntrySlot, MutualGroup, Nature, RecursiveKey,
     StructDef,

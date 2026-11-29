@@ -416,7 +416,24 @@ A `match` arm MUST use either a set arrow (`selector => statement`) or an exact-
 
 A successful exact-value arm narrows the saved subject to the selector's *value-range* at evaluation, just as a [comparison-set selector](#comparison-sets) does. The arms must be exhaustive over the subject's constraint. Reaching the end without a match is an **error** in Dynamic Chirp.
 
-Cover `if` expressions and statements, `for` and `while` loops, and the targets of `break` and `continue`.
+Cover `if` expressions and statements, `while` loops, and the targets of `break` and `continue`.
+
+### Collection and set loops
+
+`for (x in source)` traverses a collection using the [enumeration protocol](04_bootstrapped_environment.md#enumeration-protocol). `for (x ∈ source)` additionally checks that the source is a set and that each yielded element belongs to it. The ASCII spelling `_in` is equivalent to `∈`.
+
+1. Evaluate the source expression exactly once. For the set form, check the set requirement first. Require a successful enumerability test, then call `start` once. Failure of either requirement is an **error**.
+2. Test `can_deref` on the current cursor. False ends the loop without yielding a value. Otherwise invoke `deref` once using the successful guard. In the set form, test whether the result belongs to the original source in the current registry state. False is an observed contradiction of the enumeration **obligation**. Divergence, **panic**, or **error** from the test propagates. Bind the element to a fresh immutable local under ordinary lexical shadowing rules. The collection form performs only protocol traversal, including when the source is a set.
+3. Evaluate the body in statement context. Fallthrough and a continue targeting this loop advance the cursor exactly once with `next` before resuming the test. A break targeting this loop exits. A return, outer transfer, divergence, **panic**, or **error** propagates. These exits do not advance the cursor.
+
+The live cursor's protocol domain must survive registry extensions between the guard and advance. This is a cursor **obligation**. A loop needs no finiteness certificate, and a certificate covers protocol traversal without certifying the set form's additional test.
+
+The fresh local MAY use the sound result range of the selected dereference operation over the receiver record or a stable wider constraint. The set form also establishes the element's belonging to the source while the fact remains valid. Persistent uses must satisfy [registry stability](02_exec_model.md#registry-stability-of-constraints).
+
+> [!Note]
+> `for (x in [2, 2])` visits 2 twice. The set form on this sequence is an error. Both forms visit 1, 2, 3 over `{3, 1, 2}`. A break on the first value of `for (x ∈ >=5)` visits only 5.
+>
+> If a body registers `T` for `int` while traversing `{1, 2} ∩ ~T`, the set form traps if the cursor subsequently yields an integer.
 
 ## Modules and the initial environment
 

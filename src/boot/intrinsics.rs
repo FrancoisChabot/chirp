@@ -805,11 +805,18 @@ pub fn resolve_boot_intrinsic(
         "sets.enumerable" => native_fn_pos(
             NativeId::SetsEnumerable,
             35,
-            &[("s", u.clone())],
-            &["s"],
+            &[("v", u.clone())],
+            &["v"],
             &[],
         ),
-        "sets.finite" => native_fn_pos(NativeId::SetsFinite, 36, &[("s", u.clone())], &["s"], &[]),
+        "sets.finite" => native_fn_pos(NativeId::SetsFinite, 36, &[("v", u.clone())], &["v"], &[]),
+        "cursor.can_advance" => native_fn_pos(
+            NativeId::CursorCanAdvance,
+            101,
+            &[("self", u.clone())],
+            &["self"],
+            &[],
+        ),
         "sets.is_set" => native_fn_pos(NativeId::SetsIsSet, 38, &[("v", u.clone())], &["v"], &[]),
         "natures.range" => Value::Nature(Nature::RangeSet),
         "sets.describe_range" => native_fn_pos(
@@ -1061,6 +1068,18 @@ pub fn exec_system_register(
         return Err(eval.trap_error("system registration requires a bootstrap site", span));
     }
     match key {
+        "traits.cursor" | "traits.enumerable" => {
+            let Value::Trait(protocol) = value else {
+                return Err(eval.trap_error(format!("`{key}` must be a trait"), span));
+            };
+            if key == "traits.cursor" {
+                eval.registry.cursor_trait = Some(protocol);
+            } else {
+                eval.registry.enumerable_trait = Some(protocol);
+                install_builtin_enumeration(eval, span)?;
+            }
+            Ok(Completion::NoValue)
+        }
         "traits.orderable" => {
             let Value::Trait(tr) = value else {
                 return Err(eval.trap_error(
@@ -1188,6 +1207,79 @@ pub fn exec_system_register(
         }
         other => Err(eval.trap_error(format!("unknown `system.register` key `{other}`"), span)),
     }
+}
+
+/// The bootstrap fixes these implementations before exposing the protocols.
+fn install_builtin_enumeration(eval: &mut Evaluator, span: Option<Span>) -> Result<(), Signal> {
+    let enumerable = eval.registry.enumerable_trait.clone().unwrap();
+    let cursor = eval.registry.cursor_trait.clone().ok_or_else(|| {
+        eval.trap_error("`_Cursor` must be registered before `_Enumerable`", span)
+    })?;
+    let deref = eval.registry.dereferenceable_trait.clone().ok_or_else(|| {
+        eval.trap_error(
+            "`_Dereferenceable` must be registered before `_Enumerable`",
+            span,
+        )
+    })?;
+
+    let mut register =
+        |protocol: &Rc<Trait>, receiver: Nature, operations: &[(&str, NativeId, u32)]| {
+            let def = eval.resolve_interface(protocol, &receiver, span)?;
+            let members = operations
+                .iter()
+                .map(|(name, id, origin)| {
+                    let callable = native_fn_pos(
+                        *id,
+                        *origin,
+                        &[("self", Value::Nature(receiver.clone()))],
+                        &["self"],
+                        &[],
+                    );
+                    (name.to_string(), callable)
+                })
+                .collect();
+            eval.registry.insert_implementation(
+                protocol,
+                &receiver,
+                Rc::new(StructValue { def, members }),
+            );
+            Ok::<(), Signal>(())
+        };
+    register(
+        &cursor,
+        Nature::EnumerationCursor,
+        &[("next", NativeId::BuiltinCursorNext, 102)],
+    )?;
+    register(
+        &deref,
+        Nature::EnumerationCursor,
+        &[
+            ("can_deref", NativeId::BuiltinCursorCanDeref, 103),
+            ("deref", NativeId::BuiltinCursorDeref, 104),
+        ],
+    )?;
+    for source in [
+        Nature::Seq,
+        Nature::String,
+        Nature::EnumeratedSet,
+        Nature::Nature,
+        Nature::RangeSet,
+        Nature::PredicateSet,
+        Nature::ComposedSet,
+        Nature::TupleShape,
+        Nature::SeqOfSet,
+    ] {
+        register(
+            &enumerable,
+            source,
+            &[
+                ("can_enumerate", NativeId::EnumerationCan, 105),
+                ("is_finite", NativeId::EnumerationFinite, 106),
+                ("start", NativeId::EnumerationStart, 107),
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 pub fn exec_mint_finite(eval: &mut Evaluator, count_val: &Value, span: Option<Span>) -> EvalResult {

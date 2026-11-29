@@ -520,7 +520,10 @@ impl<'a> Parser<'a> {
         let label = self.parse_opt_label();
         self.expect(&TokenKind::LParen)?;
         let (var, _) = self.expect_ident()?;
-        self.expect(&TokenKind::In)?;
+        let check_set = !self.eat(&TokenKind::InCollection);
+        if check_set {
+            self.expect(&TokenKind::In)?;
+        }
         let source = self.parse_expression()?;
         self.expect(&TokenKind::RParen)?;
         let body = self.parse_control_body()?;
@@ -531,6 +534,7 @@ impl<'a> Parser<'a> {
                 kind: StmtKind::For {
                     label,
                     var,
+                    check_set,
                     source,
                     body: Box::new(body.into_stmt()),
                 },

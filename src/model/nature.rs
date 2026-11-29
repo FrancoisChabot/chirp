@@ -245,6 +245,7 @@ pub enum Nature {
     Computation,
     Origin,
     Seq,
+    EnumerationCursor,
 
     // Built-in set natures
     EnumeratedSet,
@@ -337,6 +338,7 @@ impl fmt::Display for Nature {
             Nature::TraitDispatcher => write!(f, "_trait_dispatcher"),
             Nature::Computation => write!(f, "_lambda"),
             Nature::Origin => write!(f, "_origin"),
+            Nature::EnumerationCursor => write!(f, "_enumeration_cursor"),
             Nature::Seq => write!(f, "_seq"),
             Nature::EnumeratedSet => write!(f, "_enumerated_set"),
             Nature::Shape => write!(f, "_shape"),

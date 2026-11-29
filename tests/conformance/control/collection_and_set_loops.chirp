@@ -1,0 +1,63 @@
+let mut visits: int = 0;
+for (x in [2, 2]) {
+    _expect(x == 2);
+    visits += 1;
+}
+_expect(visits == 2);
+
+let mut reads: int = 0;
+for (ch in do { reads += 1; "aβa" }) { _write(ch); }
+_expect(reads == 1);
+_expect_stdout("aβa");
+
+let mut n: int = 0;
+for (x _in {3, 1, 2, 2}) {
+    n += 1;
+    _expect(x == n);
+}
+_expect(n == 3);
+for (x ∈ >=9223372036854775808) {
+    _expect(x == 9223372036854775808);
+    break;
+}
+for (x in <(-9223372036854775808)) {
+    _expect(x == -9223372036854775809);
+    break;
+}
+
+let pair = _Enumerable.start([2, 3]);
+_expect(pair ∈ _Cursor && pair ∈ _Dereferenceable && *pair == 2);
+let second = _Cursor.next(pair);
+_expect(*pair == 2 && *second == 3);
+_expect(!_Dereferenceable.can_deref(_Cursor.next(second)));
+_expect(_Enumerable.start({2, "two"}) == _Enumerable.start({"two", 2}));
+_expect(_Enumerable.start({{int, char}, "a"}) == _Enumerable.start({"a", {char, int}}));
+
+let expected_union = [0, "right", 1, -1, 2, -2];
+let mut i: int = 0;
+for (x in int ∪ {"right"}) {
+    _expect(x == expected_union[i]);
+    i += 1;
+    if (i == _seq_len(expected_union)) { break; }
+}
+
+let both = (>=0) ∪ (<=0);
+let alternating = [0, 1, -1, 2, -2, 3, -3];
+i = 0;
+for (x ∈ both) {
+    _expect(x == alternating[i]);
+    i += 1;
+    if (i == _seq_len(alternating)) { break; }
+}
+
+let evens = {x: 1..=6 | x % 2 == 0};
+_expect(_is_enumerable(evens) && _is_finite(evens));
+let must_check = {x: 1..=2 | _panic("filter")};
+_expect(_is_enumerable(must_check) && !_is_finite(must_check));
+let invalid = {x: 1..=2 | x / 0 == 1};
+_expect(_is_enumerable(invalid) && !_is_finite(invalid));
+let limited = (>=2) ∩ {1, 2, 3};
+_expect(_is_enumerable(limited) && _is_finite(limited));
+_expect(!_is_enumerable((>=0) ∩ (<=10)));
+_expect(!_is_enumerable(~{1}));
+_expect(_is_finite([]) && _is_finite("") && !_is_finite(7));

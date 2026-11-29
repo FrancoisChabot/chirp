@@ -1,5 +1,6 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use crate::model::nature::{EnumDef, Nature, RecursiveKey, StructDef};
 use crate::model::set::{ComposedSet, Record, Shape};
@@ -40,6 +41,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::Seq(x), Value::Seq(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(va, vb)| same(va, vb))
         }
+        (Value::EnumerationCursor(a), Value::EnumerationCursor(b)) => Rc::ptr_eq(a, b) || a == b,
         (Value::StructValue(x), Value::StructValue(y)) => {
             same_struct_def(&x.def, &y.def)
                 && x.members.len() == y.members.len()
@@ -110,6 +112,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::Computation, Nature::Computation)
         | (Nature::Origin, Nature::Origin)
         | (Nature::Seq, Nature::Seq)
+        | (Nature::EnumerationCursor, Nature::EnumerationCursor)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
         | (Nature::TupleShape, Nature::TupleShape)
@@ -346,6 +349,10 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                 same_hash(item, state);
             }
         }
+        Value::EnumerationCursor(cursor) => {
+            29u8.hash(state);
+            cursor.hash(state);
+        }
         Value::StructValue(s) => {
             7u8.hash(state);
             hash_struct_def(&s.def, state);
@@ -391,14 +398,10 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
         Value::EnumeratedSet(s) => {
             13u8.hash(state);
             s.0.len().hash(state);
-            // Order-independent hash for unordered deduplicated sets.
-            let mut acc: u64 = 0;
-            for elem in &s.0 {
-                let mut h = DefaultHasher::new();
-                same_hash(elem, &mut h);
-                acc = acc.wrapping_add(h.finish());
-            }
-            acc.hash(state);
+            // Encode unordered entries in canonical order, including nested sets.
+            let mut keys: Vec<_> = s.0.iter().map(canonical_key).collect();
+            keys.sort_unstable();
+            keys.hash(state);
         }
         Value::Shape(sh) => {
             14u8.hash(state);
@@ -483,6 +486,30 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
     }
 }
 
+/// A structural key for ordering otherwise unordered values by sameness.
+pub(crate) fn canonical_key(value: &Value) -> Vec<u8> {
+    #[derive(Default)]
+    struct Encoding(Vec<u8>);
+
+    impl Hasher for Encoding {
+        fn write(&mut self, bytes: &[u8]) {
+            self.0
+                .extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+            self.0.extend_from_slice(bytes);
+        }
+
+        fn finish(&self) -> u64 {
+            let mut hash = DefaultHasher::new();
+            hash.write(&self.0);
+            hash.finish()
+        }
+    }
+
+    let mut key = Encoding::default();
+    same_hash(value, &mut key);
+    key.0
+}
+
 fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
     match n {
         Nature::Bool => 0u8.hash(state),
@@ -496,6 +523,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::Computation => 7u8.hash(state),
         Nature::Origin => 24u8.hash(state),
         Nature::Seq => 8u8.hash(state),
+        Nature::EnumerationCursor => 28u8.hash(state),
         Nature::EnumeratedSet => 9u8.hash(state),
         Nature::Shape => 10u8.hash(state),
         Nature::Signature => 11u8.hash(state),

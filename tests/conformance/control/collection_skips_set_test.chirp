@@ -1,0 +1,8 @@
+let source = _import("./fixtures/set_source").panic_on_check;
+_expect(_is_finite(source));
+let mut n: int = 0;
+for (x in source) {
+    _expect(x == 7);
+    n += 1;
+}
+_expect(n == 2);

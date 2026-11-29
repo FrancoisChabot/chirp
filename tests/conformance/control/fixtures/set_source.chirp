@@ -1,0 +1,27 @@
+let Source = struct { mode: int };
+let ItemCursor = struct { step: int, mode: int };
+
+impl _Dereferenceable for ItemCursor {
+    can_deref(pos self: ItemCursor): bool => self.step < 2,
+    deref(pos self: ItemCursor): int => 7,
+}
+impl _Cursor for ItemCursor {
+    next(pos self: ItemCursor): ItemCursor =>
+        ItemCursor(step=self.step + 1, mode=self.mode),
+}
+impl _Enumerable for Source {
+    can_enumerate(pos self: Source): bool => true,
+    is_finite(pos self: Source): bool => true,
+    start(pos self: Source): ItemCursor => ItemCursor(step=0, mode=self.mode),
+}
+impl _Set for Source {
+    belongs(pos self: Source, v): bool =>
+        if (self.mode == 0) { false }
+        else if (self.mode == 1) { _panic("check belongs") }
+        else { v == 7 },
+    belongs_range(pos self: Source, candidates: _Set) => {true, false},
+}
+
+let pub rejected = Source(mode=0);
+let pub panic_on_check = Source(mode=1);
+let pub repeated = Source(mode=2);

@@ -1,5 +1,7 @@
+mod enumeration;
 mod results;
 
+pub(super) use enumeration::normal_belonging_over;
 pub(super) use results::validate_recursive_dependent_result;
 use results::{
     check_dependent_signature, dependent_result_bound, parameter_belonging,
@@ -1616,6 +1618,10 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::ComputeIsTerminating
         | NativeId::SetsEnumerable
         | NativeId::SetsFinite
+        | NativeId::EnumerationCan
+        | NativeId::EnumerationFinite
+        | NativeId::CursorCanAdvance
+        | NativeId::BuiltinCursorCanDeref
         | NativeId::SetsIsSet
         | NativeId::MathIntLe
         | NativeId::MathCharLe
@@ -1644,9 +1650,12 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::SeqOf => Value::Nature(Nature::SeqOfSet),
         NativeId::ComputeLambdaParamOrder
         | NativeId::NaturesConstructionOrder
-        | NativeId::CallableDefaultParamOrder => Value::SeqOfSet(Rc::new(
-            crate::model::SeqOfSet(Value::Nature(Nature::LabelSet)),
-        )),
+        | NativeId::CallableDefaultParamOrder => Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(
+            Value::Nature(Nature::LabelSet),
+        ))),
+        NativeId::EnumerationStart | NativeId::BuiltinCursorNext => {
+            Value::Nature(Nature::EnumerationCursor)
+        }
         NativeId::StrIndex => Value::Nature(Nature::Char),
         NativeId::StrSlice => Value::Nature(Nature::String),
         NativeId::NaturesNatureKind => Value::Nature(Nature::Enum(Nature::kind_enum())),
