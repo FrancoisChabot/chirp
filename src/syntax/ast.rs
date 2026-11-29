@@ -158,8 +158,6 @@ pub enum BinaryOp {
     Ge,
     In,
     NotIn,
-    SubsetEq,
-    Subset,
     Union,
     Diff,
     Intersect,

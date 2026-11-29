@@ -385,7 +385,7 @@ Evaluating a `mutual { ... }` expression resolves the *recursive group* eagerly 
 
 When a rule requires establishing a fact, an implementation MAY use any sound proof. Every implementation MUST recognize the proofs required by the proof floor defined by higher layers. Replacing a prescribed evaluation with a proof MUST preserve its observable behavior, including side effects, divergence, **panic**, and **error**.
 
-Evaluating a [set comparison](01_data_model.md#comparisons) (`⊆`, `⊂`, or coextensiveness) returns its Boolean answer when established. If neither answer can be established, it is an **error**. For two sets that are the *same*, inclusion and coextensiveness yield `true` and proper inclusion yields `false`. Comparing two enumerated sets always gives an answer by finite comparisons of their entries using *sameness*.
+Internal [set comparisons](01_data_model.md#comparisons) (used wherever the language requires establishing inclusion, such as signature belonging) MUST recognize the mandatory proof floor: for two sets that are the *same*, inclusion holds; for two enumerated sets, inclusion is always decided by finite comparisons of their entries using *sameness*. Public set comparison operators (`⊆`, `⊂`) and `_coextensive` are omitted in v0.1.
 
 A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicates) establishes purity, value production over the applicable domain, and a sound *value-range* over that domain contained in `{true, false}`. A broader range leaves the Boolean result requirement open to other evidence.
 

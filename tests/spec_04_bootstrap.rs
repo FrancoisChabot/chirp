@@ -375,7 +375,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         let r_impl = _implementation(trait=_Set, nature=_nature_of(<3));
 
         // `_natures_in_set`, `_is_finite`, `_is_enumerable`
-        _print(_coextensive(left=_natures_in_set(<3), right={int}));
+        _print(_natures_in_set(<3) == {int});
         _print(_is_finite(<3));
         _print(_is_enumerable(<3));
         _print(_is_finite(<'d'));
@@ -676,12 +676,12 @@ fn dereference_sets_indexing_and_registry_stability() {
         _print(*stable_ptr);
         _print(stable_eof.valid);
 
-        // Structural sameness and subsetting of `@S`
+        // Structural sameness and internal subsetting of `@S`
         _print((@int) == (@int));
         _print((@{1, 2}) == (@{2, 1}));
         _print((@int) != (@char));
-        _print((@u8) ⊆ (@int));
-        _print((@u8) ⊆ _Dereferenceable);
+        _print((fn(x: @int) => 0) ∈ fn((x: @u8) -> int));
+        _print((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
 
         // `belongs_range` on `@S`
         let ds_impl = _implementation(trait=_Set, nature=_nature_of(@int));

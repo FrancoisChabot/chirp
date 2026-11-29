@@ -8,8 +8,6 @@ fn canonical_transient_operator(raw: &str) -> Option<&'static str> {
         "_notin" => Some("∉"),
         "_union" => Some("∪"),
         "_inter" => Some("∩"),
-        "_subseteq" => Some("⊆"),
-        "_subset" => Some("⊂"),
         _ => None,
     }
 }

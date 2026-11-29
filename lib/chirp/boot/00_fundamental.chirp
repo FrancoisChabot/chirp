@@ -127,10 +127,6 @@ let pub _natures_in_set = _import(key="sets.natures_in_set", format="__chirp_boo
 let pub _is_enumerable = _import(key="sets.enumerable", format="__chirp_boot");
 let pub _is_finite = _import(key="sets.finite", format="__chirp_boot");
 
-// Exact equality of extensions. Comparing two finite enumerations needs only element identity.
-// With one finite operand, equality also needs a decision about extra elements in the other.
-let pub _coextensive = _import(key="sets.coextensive", format="__chirp_boot");
-
 // Bootstrap constraint supplied by the interpreter.
 // Predicates use the data model's purity and Boolean result rules.
 let predicates = _import(key="compute.predicates", format="__chirp_boot");

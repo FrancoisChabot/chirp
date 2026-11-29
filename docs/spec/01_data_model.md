@@ -261,7 +261,7 @@ All set comparisons are defined under the belonging relation above:
 - A *set* `A` is a *proper subset* of a *set* `B` (`A ⊂ B`) if and only if `A` is a *subset* of `B` and some *value* *belongs* to `B` and not to `A`.
 - Two *sets* are *coextensive* if and only if each is a *subset* of the other.
 
-(For evaluating set comparisons and the minimum proof floor, see [Establishing facts](02_exec_model.md#establishing-facts).)
+(For internal set comparison proofs and the minimum proof floor, see [Establishing facts](02_exec_model.md#establishing-facts). Public set comparison operators and `_coextensive` are omitted in v0.1.)
 
 > [!Note]
 > - Equivalently, two *sets* are *coextensive* when exactly the same *values* *belong* to both.

@@ -646,12 +646,6 @@ pub fn resolve_boot_intrinsic(
         }
         "sets.enumerable" => native_fn(NativeId::SetsEnumerable, 35, &[("s", u.clone())], &[]),
         "sets.finite" => native_fn(NativeId::SetsFinite, 36, &[("s", u.clone())], &[]),
-        "sets.coextensive" => native_fn(
-            NativeId::SetsCoextensive,
-            37,
-            &[("left", u.clone()), ("right", u.clone())],
-            &[],
-        ),
         "sets.is_set" => native_fn(NativeId::SetsIsSet, 38, &[("v", u.clone())], &[]),
         "sets.range_bounds" => native_fn(NativeId::SetsRangeBounds, 77, &[("range", set_c)], &[]),
         "math.int_le" => native_fn(

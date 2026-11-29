@@ -270,34 +270,32 @@ fn set_comparisons_mandatory_floor_with_zero_budget() {
         ..Default::default()
     };
 
+    // Internal subset proofs tested via signature belonging:
+    // `(fn(x: B) => 0) ∈ fn((x: A) -> int)` checks `A ⊆ B`.
     let (res, stdout) = run_core_with_config(
         r#"
-        _print(int ⊆ int);
-        _print(int ⊂ int);
-        _print(_coextensive(left=int, right=int));
-        _print({1, 2} ⊆ {3, 2, 1});
-        _print({1, 2} ⊂ {3, 2, 1});
-        _print({1, 2, 3} ⊂ {3, 2, 1});
-        _print(_coextensive(left={1, 2, 3}, right={3, 2, 1}));
+        _print((fn(x: int) => 0) ∈ fn((x: int) -> {0}));
+        _print((fn(x: {3, 2, 1}) => 0) ∈ fn((x: {1, 2}) -> {0}));
+        _print((fn(x: {1, 2}) => 0) ∈ fn((x: {3, 2, 1}) -> {0}));
         "#,
         cfg.clone(),
     );
     res.expect("mandatory floor must succeed even with proof_budget = 0");
-    assert_eq!(stdout, "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\n");
+    assert_eq!(stdout, "true\ntrue\nfalse\n");
 
-    // Non-floor comparison fails when budget = 0
-    let (res2, _) = run_core_with_config("(0..=10) ⊆ int;", cfg);
+    // Non-floor internal comparison fails when budget = 0
+    let (res2, _) = run_core_with_config("(fn(x: int) => 0) ∈ fn((x: 0..=10) -> {0});", cfg);
     assert_eq!(res2.unwrap_err().kind, TrapKind::Error);
 
-    // With normal budget, (0..=10) ⊆ int succeeds, while genuinely undecided comparison traps!
-    let out = run_core_stdout("_print((0..=10) ⊆ int); _print((0..=10) ⊂ int);");
-    assert_eq!(out, "true\ntrue\n");
+    // With normal budget, `0..=10 ⊆ int` succeeds via signature belonging, while genuinely undecided comparison traps!
+    let out = run_core_stdout("_print((fn(x: int) => 0) ∈ fn((x: 0..=10) -> int));");
+    assert_eq!(out, "true\n");
 
     expect_core_error(
         r#"
         let a = { x: int | x % 2 == 0 };
         let b = { x: int | x % 4 == 0 };
-        b ⊆ a;
+        (fn(x: a) => 0) ∈ fn((x: b) -> int);
         "#,
     );
 }
@@ -377,15 +375,17 @@ fn comparison_sets_and_one_sided_ranges() {
         _print(10 ∈ lt_ten);
         _print(evals);
 
-        // One-sided ranges, ASCII/Unicode equivalence, cross-nature behavior, and coextensiveness
+        // One-sided ranges, ASCII/Unicode equivalence, cross-nature behavior, and internal subset proofs
+        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ fn((x: a) -> int);
+        let is_coext(a: _Set, b: _Set) => is_sub(a=a, b=b) && is_sub(a=b, b=a);
         _print((<=3) == (≤3));
         _print((>=3) == (≥3));
         _print((<3) == (<=2));
-        _print(_coextensive(left=<3, right=<=2));
-        _print(_coextensive(left=int \ (<3), right = >=3));
-        _print(_coextensive(left=(>=0) ∩ (<256), right=0..=255));
-        _print((>=1) ⊂ (>=0));
-        _print((<3) ⊂ int);
+        _print(is_coext(a=<3, b=<=2));
+        _print(is_coext(a=int \ (<3), b = >=3));
+        _print(is_coext(a=(>=0) ∩ (<256), b=0..=255));
+        _print(is_sub(a = >=1, b = >=0) && !is_sub(a = >=0, b = >=1));
+        _print(is_sub(a = <3, b = int) && !is_sub(a = int, b = <3));
 
         _print("hello" ∈ !=3);
         _print("hello" ∈ ~(<3));
@@ -559,9 +559,11 @@ fn enum_label_sets_and_set_only_match_selectors() {
         _print(42 ∈ .red);
 
         // Nominal subsetting and enumeration via intersection / difference
+        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ fn((x: a) -> int);
+        let is_coext(a: _Set, b: _Set) => is_sub(a=a, b=b) && is_sub(a=b, b=a);
         let warm = colors ∩ (.red ∪ .blue);
-        _print(_coextensive(left=warm, right={colors.red, colors.blue}));
-        _print(_coextensive(left=colors \ .blue, right={colors.red, colors.green}));
+        _print(is_coext(a=warm, b={colors.red, colors.blue}));
+        _print(is_coext(a=colors \ .blue, b={colors.red, colors.green}));
         for (c ∈ warm) {
             _print(c == colors.red || c == colors.blue);
         }

@@ -238,14 +238,6 @@ impl<'a> Lexer<'a> {
                     self.pos += ch.len_utf8();
                     TokenKind::NotIn
                 }
-                '⊆' => {
-                    self.pos += ch.len_utf8();
-                    TokenKind::SubsetEq
-                }
-                '⊂' => {
-                    self.pos += ch.len_utf8();
-                    TokenKind::Subset
-                }
                 '∪' => {
                     self.pos += ch.len_utf8();
                     TokenKind::Union
@@ -409,8 +401,6 @@ impl<'a> Lexer<'a> {
             "_notin" => TokenKind::NotIn,
             "_union" => TokenKind::Union,
             "_inter" => TokenKind::Intersect,
-            "_subseteq" => TokenKind::SubsetEq,
-            "_subset" => TokenKind::Subset,
             _ => TokenKind::Ident(word.to_string()),
         };
         Ok(kind)

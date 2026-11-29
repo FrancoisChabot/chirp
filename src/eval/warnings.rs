@@ -1148,9 +1148,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                     | BinaryOp::Lt
                     | BinaryOp::Le
                     | BinaryOp::Gt
-                    | BinaryOp::Ge
-                    | BinaryOp::SubsetEq
-                    | BinaryOp::Subset => Value::Nature(Nature::Bool),
+                    | BinaryOp::Ge => Value::Nature(Nature::Bool),
                     BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Diff => {
                         if let Some(v) = eval_lex_const(eval, expr, env) {
                             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])))

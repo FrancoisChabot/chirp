@@ -862,13 +862,6 @@ fn invoke_native(
             let s = rec.0.values().next().unwrap();
             Ok(Completion::Value(Value::Bool(sets::is_finite(eval, s))))
         }
-        NativeId::SetsCoextensive => {
-            let l = rec.0.get("left").unwrap();
-            let r = rec.0.get("right").unwrap();
-            Ok(Completion::Value(Value::Bool(sets::coextensive(
-                eval, l, r, span,
-            )?)))
-        }
         NativeId::SetsIsSet => {
             let v = rec.0.values().next().unwrap();
             Ok(Completion::Value(Value::Bool(sets::is_set(eval, v))))

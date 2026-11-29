@@ -65,7 +65,6 @@ pub enum NativeId {
     SetsNaturesInSet,
     SetsEnumerable,
     SetsFinite,
-    SetsCoextensive,
     SetsIsSet,
 
     MathIntLe,
@@ -166,7 +165,6 @@ impl NativeId {
             | NativeId::SetsNaturesInSet
             | NativeId::SetsEnumerable
             | NativeId::SetsFinite
-            | NativeId::SetsCoextensive
             | NativeId::SetsIsSet
             | NativeId::MathIntLe
             | NativeId::MathCharLe
@@ -201,7 +199,6 @@ impl NativeId {
             | NativeId::TraitsInterfaceCurried
             | NativeId::NaturesMakeStruct
             | NativeId::NaturesMakeEnum
-            | NativeId::SetsCoextensive
             | NativeId::SetsIsSet
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange
@@ -275,7 +272,6 @@ impl NativeId {
             NativeId::SetsNaturesInSet => "_natures_in_set",
             NativeId::SetsEnumerable => "_is_enumerable",
             NativeId::SetsFinite => "_is_finite",
-            NativeId::SetsCoextensive => "_coextensive",
             NativeId::SetsIsSet => "sets.is_set",
             NativeId::MathIntLe => "math.int_le",
             NativeId::MathCharLe => "math.char_le",

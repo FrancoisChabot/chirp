@@ -963,8 +963,6 @@ impl<'a> Parser<'a> {
             TokenKind::Ge => BinaryOp::Ge,
             TokenKind::In => BinaryOp::In,
             TokenKind::NotIn => BinaryOp::NotIn,
-            TokenKind::SubsetEq => BinaryOp::SubsetEq,
-            TokenKind::Subset => BinaryOp::Subset,
             _ => return Ok(lhs),
         };
         self.bump();

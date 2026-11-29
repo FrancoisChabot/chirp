@@ -6,4 +6,4 @@ _expect(3 ∈ 3..=3);
 
 // Reversed two-bound range is empty
 _expect(3 ∉ 5..=1);
-_expect(_coextensive(left=5..=1, right={}));
+_expect((fn(x: {}) => 0) ∈ fn((x: 5..=1) -> int));

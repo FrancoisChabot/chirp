@@ -143,7 +143,7 @@ signals.red == colors.red; // false
 
 Cover enumerations, comprehensions, ranges, shapes, set algebra, belonging, and comparisons. Distinguish the meanings of braces in set, record, shape, and struct forms.
 
-The operand of complement (`~`), the operand of prefix dereference-set (`@`), both operands of union (`∪`), intersection (`∩`), difference (`\`), inclusion (`⊆`), and proper inclusion (`⊂`), the right operand of `∈` and `∉`, both arguments of `_coextensive`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+The operand of complement (`~`), the operand of prefix dereference-set (`@`), both operands of union (`∪`), intersection (`∩`), and difference (`\`), the right operand of `∈` and `∉`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
 
 ### Belonging and non-belonging
 
@@ -324,7 +324,7 @@ Static Chirp MUST establish that every *value* in `callee`'s *constraint* satisf
 
 The binary pipe operator `lhs |> rhs` chains a *value* as the leading unnamed argument of a *callable* on the right-hand side.
 
-- `|>` is **left-associative** and binds tighter than comparison operators (`==`, `!=`, `∈`, `∉`, `⊆`, `⊂`, `<`, `≤`, `>`, `≥`) and looser than set-algebra operators (`∪`, `\`, `∩`), ranges, and arithmetic.
+- `|>` is **left-associative** and binds tighter than comparison operators (`==`, `!=`, `∈`, `∉`, `<`, `≤`, `>`, `≥`) and looser than set-algebra operators (`∪`, `\`, `∩`), ranges, and arithmetic.
 - The right-hand operand `rhs` (a `<union>` expression) is classified by its top-level syntactic form:
   1. **Call form** `callee(args)` (a top-level postfix call expression):
      - `args` MUST be either empty (`callee()`) or named arguments (`callee(k1 = v1, ..., kn = vn)`).

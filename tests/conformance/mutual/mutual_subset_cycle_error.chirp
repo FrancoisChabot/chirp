@@ -3,4 +3,4 @@ let r = mutual {
     A = A,
     B = B,
 };
-r.A ⊆ r.B;
+(fn(x: r.B) => 0) ∈ fn((x: r.A) -> int);

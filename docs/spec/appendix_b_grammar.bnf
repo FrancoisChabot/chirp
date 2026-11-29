@@ -72,7 +72,7 @@
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
 <comparison> ::= <pipe> | <pipe> <comparison-op> <pipe>
 <pipe> ::= <union> | <pipe> "|>" <union>
-<comparison-op> ::= "==" | "!=" | "∈" | "∉" | "⊆" | "⊂"
+<comparison-op> ::= "==" | "!=" | "∈" | "∉"
                   | "<" | "≤" | ">" | "≥"
 <union> ::= <intersection> | <union> "∪" <intersection> | <union> "\" <intersection>
 <intersection> ::= <range> | <intersection> "∩" <range>

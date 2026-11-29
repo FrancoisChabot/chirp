@@ -285,11 +285,6 @@ impl Evaluator {
                 one_any("v"),
             ),
             (
-                "_coextensive",
-                crate::model::NativeId::SetsCoextensive,
-                two_any("left", "right"),
-            ),
-            (
                 "_is_enumerable",
                 crate::model::NativeId::SetsEnumerable,
                 one_any("s"),

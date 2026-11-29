@@ -75,8 +75,6 @@ pub enum TokenKind {
     Ge,        // >= or ≥
     In,        // ∈ or _in
     NotIn,     // ∉ or _notin
-    SubsetEq,  // ⊆
-    Subset,    // ⊂
     Tilde,     // ~
     Union,     // ∪
     Intersect, // ∩
@@ -153,8 +151,6 @@ impl TokenKind {
             TokenKind::Ge => "`>=`",
             TokenKind::In => "`∈`",
             TokenKind::NotIn => "`∉`",
-            TokenKind::SubsetEq => "`⊆`",
-            TokenKind::Subset => "`⊂`",
             TokenKind::Tilde => "`~`",
             TokenKind::Union => "`∪`",
             TokenKind::Intersect => "`∩`",

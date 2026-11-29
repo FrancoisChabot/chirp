@@ -212,7 +212,7 @@ Because "being a set" is a trait, and not an identity, it's possible to have two
 
 Similarly, since `∈` only tests belonging, not equivalence, `1 ∈ {{1}}` is false. The only element of `{{1}}` is the value `{1}`, and `1 == {1}` is false.
 
-To compare the elements of two sets, use `A ⊆ B` for inclusion, `A ⊂ B` for proper inclusion, or `_coextensive(left=A, right=B)` for equality. For example, `_coextensive(left={1, 2, 3}, right=1..=3)` is true.
+In v0.1, public set-comparison operators (`⊆`, `⊂`, and `_coextensive`) are deferred; inclusion and coextensiveness remain mathematical relations used internally by the language (for example, when checking whether a function belongs to a signature).
 
 # Expressions
 
@@ -537,8 +537,6 @@ Comments begin with `//` and extend to the end of the line.
 - `_notin` -> `∉`
 - `_union` -> `∪`
 - `_inter` -> `∩`
-- `_subseteq` -> `⊆`
-- `_subset` -> `⊂`
 - `<=` -> `≤`
 - `>=` -> `≥`
 

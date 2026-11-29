@@ -576,10 +576,7 @@ fn expr_is_terminating(
         } => false,
         ExprKind::Unary { expr: inner, .. } => expr_is_terminating(eval, inner, caps, params),
         ExprKind::Binary { op, left, right } => {
-            if matches!(
-                op,
-                BinaryOp::In | BinaryOp::NotIn | BinaryOp::SubsetEq | BinaryOp::Subset
-            ) {
+            if matches!(op, BinaryOp::In | BinaryOp::NotIn) {
                 return false;
             }
             if matches!(op, BinaryOp::Add | BinaryOp::Sub) {
@@ -1483,7 +1480,6 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::ComputeIsTerminating
         | NativeId::SetsEnumerable
         | NativeId::SetsFinite
-        | NativeId::SetsCoextensive
         | NativeId::SetsIsSet
         | NativeId::MathIntLe
         | NativeId::MathCharLe
@@ -1940,9 +1936,7 @@ fn expr_range(
             | BinaryOp::Lt
             | BinaryOp::Le
             | BinaryOp::Gt
-            | BinaryOp::Ge
-            | BinaryOp::SubsetEq
-            | BinaryOp::Subset => Value::Nature(Nature::Bool),
+            | BinaryOp::Ge => Value::Nature(Nature::Bool),
             BinaryOp::Union | BinaryOp::Diff | BinaryOp::Intersect => {
                 Value::Nature(Nature::ComposedSet)
             }

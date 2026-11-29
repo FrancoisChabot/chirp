@@ -5,7 +5,7 @@ _expect(string ∈ ns);
 _expect(char ∉ ns);
 _expect(_is_finite(ns));
 _expect(_is_enumerable(ns));
-_expect(_coextensive(left=ns, right={bool, int, string}));
+_expect(ns == {bool, int, string});
 
 _expect(_is_finite(1..=10));
 _expect(_is_enumerable(1..=10));

@@ -2,7 +2,7 @@
 let empty_mint = _mint_finite(0);
 _expect(_nature_of(empty_mint.nature) == _nature);
 _expect(empty_mint.nature ∈ _Set);
-_expect(_coextensive(left=empty_mint.nature, right={}));
+_expect((fn(x: {}) => 0) ∈ fn((x: empty_mint.nature) -> int));
 
 let m1 = _mint_finite(1);
 let m2 = _mint_finite(2);

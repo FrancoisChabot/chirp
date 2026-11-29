@@ -1613,118 +1613,6 @@ fn sort_if_uniform_orderable(
     Ok(())
 }
 
-/// Evaluates `a ⊆ b`, returning `Err` if undecided.
-pub fn subset(
-    eval: &mut Evaluator,
-    a: &Value,
-    b: &Value,
-    span: Option<Span>,
-) -> Result<bool, Signal> {
-    require_set(eval, a, span)?;
-    require_set(eval, b, span)?;
-
-    // Mandatory floor (independent of `proof_budget`, runs even at budget == 0):
-    // 1. Same sets -> `true`
-    if same(a, b) {
-        return Ok(true);
-    }
-    // 2. Two enumerated sets -> finite comparison by sameness
-    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
-        return Ok(sa.0.iter().all(|elem| sb.contains(elem)));
-    }
-
-    let budget = eval.config.proof_budget;
-    if budget == 0 {
-        return Err(eval.trap_error("cannot establish subset relation (proof budget is 0)", span));
-    }
-
-    match try_subset(eval, a, b, budget, span)? {
-        Some(ans) => Ok(ans),
-        None => Err(eval.trap_error(format!("cannot establish whether `{a} ⊆ {b}`"), span)),
-    }
-}
-
-pub fn proper_subset(
-    eval: &mut Evaluator,
-    a: &Value,
-    b: &Value,
-    span: Option<Span>,
-) -> Result<bool, Signal> {
-    require_set(eval, a, span)?;
-    require_set(eval, b, span)?;
-
-    // Mandatory floor:
-    if same(a, b) {
-        return Ok(false);
-    }
-    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
-        let is_sub = sa.0.iter().all(|elem| sb.contains(elem));
-        let has_extra = sb.0.iter().any(|elem| !sa.contains(elem));
-        return Ok(is_sub && has_extra);
-    }
-
-    let budget = eval.config.proof_budget;
-    if budget == 0 {
-        return Err(eval.trap_error(
-            "cannot establish proper subset relation (proof budget is 0)",
-            span,
-        ));
-    }
-
-    let is_sub = subset(eval, a, b, span)?;
-    if !is_sub {
-        return Ok(false);
-    }
-    match try_subset(eval, b, a, budget, span)? {
-        Some(b_sub_a) => Ok(!b_sub_a),
-        None => {
-            // Check if we can find a witness in `b` that is not in `a`.
-            if let Some(has_witness) = has_difference_witness(eval, b, a, budget, span)? {
-                Ok(has_witness)
-            } else {
-                Err(eval.trap_error(format!("cannot establish whether `{a} ⊂ {b}`"), span))
-            }
-        }
-    }
-}
-
-pub fn coextensive(
-    eval: &mut Evaluator,
-    a: &Value,
-    b: &Value,
-    span: Option<Span>,
-) -> Result<bool, Signal> {
-    require_set(eval, a, span)?;
-    require_set(eval, b, span)?;
-
-    // Mandatory floor:
-    if same(a, b) {
-        return Ok(true);
-    }
-    if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
-        let ab = sa.0.iter().all(|elem| sb.contains(elem));
-        let ba = sb.0.iter().all(|elem| sa.contains(elem));
-        return Ok(ab && ba);
-    }
-
-    let budget = eval.config.proof_budget;
-    if budget == 0 {
-        return Err(eval.trap_error("cannot establish coextensiveness (proof budget is 0)", span));
-    }
-
-    match (
-        try_subset(eval, a, b, budget, span)?,
-        try_subset(eval, b, a, budget, span)?,
-    ) {
-        (Some(true), Some(true)) => Ok(true),
-        (Some(false), _) | (_, Some(false)) => Ok(false),
-        _ => Err(eval.trap_error(
-            format!("cannot establish whether `{a}` and `{b}` are coextensive"),
-            span,
-        )),
-    }
-}
-
 #[inline(never)]
 fn try_subset_tuple_shape(
     eval: &mut Evaluator,
@@ -1758,9 +1646,7 @@ pub fn try_subset(
     budget: usize,
     span: Option<Span>,
 ) -> Result<Option<bool>, Signal> {
-    if budget == 0 {
-        return Ok(None);
-    }
+    // Mandatory floor (independent of `proof_budget`, runs even at budget == 0):
     if same(a, b) {
         return Ok(Some(true));
     }
@@ -1771,6 +1657,10 @@ pub fn try_subset(
     // Two enumerated sets
     if let (Value::EnumeratedSet(sa), Value::EnumeratedSet(sb)) = (a, b) {
         return Ok(Some(sa.0.iter().all(|elem| sb.contains(elem))));
+    }
+
+    if budget == 0 {
+        return Ok(None);
     }
 
     // EnumeratedSet `a` (small finite) vs any set `b`
@@ -2228,34 +2118,6 @@ fn shape_subset_shape(
             _ => Ok(None),
         },
     }
-}
-
-fn has_difference_witness(
-    eval: &mut Evaluator,
-    b: &Value,
-    a: &Value,
-    budget: usize,
-    span: Option<Span>,
-) -> Result<Option<bool>, Signal> {
-    if is_finite(eval, b) && is_enumerable(eval, b) {
-        let mut it = make_set_iter(eval, b, span)?;
-        let mut steps = 0;
-        while let Some(elem) = it.next_item(eval, span)? {
-            steps += 1;
-            if steps > budget {
-                return Ok(None);
-            }
-            if !belongs(eval, &elem, a, span)? {
-                return Ok(Some(true));
-            }
-        }
-        return Ok(Some(false));
-    }
-    // If `b` is `int` and `a` is an integer `RangeSet`, `int` always has values outside any bounded range.
-    if matches!(b, Value::Nature(Nature::Int)) && matches!(a, Value::RangeSet(_)) {
-        return Ok(Some(true));
-    }
-    Ok(None)
 }
 
 fn is_possibly_empty_nature(n: &Nature) -> bool {

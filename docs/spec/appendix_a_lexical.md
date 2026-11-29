@@ -26,7 +26,7 @@ Scan the entire word before classifying it. The following spellings have grammat
 | Nature, trait, shape, lambda, signature, and mutual group forms | `struct`, `enum`, `trait`, `impl`, `has`, `fn`, `mutual` |
 | Block and selection | `do`, `if`, `else`, `match` |
 | Iteration and loop control | `for`, `while`, `break`, `continue` |
-| Transient ASCII spellings of set operators | `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`), `_subseteq` (`⊆`), `_subset` (`⊂`) |
+| Transient ASCII spellings of set operators | `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`) |
 
 Other identifier spellings produce the token class `IDENT`. Thus `_in` represents one operator, while `_input` is one identifier. The bootstrap supplies ordinary bindings for `true`, `false`, `bool`, `int`, and `_any`. Their meaning follows from name lookup.
 
@@ -55,7 +55,7 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 | Compound assignment | `+=` `-=` `*=` `/=` `%=` |
 | Boolean operations, sameness tests, and sameness sets | `!` `&&` `\|\|` `==` `!=` |
 | Ordering comparisons and one-sided ranges | `<` `<=` `≤` `>` `>=` `≥` |
-| Belonging, non-belonging, inclusion, and proper inclusion | `∈` `∉` `⊆` `⊂` |
+| Belonging and non-belonging | `∈` `∉` |
 | Complement, union, intersection, and difference | `~` `∪` `∩` <code>&#92;</code> |
 | Half-open and closed ranges | `..` `..=` |
 | Record spread | `...` |

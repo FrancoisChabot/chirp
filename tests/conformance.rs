@@ -64,8 +64,8 @@ fn error_vs_panic_matrix() {
     expect_error("3 < 'a';");
     expect_error(r#""a" + "b";"#);
     expect_error(r#""a" - "b";"#);
-    expect_error("1 ⊆ int;");
-    expect_error("int ⊂ 2;");
+    expect_error("int ⊆ int;");
+    expect_error("int ⊂ int;");
     expect_error("~1;");
     expect_error("int ∪ 1;");
     expect_error("int ∩ 1;");
@@ -236,13 +236,13 @@ fn cli_fmt_subcommand() {
         .stdin
         .take()
         .unwrap()
-        .write_all(b"x _in s && y _notin t && a _subseteq b && a _subset b\n")
+        .write_all(b"x _in s && y _notin t && (a _union b) == (a _inter b)\n")
         .unwrap();
     let stdin_fmt = child.wait_with_output().unwrap();
     assert!(stdin_fmt.status.success());
     assert_eq!(
         String::from_utf8_lossy(&stdin_fmt.stdout),
-        "x ∈ s && y ∉ t && a ⊆ b && a ⊂ b\n"
+        "x ∈ s && y ∉ t && (a ∪ b) == (a ∩ b)\n"
     );
 
     // File --check, in-place format, and lexical error preservation

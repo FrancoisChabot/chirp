@@ -124,8 +124,8 @@ _expect(42 ∈ calc.Expr);
 _expect("nope" ∉ calc.Expr);
 _expect(calc.eval(e=term) == 7);
 _expect(_natures_in_set(calc.Expr) == {int, calc.Add, calc.Neg});
-_expect(calc.Add ⊆ calc.Expr);
-_expect(calc.Expr ⊆ calc.Expr);
+_expect((fn(x: calc.Expr) => 0) ∈ fn((x: calc.Add) -> int));
+_expect((fn(x: calc.Expr) => 0) ∈ fn((x: calc.Expr) -> int));
 
 // 7. Capture by value: mutating outer binding does not affect resolved group
 let mut cap_base: int = 100;

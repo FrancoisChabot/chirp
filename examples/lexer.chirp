@@ -26,7 +26,7 @@ let simple_escape_ch = {'n', 'r', 't', '\\', '\'', '"', '0'};
 
 // Unambiguous single-character delimiters and operators.
 let delimiter_ch = {'(', ')', '[', ']', '{', '}', ',', ';', ':'};
-let simple_op_ch = {'~', '\\', '∈', '∉', '⊆', '⊂', '∪', '∩', '≤', '≥'};
+let simple_op_ch = {'~', '\\', '∈', '∉', '∪', '∩', '≤', '≥'};
 
 // Exhausted (past-the-end) string iterator set.
 let at_eof = str.Iter \ @_any;
@@ -73,7 +73,7 @@ let pub TokenKind = enum {
     Plus, Minus, Star, Slash, Percent,
     Bang, AndAnd, OrOr,
     EqEq, BangEq, Lt, Le, Gt, Ge,
-    In, NotIn, SubsetEq, Subset, Tilde, Union, Intersect, Backslash,
+    In, NotIn, Tilde, Union, Intersect, Backslash,
     DotDot, DotDotEq,
 
     Eof,
@@ -213,8 +213,6 @@ let classify_word(word: string): TokenKind match (word) {
     {"_notin"}    => TokenKind.NotIn,
     {"_union"}    => TokenKind.Union,
     {"_inter"}    => TokenKind.Intersect,
-    {"_subseteq"} => TokenKind.SubsetEq,
-    {"_subset"}  => TokenKind.Subset,
     _any          => TokenKind.Ident,
 }
 
@@ -437,8 +435,6 @@ let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
     {'\\'} => TokenKind.Backslash,
     {'∈'}  => TokenKind.In,
     {'∉'}  => TokenKind.NotIn,
-    {'⊆'}  => TokenKind.SubsetEq,
-    {'⊂'}  => TokenKind.Subset,
     {'∪'}  => TokenKind.Union,
     {'∩'}  => TokenKind.Intersect,
     {'≤'}  => TokenKind.Le,

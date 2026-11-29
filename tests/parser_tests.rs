@@ -415,7 +415,7 @@ fn comparison_sets_prefix_precedence_and_grouping() {
 
 #[test]
 fn lexer_supports_all_transient_ascii_set_operators_and_preserves_longer_idents() {
-    let src = "_in _notin _union _inter _subseteq _subset _input _interface_of _union_of _intersection _subseteq_x _subset_x";
+    let src = "_in _notin _union _inter _input _interface_of _union_of _intersection _subseteq _subset _subseteq_x _subset_x";
     let mut sm = SourceMap::new();
     let fid = sm.add_file("<lex>", None, src);
     let kinds: Vec<_> = lex(fid, src).unwrap().into_iter().map(|t| t.kind).collect();
@@ -426,12 +426,12 @@ fn lexer_supports_all_transient_ascii_set_operators_and_preserves_longer_idents(
             TokenKind::NotIn,
             TokenKind::Union,
             TokenKind::Intersect,
-            TokenKind::SubsetEq,
-            TokenKind::Subset,
             TokenKind::Ident("_input".into()),
             TokenKind::Ident("_interface_of".into()),
             TokenKind::Ident("_union_of".into()),
             TokenKind::Ident("_intersection".into()),
+            TokenKind::Ident("_subseteq".into()),
+            TokenKind::Ident("_subset".into()),
             TokenKind::Ident("_subseteq_x".into()),
             TokenKind::Ident("_subset_x".into()),
             TokenKind::Eof,
@@ -447,13 +447,13 @@ fn format_text_canonicalizes_transient_operators_losslessly() {
         "let fizz = { x: int | x % 3 == 0 };\n",
         "let buzz = { x: int | x % 5 == 0 };\n",
         "\n",
-        "_promise(u8 _subseteq int && u8 _subset int && 0 <= 1 && 2 >= 1);\n",
+        "_promise(0 _in u8 && 0 <= 1 && 2 >= 1);\n",
         "\n",
         "for (v _in 1..=15) do {\n",
         "    if (v _notin (fizz _union buzz)) continue;\n",
         "    if (v _in (fizz _inter buzz)) _print(label);\n",
         "}\n",
-        "// trailing comment with _subset",
+        "// trailing comment with _in",
     );
     let expected = concat!(
         "// `_in` inside comments and \"_union\" inside strings stay untouched\n",
@@ -461,13 +461,13 @@ fn format_text_canonicalizes_transient_operators_losslessly() {
         "let fizz = { x: int | x % 3 == 0 };\n",
         "let buzz = { x: int | x % 5 == 0 };\n",
         "\n",
-        "_promise(u8 ⊆ int && u8 ⊂ int && 0 <= 1 && 2 >= 1);\n",
+        "_promise(0 ∈ u8 && 0 <= 1 && 2 >= 1);\n",
         "\n",
         "for (v ∈ 1..=15) do {\n",
         "    if (v ∉ (fizz ∪ buzz)) continue;\n",
         "    if (v ∈ (fizz ∩ buzz)) _print(label);\n",
         "}\n",
-        "// trailing comment with _subset",
+        "// trailing comment with _in",
     );
 
     let mut sm = SourceMap::new();

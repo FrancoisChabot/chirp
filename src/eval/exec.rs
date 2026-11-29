@@ -1066,18 +1066,6 @@ impl Evaluator {
                     Some(span),
                 )?)))
             }
-            BinaryOp::SubsetEq => Ok(Completion::Value(Value::Bool(sets::subset(
-                self,
-                &lv,
-                &rv,
-                Some(span),
-            )?))),
-            BinaryOp::Subset => Ok(Completion::Value(Value::Bool(sets::proper_subset(
-                self,
-                &lv,
-                &rv,
-                Some(span),
-            )?))),
             BinaryOp::Union => {
                 sets::require_set(self, &lv, Some(left.span))?;
                 sets::require_set(self, &rv, Some(right.span))?;

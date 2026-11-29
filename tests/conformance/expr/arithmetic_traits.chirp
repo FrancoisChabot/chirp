@@ -18,8 +18,10 @@ _expect(1 ∈ _Div[int].rhs_domain);
 _expect(-1 ∈ _Div[int].rhs_domain);
 _expect(0 ∉ _Rem[int].rhs_domain);
 _expect(1 ∈ _Rem[int].rhs_domain);
-_expect(_coextensive(left=_Div[int].rhs_domain, right=int \ {0}));
-_expect(_coextensive(left=_Rem[int].rhs_domain, right=int \ {0}));
+_expect((fn(x: int \ {0}) => 0) ∈ fn((x: _Div[int].rhs_domain) -> int));
+_expect((fn(x: _Div[int].rhs_domain) => 0) ∈ fn((x: int \ {0}) -> int));
+_expect((fn(x: int \ {0}) => 0) ∈ fn((x: _Rem[int].rhs_domain) -> int));
+_expect((fn(x: _Rem[int].rhs_domain) => 0) ∈ fn((x: int \ {0}) -> int));
 
 // Truncation toward zero across all sign combinations
 _expect(-7 / 3 == -2 && -7 % 3 == -1);
