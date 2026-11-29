@@ -5,4 +5,5 @@ edition = "2021"
 description = "Dynamic Chirp interpreter"
 
 [dependencies]
-unicode-ident = "1"
+# Appendix A pins identifier tables to Unicode 18.0.
+unicode-ident = "=1.0.27"

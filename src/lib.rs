@@ -290,9 +290,16 @@ impl Engine {
     }
 
     pub fn run_file_phased(&mut self, path: &Path) -> Result<RunOutcome, PhaseError> {
-        let src = fs::read_to_string(path).map_err(|e| PhaseError {
+        let bytes = fs::read(path).map_err(|e| PhaseError {
             phase: RunPhase::Load,
             trap: Trap::error(format!("could not read {}: {e}", path.display()), None),
+        })?;
+        let src = String::from_utf8(bytes).map_err(|e| PhaseError {
+            phase: RunPhase::Syntax,
+            trap: Trap::error(
+                format!("invalid UTF-8 in {}: {}", path.display(), e.utf8_error()),
+                None,
+            ),
         })?;
         let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let pushed_dir = if let Some(parent) = canon.parent() {

@@ -1,7 +1,9 @@
-use unicode_ident::{is_xid_continue, is_xid_start};
+use unicode_ident::{is_xid_continue, is_xid_start, UNICODE_VERSION};
 
 use crate::diag::{FileId, Span, Trap};
 use crate::syntax::token::{Token, TokenKind};
+
+const _: () = assert!(matches!(UNICODE_VERSION, (18, 0, 0)));
 
 /// Lexes a UTF-8 Chirp source string into a token stream ending with `TokenKind::Eof`.
 pub fn lex(file: FileId, src: &str) -> Result<Vec<Token>, Trap> {
@@ -468,13 +470,13 @@ impl<'a> Lexer<'a> {
     fn lex_escape(&mut self, lit_start: usize) -> Result<char, Trap> {
         let esc_start = self.pos;
         self.pos += 1; // '\\'
-        let Some(code) = self.bump_char() else {
+        if matches!(self.peek_char(), None | Some('\r' | '\n')) {
             return Err(Trap::error(
                 "unterminated escape sequence",
                 Some(self.span(lit_start, self.pos)),
             ));
-        };
-        match code {
+        }
+        match self.bump_char().expect("escape code expected") {
             'n' => Ok('\n'),
             'r' => Ok('\r'),
             't' => Ok('\t'),

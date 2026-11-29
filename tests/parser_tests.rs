@@ -1170,3 +1170,15 @@ fn literal_escapes_decode_in_both_delimiters() {
         assert_parse_fails(&format!("\"{escape}\";"));
     }
 }
+
+#[test]
+fn raw_line_endings_cannot_continue_a_quoted_literal() {
+    for quote in ['\'', '"'] {
+        for ending in ["\r", "\r\n", "\n"] {
+            let source = format!("{quote}\\{ending}{quote}");
+            let trap = lex(chirp::diag::FileId(0), &source).unwrap_err();
+            assert_eq!(trap.message, "unterminated escape sequence");
+            assert_eq!(trap.span.unwrap().end, 2);
+        }
+    }
+}

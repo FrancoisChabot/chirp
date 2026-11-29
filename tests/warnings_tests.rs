@@ -138,6 +138,20 @@ fn run_report_v4_emission_with_and_without_test_flag() {
     assert!(err_jsonl.contains("\"expected_warnings\": [\"w2\"]"));
     assert!(err_jsonl.contains("\"outcome\": \"error\""));
 
+    let invalid_file = tmp.join("invalid_utf8.chirp");
+    fs::write(&invalid_file, b"// \xff\n").unwrap();
+    let invalid_report = tmp.join("invalid_utf8.jsonl");
+    let invalid_out = Command::new(bin)
+        .arg("--run-report")
+        .arg(&invalid_report)
+        .arg(&invalid_file)
+        .output()
+        .unwrap();
+    assert_eq!(invalid_out.status.code(), Some(1));
+    let invalid_jsonl = fs::read_to_string(&invalid_report).unwrap();
+    assert!(invalid_jsonl.contains("\"phase\": \"syntax\", \"kind\": \"error\""));
+    assert!(invalid_jsonl.contains("invalid UTF-8"));
+
     let _ = fs::remove_dir_all(&tmp);
 }
 

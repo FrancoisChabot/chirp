@@ -11,7 +11,6 @@ flowchart TD
     US["unified_sequences"]
     DPSC["defer_public_set_comparisons"]
     MMBC["mandatory_mutable_binding_constraints"]
-    LEL["literal_escapes_and_lexical"]
     UI["unreachable_intrinsic (deferred)"]
 
     EPA["explicit_positional_arguments"]
@@ -79,7 +78,7 @@ The following drafts propose v0.1 rules. Adoption requires reconciling the affec
 
 | Wave | Proposal | Decision to review |
 | --- | --- | --- |
-| 4 | [Lexical rules](literal_escapes_and_lexical.md) | Pin identifier tables and separators. Keep decimal integers and single-line escaped literals. |
+| 4 | [Lexical rules](../spec/appendix_a_lexical.md) | Adopted. |
 | 4 | [Modules and declaration modifiers](modules_and_declaration_modifiers.md) | Specify path identity, exports, shadowing, failed initialization and registry authority. |
 | 4 | [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) | Adopted. |
 | 4 | [Value-dispatched trait invocation](value_dispatched_trait_invocation.md) | Dispatch on the first positional value. Use a lambda when a callback requires a signature. |
