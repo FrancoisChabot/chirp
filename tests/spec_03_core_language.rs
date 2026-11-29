@@ -120,8 +120,8 @@ fn enums_and_match_exhaustive() {
 fn shapes_deterministic_evaluation_and_predicate_sets() {
     let out = run_core_stdout(
         r#"
-        let named = shape { name: string };
-        let span = shape { min: int, max: int | min != max };
+        let named = has { name: string };
+        let span = has { min: int, max: int | min != max };
         let person = struct { name: string, email: string };
         let joe = person(name="Joe", email="joe@example.com");
 
@@ -131,7 +131,7 @@ fn shapes_deterministic_evaluation_and_predicate_sets() {
         _print(joe ∈ named);
         _print({min=0, max=10, step=2} ∈ span);
         _print({min=5, max=5} ∈ span);
-        _print(42 ∈ shape {});
+        _print(42 ∈ has {});
         "#,
     );
     assert_eq!(out, "true\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\n");
@@ -441,11 +441,11 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         // Omitted constraints equal `_any`
         _print(sig(x) == sig(x: _any));
         _print((fn(x) => x) ∈ sig(x: _any -> _any));
-        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == shape { x: _any });
+        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
 
         // Signature constructors and `_signature` nature
-        let req = shape { x: int };
+        let req = has { x: int };
         let proc_s = _make_procedure_signature(req);
         let val_s = _make_signature(input=req, result=int);
         let any_s = _make_signature(input=req, result=_any);
@@ -463,7 +463,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         _print(offset ∈ sig(x: int));
         _print(sum ∈ sig(x: int -> int));
         _print(sum ∈ sig(x: int));
-        _print(sum ∈ _make_procedure_signature(shape { x: int }));
+        _print(sum ∈ _make_procedure_signature(has { x: int }));
         _print(apply(one));
         _print(apply(offset));
 
@@ -499,10 +499,10 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     );
 
     // `_make_signature` / `_make_procedure_signature` argument validation errors
-    expect_core_error("_make_signature(input=shape { x: int });");
-    expect_core_error("_make_signature(input=shape { x: int }, result=123);");
+    expect_core_error("_make_signature(input=has { x: int });");
+    expect_core_error("_make_signature(input=has { x: int }, result=123);");
     expect_core_error("_make_signature(input=int, result=int);");
-    expect_core_error("_make_signature(input=shape { x: int }, result=int, extra=1);");
+    expect_core_error("_make_signature(input=has { x: int }, result=int, extra=1);");
     expect_core_error("_make_procedure_signature(int);");
 
     // Built-in `_Set` and `_Callable` implementations cannot be overridden
@@ -524,7 +524,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
             trait=_Callable,
             on=_lambda,
             impl=_interface_of(_Callable)(_lambda)(
-                param_space = fn(self: _lambda) => shape {},
+                param_space = fn(self: _lambda) => has {},
                 param_defaults = fn(self: _lambda) => _empty_record,
                 result_space = fn(self: _lambda, params: _Set) => _any,
                 invoke = fn(self: _lambda, params) => 0,

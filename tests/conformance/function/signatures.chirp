@@ -30,7 +30,7 @@ _expect(sum ∉ sig(x: int));
 _expect(apply(one) == 4);
 _expect(apply(offset) == 4);
 
-let req = shape { x: int };
+let req = has { x: int };
 _expect(_make_procedure_signature(req) == sig(x: int));
 _expect(_make_signature(input=req, result=int) == sig(x: int -> int));
 _expect(_make_procedure_signature(req) != _make_signature(input=req, result=_any));

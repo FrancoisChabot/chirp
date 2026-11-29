@@ -236,15 +236,15 @@ fn transient_predicate_evaluation_rules_from_spec() {
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
 
-        let inline_shape = shape { x: D | x != 0 };
+        let inline_shape = has { x: D | x != 0 };
         _print({x = 42} ∈ inline_shape);
 
         let non_zero(x) => x != 0;
-        let ok_shape = shape { x: D | non_zero(x) };
+        let ok_shape = has { x: D | non_zero(x) };
         _print({x = 42} ∈ ok_shape);
 
         // Local let inside inline shape predicate is transient
-        let local_shape = shape { x: D | do { let y: D = x; y != 0 } };
+        let local_shape = has { x: D | do { let y: D = x; y != 0 } };
         _print({x = 42} ∈ local_shape);
         "#,
     );
@@ -256,7 +256,7 @@ fn transient_predicate_evaluation_rules_from_spec() {
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
         let non_zero_d(x: D) => x != 0;
-        let err_shape = shape { x: D | non_zero_d(x) };
+        let err_shape = has { x: D | non_zero_d(x) };
         {x = 42} ∈ err_shape;
         "#,
     );
@@ -267,7 +267,7 @@ fn transient_predicate_evaluation_rules_from_spec() {
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let D = ~T;
         let non_zero_d(x: D) => x != 0;
-        let err_shape = shape { x: D | non_zero_d(x) };
+        let err_shape = has { x: D | non_zero_d(x) };
         _seal_trait(T);
         _print({x = 42} ∈ err_shape);
         "#,

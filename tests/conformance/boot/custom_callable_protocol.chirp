@@ -4,7 +4,7 @@ _implement(
     trait=_Callable,
     on=Adder,
     impl=_interface_of(_Callable)(Adder)(
-        param_space = fn(self: Adder) => shape { x: int, y: int },
+        param_space = fn(self: Adder) => has { x: int, y: int },
         param_defaults = fn(self: Adder) => { y = 0 },
         result_space = fn(self: Adder, params: _Set) => int,
         invoke = fn(self: Adder, params) => self.base + params.x + params.y,

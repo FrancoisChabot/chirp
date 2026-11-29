@@ -59,9 +59,9 @@ let tighter(v: u8): int => v;
 _expect(tighter ∈ sig(v: u8 -> u8));
 
 let callable_impl = _implementation(trait=_Callable, nature=_lambda);
-let rs_bounded = callable_impl.result_space(self=bounded, params=shape { v: _any });
+let rs_bounded = callable_impl.result_space(self=bounded, params=has { v: _any });
 _expect(rs_bounded ⊆ u8);
-let rs_tighter = callable_impl.result_space(self=tighter, params=shape { v: u8 });
+let rs_tighter = callable_impl.result_space(self=tighter, params=has { v: u8 });
 _expect(rs_tighter ⊆ u8);
 
 // Open-trait result constraint succeeds in expression context, and persists after sealing

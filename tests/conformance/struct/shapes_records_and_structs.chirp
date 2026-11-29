@@ -1,6 +1,6 @@
 // Shapes match structurally across plain records and unrelated structs (including whole-record invariants).
-let named = shape { name: string };
-let ordered_pair = shape { lo: int, hi: int | lo <= hi };
+let named = has { name: string };
+let ordered_pair = has { lo: int, hi: int | lo <= hi };
 
 let Person = struct { name: string, email: string };
 let Pet = struct { name: string, species: string };

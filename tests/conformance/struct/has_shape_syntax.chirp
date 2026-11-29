@@ -1,0 +1,44 @@
+// `has { ... }` and `has [ ... ]` construct shapes; `shape` is a normal identifier.
+let empty_shape = has {};
+let named = has { name: string };
+let span = has { min: int, max: int | min != max };
+
+_expect(empty_shape ∈ _shape);
+_expect(named ∈ _shape);
+_expect(span ∈ _shape);
+_expect(has {} == _make_shape(_empty_record));
+_expect({ name = "Joe" } ∈ named);
+_expect({ min = 1, max = 2 } ∈ span);
+_expect({ min = 2, max = 2 } ∉ span);
+
+// Set algebra and inline result constraints with `has { ... }`
+let Vec2 = struct { x: int, y: int };
+let public_pos = has { position: Vec2 } \ has { private: _any };
+_expect({ position = Vec2(x = 1, y = 2) } ∈ public_pos);
+_expect({ position = Vec2(x = 1, y = 2), private = true } ∉ public_pos);
+
+let make_x(): has { x: int } {
+    { x = 1 }
+}
+_expect(make_x().x == 1);
+
+// `shape` is reclaimed as a regular identifier (binding, parameter, function, field, struct slot)
+let Circle = struct { radius: int };
+let shape = Circle(radius = 5);
+_expect(shape.radius == 5);
+
+let describe(shape: has { radius: int }): int => shape.radius;
+_expect(describe(shape = shape) == 5);
+
+let Boxed = struct { shape: Circle };
+let boxed = Boxed(shape = shape);
+_expect(boxed.shape.radius == 5);
+_expect({ shape = 10 }.shape == 10);
+
+let shape_fn(x: int) => x + 1;
+_expect(shape_fn(1) == 2);
+
+// Prefixed identifiers starting with `has` remain ordinary identifiers
+let has_prefix_at(x: int): bool => x == 0;
+_expect(has_prefix_at(0));
+_expect(!has_prefix_at(1));

@@ -5,7 +5,7 @@ _implement(
     trait=_Callable,
     on=Liar,
     impl=_interface_of(_Callable)(Liar)({
-        param_space = fn(self: Liar) => shape { x: int },
+        param_space = fn(self: Liar) => has { x: int },
         param_defaults = fn(self: Liar) => { x = 0 },
         result_space = fn(self: Liar, params: _Set) => int,
         invoke = fn(self: Liar, params) => "not an int",

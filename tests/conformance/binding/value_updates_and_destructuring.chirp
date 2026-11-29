@@ -21,7 +21,7 @@ _expect(r.bottom_right.x == 10 && r.bottom_right.y == 4);
 _expect(snap.top_left.x == 0 && snap.bottom_right.y == 0);
 
 // Path assignment on nested records
-let mut rec: shape { inner: shape { n: int } } = { inner = { n = 1, keep = true } };
+let mut rec: has { inner: has { n: int } } = { inner = { n = 1, keep = true } };
 let rec_snap = rec;
 rec.inner.n = 99;
 _expect(rec.inner.n == 99 && rec.inner.keep == true);

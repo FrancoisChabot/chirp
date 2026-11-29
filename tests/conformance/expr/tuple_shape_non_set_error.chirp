@@ -1,1 +1,1 @@
-let bad = shape [int, 42];
+let bad = has [int, 42];

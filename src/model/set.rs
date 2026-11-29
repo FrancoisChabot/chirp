@@ -63,7 +63,7 @@ impl Shape {
     }
 }
 
-/// Positional tuple constraint `shape [C0, C1, ...]`.
+/// Positional tuple constraint `has [C0, C1, ...]`.
 #[derive(Debug, Clone)]
 pub struct TupleShape(pub Vec<Value>);
 

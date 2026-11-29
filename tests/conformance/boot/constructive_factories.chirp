@@ -25,11 +25,11 @@ _expect("red" ∉ _label);
 // 3. `_make_shape` (pure, with and without invariant)
 _expect(_is_pure(_make_shape));
 let empty_s = _make_shape(_empty_record);
-_expect(empty_s == shape {});
+_expect(empty_s == has {});
 _expect(empty_s ∈ _shape);
 
 let pt_shape = _make_shape({ x = int, y = int });
-_expect(pt_shape == shape { x: int, y: int });
+_expect(pt_shape == has { x: int, y: int });
 _expect({ x = 1, y = 2 } ∈ pt_shape);
 _expect({ x = 1, y = "bad" } ∉ pt_shape);
 
@@ -107,7 +107,7 @@ _expect(mk_enum({ .a, .b }) != mk_enum({ .a }));
 
 // Distinct nature kinds remain disjoint even with the same origin token.
 let shared_origin = _mint_origin();
-let SharedStruct = _make_struct(shape = shape {}, origin = shared_origin);
+let SharedStruct = _make_struct(shape = has {}, origin = shared_origin);
 let SharedEnum = _make_enum(symbols = {}, origin = shared_origin);
 _expect(SharedStruct != SharedEnum);
 

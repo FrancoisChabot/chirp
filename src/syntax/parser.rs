@@ -1175,7 +1175,7 @@ impl<'a> Parser<'a> {
     fn is_argument_label(kind: &TokenKind) -> bool {
         matches!(
             kind,
-            TokenKind::Ident(_) | TokenKind::Trait | TokenKind::Impl | TokenKind::Shape
+            TokenKind::Ident(_) | TokenKind::Trait | TokenKind::Impl
         )
     }
 
@@ -1184,7 +1184,6 @@ impl<'a> Parser<'a> {
             TokenKind::Ident(s) => Ok((s, self.bump().span)),
             TokenKind::Trait => Ok(("trait".to_string(), self.bump().span)),
             TokenKind::Impl => Ok(("impl".to_string(), self.bump().span)),
-            TokenKind::Shape => Ok(("shape".to_string(), self.bump().span)),
             other => Err(Trap::error(
                 format!("expected identifier, found {}", other.description()),
                 Some(self.peek().span),
@@ -1297,7 +1296,7 @@ impl<'a> Parser<'a> {
             TokenKind::LBracket => self.parse_tuple_lit(),
             TokenKind::Struct => self.parse_struct_def(),
             TokenKind::Enum => self.parse_enum_def(),
-            TokenKind::Shape => self.parse_shape_expr(),
+            TokenKind::Has => self.parse_shape_expr(),
             TokenKind::Trait => self.parse_trait_def(),
             TokenKind::Mutual => self.parse_mutual_expr(),
             TokenKind::Do => match self.parse_do()? {
@@ -1857,7 +1856,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_shape_expr(&mut self) -> Result<Expr, Trap> {
-        let start = self.expect(&TokenKind::Shape)?;
+        let start = self.expect(&TokenKind::Has)?;
         if self.at(&TokenKind::LBracket) {
             let (items, end) = self.parse_tuple_items()?;
             return Ok(Expr {
@@ -2165,7 +2164,7 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::LBrace
             | TokenKind::Struct
             | TokenKind::Enum
-            | TokenKind::Shape
+            | TokenKind::Has
             | TokenKind::Fn
             | TokenKind::Sig
             | TokenKind::Mutual

@@ -799,7 +799,7 @@ impl Evaluator {
                     other => {
                         return Err(self.trap_error(
                             format!(
-                                "record update base must be a record or struct-value (belonging to `shape {{}}`), got {}",
+                                "record update base must be a record or struct-value (belonging to `has {{}}`), got {}",
                                 other.nature()
                             ),
                             Some(base.span),
@@ -1535,7 +1535,7 @@ impl Evaluator {
                     other => {
                         return Err(self.trap_error(
                             format!(
-                                "spread operand must be a record or struct-value (belonging to `shape {{}}`), got {}",
+                                "spread operand must be a record or struct-value (belonging to `has {{}}`), got {}",
                                 other.nature()
                             ),
                             Some(base.span),

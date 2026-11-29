@@ -1,8 +1,8 @@
 // Bootstrap empty record binding (`_empty_record`).
 _expect(_empty_record ∈ _record);
-_expect(_empty_record ∈ shape {});
+_expect(_empty_record ∈ has {});
 _expect({} ∉ _record);
-_expect({} ∉ shape {});
+_expect({} ∉ has {});
 _expect(_empty_record != {});
 _expect(_nature_of(_empty_record) == _record);
 
@@ -17,7 +17,7 @@ _expect(_invoke(self=ping, params=_empty_record) == "pong");
 // Custom `_Callable` with no defaulted parameters returns `_empty_record`.
 let Greeter = struct { msg: string };
 impl _Callable for Greeter {
-    param_space(self: Greeter) => shape {},
+    param_space(self: Greeter) => has {},
     param_defaults(self: Greeter) => _empty_record,
     result_space(self: Greeter, params: _Set) => string,
     invoke(self: Greeter, params) => self.msg,

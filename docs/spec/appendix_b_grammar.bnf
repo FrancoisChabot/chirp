@@ -122,9 +122,9 @@
 <slot> ::= IDENT ":" <expression> <default>
 <enum-definition> ::= "enum" "{" "}" | "enum" "{" <symbols> <trailing-comma> "}"
 <symbols> ::= IDENT | IDENT "," <symbols>
-<shape-expression> ::= "shape" "{" "}" | "shape" "{" <shape-fields> <record-tail> "}"
+<shape-expression> ::= "has" "{" "}" | "has" "{" <shape-fields> <record-tail> "}"
 <tuple-literal>          ::= "[" <tuple-items> "]"
-<tuple-shape-expression> ::= "shape" "[" <tuple-items> "]"
+<tuple-shape-expression> ::= "has" "[" <tuple-items> "]"
 <tuple-items>            ::= ε | <expressions> <trailing-comma>
 <shape-fields> ::= <shape-field> | <shape-field> "," <shape-fields>
 <shape-field> ::= IDENT ":" <expression>

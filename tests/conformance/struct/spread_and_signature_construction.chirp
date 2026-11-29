@@ -60,5 +60,5 @@ _expect(int ∉ sig(x: int -> int));
 
 // 7. `_Callable.param_space` and `param_defaults` expose the struct's shape & defaults directly
 let nat_call = _implementation(trait=_Callable, nature=_nature);
-_expect(nat_call.param_space(Vec3) == shape { x: int, y: int, z: int });
+_expect(nat_call.param_space(Vec3) == has { x: int, y: int, z: int });
 _expect(nat_call.param_defaults(Vec3) == { x = 0, y = 0, z = 0 });

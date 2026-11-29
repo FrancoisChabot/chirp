@@ -26,10 +26,10 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         _print(int ∈ _struct_nature);
         _print(_nature_of(sig()) == _signature);
         _print(sig(x) == sig(x: _any));
-        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == shape { x: _any });
+        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
-        _print(_make_signature(input=shape { x: int }, result=int) == sig(x: int -> int));
-        _print(_make_procedure_signature(shape { x: int }) == sig(x: int));
+        _print(_make_signature(input=has { x: int }, result=int) == sig(x: int -> int));
+        _print(_make_procedure_signature(has { x: int }) == sig(x: int));
         _print(sig());
         _print(sig(-> int));
         _print(sig(x: int));
@@ -170,7 +170,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Adder,
             impl=_interface_of(_Callable)(Adder)(
-                param_space = fn(self: Adder) => shape { x: int },
+                param_space = fn(self: Adder) => has { x: int },
                 param_defaults = fn(self: Adder) => { x = 0 },
                 result_space = fn(self: Adder, params: _Set) => int,
                 invoke = fn(self: Adder, params) => self.base + params.x,
@@ -194,7 +194,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             trait=_Callable,
             on=Liar,
             impl=_interface_of(_Callable)(Liar)(
-                param_space = fn(self: Liar) => shape { x: int },
+                param_space = fn(self: Liar) => has { x: int },
                 param_defaults = fn(self: Liar) => { x = 0 },
                 result_space = fn(self: Liar, params: _Set) => int,
                 invoke = fn(self: Liar, params) => "not an int",
@@ -220,7 +220,7 @@ fn readme_programs_run_under_full_bootstrap() {
         _print(clamp(min=0, val=5, max=10));
         _print(clamp(min=0, val=25, max=10));
 
-        let named  = shape { name: string };
+        let named  = has { name: string };
         let person = struct { name: string, email: string };
         let pet    = struct { name: string, species: string };
 
@@ -541,10 +541,10 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
         _inject_stdin("ignored\n");
         _print(_input());
 
-        // Inspect `_expect_exit` parameter space for `shape { code: u8 }` and impurity classification
+        // Inspect `_expect_exit` parameter space for `has { code: u8 }` and impurity classification
         let c_impl = _implementation(trait=_Callable, nature=_lambda);
-        _print(c_impl.param_space(self=_expect_exit) == shape { code: u8 });
-        _print(c_impl.param_space(self=_expect) == shape { cond: bool });
+        _print(c_impl.param_space(self=_expect_exit) == has { code: u8 });
+        _print(c_impl.param_space(self=_expect) == has { cond: bool });
         _print(_is_pure(_expect));
         _print(_is_terminating(_expect));
         "#,

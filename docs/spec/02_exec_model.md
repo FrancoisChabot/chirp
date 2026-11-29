@@ -66,7 +66,7 @@ depth(v);                              // 0
 let mixed : vec3 ∪ int = fields;       // error
 let kept : vec3 ∪ {fields} = fields;   // binds fields itself
 
-let has_y = shape { y: int };
+let has_y = has { y: int };
 let record : has_y = fields;           // binds the record
 let vector : has_y = v;                // binds the vec3 instance
 
@@ -92,7 +92,7 @@ Given a *shape* `H`, a *record* of defaults `D` (mapping a subset of `H`'s decla
 - *Invoking* a *callable* applies `invoke` directly to an *argument*, which MUST *belong* to the *callable*'s *parameter space*. (When the *trait registry* is open, see [Registry stability of constraints](#registry-stability-of-constraints).)
 - *Calling* a *callable* supplies a *record* of named arguments, resolves `param_space` and `param_defaults`, completes and validates that *record* against them (see [Record completion](#record-completion)), and *invokes* the *callable* with the resulting exact-field *record*.
 - A *call* MAY supply a leading record spread `callee(...base)` or `callee(...base, k1 = e1, ..., kn = en)`:
-  1. Evaluate `callee`, then `base` (which MUST yield a *record* or *struct-value* `b`, i.e. `b ∈ shape {}`), then `e1`, ..., `en` in source order in value contexts.
+  1. Evaluate `callee`, then `base` (which MUST yield a *record* or *struct-value* `b`, i.e. `b ∈ has {}`), then `e1`, ..., `en` in source order in value contexts.
   2. The override keys `k1`, ..., `kn` MUST be pairwise distinct.
   3. Form the argument *record* containing every field or member of `b`, with each `ki = vi` replacing `b`'s entry for `ki` if present or adding `ki = vi` if absent.
   4. *Call* `callee` with that argument *record* under the rule above.
@@ -210,9 +210,9 @@ Stability quantifies over every permitted extension of the current registry stat
 - If any commitment above depends on an absent *implementation* of an open *trait* (other than an excluded `(trait, nature)` pair), directly or through another *computation*, the *trait* MUST first be sealed unless it can be established that the guarantee holds (or the *same* *interface* is yielded) even if the missing *implementation* is added.
 
 > [!Note]
-> - A program may form `~T` while `T` is open. A branch may test whether a *value* *belongs* to `~T`, `{ x: ~T | x != 0 }`, or `shape { a: ~T | a != 0 }` while `T` is open. Storing that same *value* in a persistent *binding* or slot constrained to `~T` requires sealing `T` first. A slot constrained to `T` can accept the *value* as soon as its *nature* *implements* `T`.
+> - A program may form `~T` while `T` is open. A branch may test whether a *value* *belongs* to `~T`, `{ x: ~T | x != 0 }`, or `has { a: ~T | a != 0 }` while `T` is open. Storing that same *value* in a persistent *binding* or slot constrained to `~T` requires sealing `T` first. A slot constrained to `T` can accept the *value* as soon as its *nature* *implements* `T`.
 > - The same sealing requirement applies to a persistent *binding* constrained to `{x | !(x ∈ T)}`. A *binding* constrained to `int ∪ (~T)` can hold `42` while `T` is open because `42 ∈ int` holds in every permitted extension.
-> - While a *trait* `T` is open, an exact-field *record* may pass an ordinary current-state test against `shape { x: ~T }` without yet corresponding to a *struct-value* of `struct { x: ~T }`. Sealing `T` (or freezing the registry) makes the absence permanent, allowing construction to succeed.
+> - While a *trait* `T` is open, an exact-field *record* may pass an ordinary current-state test against `has { x: ~T }` without yet corresponding to a *struct-value* of `struct { x: ~T }`. Sealing `T` (or freezing the registry) makes the absence permanent, allowing construction to succeed.
 
 ### Transient evaluation of predicates
 
@@ -227,18 +227,18 @@ When a *shape* belonging test *invokes* its *whole-record predicate* while the *
 let D = ~T;
 
 // Inline: succeeds while T is open (transient current-registry parameter binding)
-let inline_shape = shape { x: D | x != 0 };
+let inline_shape = has { x: D | x != 0 };
 {x=42} ∈ inline_shape;                               // true
 
 // Extracted helper with a registry-stable parameter constraint: succeeds while T is open
 let non_zero(x) => x != 0;
-let ok_shape = shape { x: D | non_zero(x) };
+let ok_shape = has { x: D | non_zero(x) };
 {x=42} ∈ ok_shape;                                   // true
 
 // Extracted helper repeating D on its parameter: error while T is open, because
 // calling non_zero_d admits its argument and binds x: D under ordinary registry stability
 let non_zero_d(x: D) => x != 0;
-let err_shape = shape { x: D | non_zero_d(x) };
+let err_shape = has { x: D | non_zero_d(x) };
 {x=42} ∈ err_shape;                                  // error until T is sealed
 ```
 
@@ -282,7 +282,7 @@ Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Derefere
 
 Evaluating `_mint_origin()`:
 
-- Takes no arguments (`param_space` is `shape {}`, `param_defaults` is `{}`).
+- Takes no arguments (`param_space` is `has {}`, `param_defaults` is `{}`).
 - Yields a fresh *value* of the *origin nature* distinct from every previously existing or future *origin*.
 - Produces a generative *side-effect* on the execution environment. `_mint_origin` is NOT *pure* and MUST NOT be called in any context requiring *purity* (such as a *predicate* or a *trait*'s *interface factory*).
 

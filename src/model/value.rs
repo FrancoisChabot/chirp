@@ -1002,7 +1002,7 @@ impl fmt::Display for Value {
                 write!(f, "}}")
             }
             Value::Shape(sh) => {
-                write!(f, "shape {{")?;
+                write!(f, "has {{")?;
                 for (idx, (k, v)) in sh.fields.iter().enumerate() {
                     if idx > 0 {
                         write!(f, ", ")?;
@@ -1015,7 +1015,7 @@ impl fmt::Display for Value {
                 write!(f, "}}")
             }
             Value::TupleShape(ts) => {
-                write!(f, "shape [")?;
+                write!(f, "has [")?;
                 for (idx, c) in ts.0.iter().enumerate() {
                     if idx > 0 {
                         write!(f, ", ")?;

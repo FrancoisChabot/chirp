@@ -88,7 +88,7 @@ let pub _implementation = _import(key="traits.implementation", format="__chirp_b
 let pub final _nature = _nature_of(bool);
 let pub final _record = _nature_of({a=1});
 let pub final _empty_record = _import(key="values.empty_record", format="__chirp_boot");
-let pub final _shape = _nature_of(shape {});
+let pub final _shape = _nature_of(has {});
 let pub final _origin = _import(key="natures.origin", format="__chirp_boot");
 let pub _mint_origin = _import(key="origins.mint", format="__chirp_boot");
 let pub final _label = _nature_of(.a);

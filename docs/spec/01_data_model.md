@@ -334,11 +334,11 @@ A *shape* is a *value* of the built-in *shape nature*.
   - Both lack a *whole-record predicate*, or both have one and the two *predicates* are the *same*.
 
 > [!Note]
-> The empty shape `shape {}` admits every *record* and every *struct-value*.
+> The empty shape `has {}` admits every *record* and every *struct-value*.
 
 ```chirp
-let named = shape { name: string };
-let span = shape { min: int, max: int | min != max };
+let named = has { name: string };
+let span = has { min: int, max: int | min != max };
 let person = struct { name: string, email: string };
 let joe = person(name="Joe", email="joe@example.com");
 
@@ -348,7 +348,7 @@ let joe = person(name="Joe", email="joe@example.com");
 joe ∈ named;                        // true
 {min=0, max=10, step=2} ∈ span;     // true
 {min=5, max=5} ∈ span;              // false: predicate is false
-42 ∈ shape {};                      // false
+42 ∈ has {};                        // false
 ```
 
 #### Signatures
@@ -373,7 +373,7 @@ A *signature* is a *set* of *callables* specifying the *calls* a caller may make
 
 > [!Note]
 > - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `sig(v: u8 -> string)` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `sig(v: u8 -> string)` (or even `sig(v: u8 -> _any)`), though it *belongs* to `sig(v: u8)`.
-> - For `sig(v: u8 -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `sig(v: u8 -> string)` because `shape { v: u8 } ⊆ shape { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
+> - For `sig(v: u8 -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `sig(v: u8 -> string)` because `has { v: u8 } ⊆ has { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
 > - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `sig(a: int -> int)` and `sig(a: int, b: int -> int)`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `sig(a: int -> int) ∩ sig(a: int, b: int -> int)`.
 > - For a single-field *signature* `sig(x: int -> int)`, `fn(x: int = 0) => x` and `fn(x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int = 0, y: int = 0) => x + y` does not, ensuring that `callee(arg)` unambiguously supplies `arg` to `x`.
 

@@ -6,7 +6,7 @@ Trace startup from the privileged `__chirp_boot` import format through protocol 
 
 ## Values, natures, and traits
 
-Cover sameness, the empty *record* binding (`_empty_record`, `values.empty_record`), the *origin nature* (`_origin`, `natures.origin`) and origin minting (`_mint_origin`, `origins.mint`), the *label nature* (`_label`, `_nature_of(.a)`), constructive definition factories (`_make_shape`, `shapes.make`; `_make_struct`, `natures.make_struct`; `_make_enum`, `natures.make_enum`; `_make_trait`, `traits.make`, accepting an optional `origin`), nature queries, finite nature creation, and the primitives for registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `shape { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
+Cover sameness, the empty *record* binding (`_empty_record`, `values.empty_record`), the *origin nature* (`_origin`, `natures.origin`) and origin minting (`_mint_origin`, `origins.mint`), the *label nature* (`_label`, `_nature_of(.a)`), constructive definition factories (`_make_shape`, `shapes.make`; `_make_struct`, `natures.make_struct`; `_make_enum`, `natures.make_enum`; `_make_trait`, `traits.make`, accepting an optional `origin`), nature queries, finite nature creation, and the primitives for registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `has { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
 
 ## Membership and set queries
 
@@ -26,7 +26,7 @@ Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div
 
 ## Callables, signatures, and constructors
 
-Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `shape { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `shape { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(sig())`).
+Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(sig())`).
 
 ## Predefined constraints and predicates
 

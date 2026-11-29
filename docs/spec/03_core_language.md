@@ -108,7 +108,7 @@ A destructuring declaration `let <destructure-modifiers> { item_1, ..., item_n }
 
 ### Functional record update
 
-A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) evaluates `base` in a value context—which MUST yield a *record* or *struct-value* `b` (`b ∈ shape {}`)—then evaluates `e1`, ..., `en` in source order with pairwise distinct keys `k1`, ..., `kn`, and yields a *record* containing every field or member of `b` with each `ki = vi` replacing `b`'s entry for `ki` if present or adding it if absent.
+A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) evaluates `base` in a value context—which MUST yield a *record* or *struct-value* `b` (`b ∈ has {}`)—then evaluates `e1`, ..., `en` in source order with pairwise distinct keys `k1`, ..., `kn`, and yields a *record* containing every field or member of `b` with each `ki = vi` replacing `b`'s entry for `ki` if present or adding it if absent.
 
 ## Structs, enums, and definition sites
 
@@ -116,12 +116,12 @@ Describe fixed slot constraints, whole-record predicate clauses, and defaults, r
 
 (N.B. Draft rules relocated from the data model's Shapes section, to be cleaned up:)
 
-- In a `shape` or `struct` declaration, each field or slot constraint expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a set. Field and slot identifiers introduce no bindings in that surrounding scope. In a `struct` declaration, each present default expression is evaluated once in declaration order in the surrounding scope after all slot constraints have been evaluated.
+- In a `has` or `struct` declaration, each field or slot constraint expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a set. Field and slot identifiers introduce no bindings in that surrounding scope. In a `struct` declaration, each present default expression is evaluated once in declaration order in the surrounding scope after all slot constraints have been evaluated.
 - A final `| predicate` clause attaches the whole-record predicate:
   - It is a predicate that captures free outer bindings by value when the shape or struct-definition is created.
   - Within it, each declared field or slot name binds the corresponding field or member of the candidate value, regardless of declaration order, shadowing outer names.
   - The whole-record predicate has a stable origin at the declaration site and uses ordinary computation sameness.
-- `shape { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `sig(...)` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
+- `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `sig(...)` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
 
 ### Enums
 
@@ -287,7 +287,7 @@ Cover capture by value, fixed parameter constraints, whole-record invariants, de
 - When `: R` is present, `R` is parsed as `<disjunction>` (excluding unparenthesized arrow-bodied lambdas anywhere inside it), so `: R` parses unambiguously before `=>` and before any *control body*.
 - Because a control-bodied lambda ends at its closing `}` while an arrow-bodied lambda extends as far right as its enclosing delimiter allows, following postfix and binary operators bind outside a control-bodied lambda (e.g. `fn(x) { x }(5)`) and inside an arrow-bodied lambda (e.g. `fn(x) => x(5)`). Parenthesize an arrow-bodied lambda to apply an outer operator (e.g. `(fn(x) => x)(5)`).
 - For a lambda or named function body, the invocation's call-site context determines whether a *value* is required: when invoked in a value context, the body is evaluated in a value context; when invoked in a statement context, the body is evaluated in a statement context.
-- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda `fn() => body` or `fn() {}` has the empty *shape* `shape {}` and no defaults.
+- A lambda’s *parameter space* is a *shape* with one field per parameter (and an optional `| predicate` whole-record predicate), paired with a *record* of *parameter defaults*. A parameterless lambda `fn() => body` or `fn() {}` has the empty *shape* `has {}` and no defaults.
 - An omitted parameter *constraint* in a lambda or *signature* expression, or an omitted domain in a *predicate set*, denotes *the any set* without name lookup. Each parameter constraint expression is evaluated once in the surrounding scope when the parameter space is created and MUST yield a set. Parameter declarations introduce no bindings in that scope.
 - A parameter list may end with `| predicate` under the same scope and capture rules as a shape invariant.
 - A named call supplies arguments by name. Each parameter MUST receive at most one supplied argument, and each omitted parameter MUST have a default. A supplied argument takes precedence over its default.

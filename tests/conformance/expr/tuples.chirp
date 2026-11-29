@@ -3,7 +3,7 @@
 let empty = [];
 let one = [1];
 let trailing = [1,];
-let row: shape [int, string, bool] = [1, "yo", true];
+let row: has [int, string, bool] = [1, "yo", true];
 let boxed = [row];
 
 _expect(one == trailing);
@@ -14,18 +14,18 @@ _expect([1, 2] == [1, 2]);
 _expect([] == []);
 
 // Tuple shapes and belonging
-_expect(shape [] ∈ _Set);
-_expect(shape [int, string, bool] ∈ _Set);
-_expect([] ∈ shape []);
-_expect(_coextensive(left=shape [], right={[]}));
-_expect(row ∈ shape [int, string, bool]);
-_expect([1, "yo", 3] ∉ shape [int, string, bool]);
-_expect([1, "yo"] ∉ shape [int, string, bool]);
-_expect("not a tuple" ∉ shape []);
-_expect(shape [int, string] == shape [int, string]);
-_expect(shape [int, string] != shape [string, int]);
-_expect(shape [u8, string] ⊆ shape [int, string]);
-_expect(shape [u8, string] ⊆ _nature_of([1, "yo"]));
+_expect(has [] ∈ _Set);
+_expect(has [int, string, bool] ∈ _Set);
+_expect([] ∈ has []);
+_expect(_coextensive(left=has [], right={[]}));
+_expect(row ∈ has [int, string, bool]);
+_expect([1, "yo", 3] ∉ has [int, string, bool]);
+_expect([1, "yo"] ∉ has [int, string, bool]);
+_expect("not a tuple" ∉ has []);
+_expect(has [int, string] == has [int, string]);
+_expect(has [int, string] != has [string, int]);
+_expect(has [u8, string] ⊆ has [int, string]);
+_expect(has [u8, string] ⊆ _nature_of([1, "yo"]));
 
 // Indexing and _Indexable
 _expect(row ∈ _Indexable);
@@ -36,18 +36,18 @@ _expect(row[2] == true);
 _expect(boxed[0][2] == true);
 _expect([42][0] == 42);
 
-let label(r: shape [int, string, bool]): string => r[1];
+let label(r: has [int, string, bool]): string => r[1];
 _expect(label(row) == "yo");
 
-let pick(r: shape [int, string, bool], i: {0, 1}): int ∪ string => r[i];
+let pick(r: has [int, string, bool], i: {0, 1}): int ∪ string => r[i];
 _expect(pick(r=row, i=0) == 1);
 _expect(pick(r=row, i=1) == "yo");
 
 // Match selectors
 let describe(value) => match (value) {
     {[1, "yo", true]} => "exact row",
-    shape [int, string, bool] => "another row",
-    shape [] => "empty",
+    has [int, string, bool] => "another row",
+    has [] => "empty",
     _any => "something else"
 };
 _expect(describe(row) == "exact row");

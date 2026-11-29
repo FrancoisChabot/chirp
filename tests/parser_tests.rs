@@ -257,7 +257,7 @@ fn parses_all_readme_and_spec_examples() {
         let clamp(min: int, val: int, max: int | min <= max)
             if (val < min) { min } else if (val > max) { max } else { val }
 
-        let named  = shape { name: string };
+        let named  = has { name: string };
         let person = struct { name: string, email: string };
         let colors = enum { red, green, blue };
         let ptr_set = @int;
@@ -909,9 +909,9 @@ fn tuples_and_positional_shapes() {
         let one = [1];
         let trailing = [1,];
         let row = [1, "yo", true,];
-        let s0 = shape [];
-        let s1 = shape [int];
-        let s3 = shape [int, string, bool,];
+        let s0 = has [];
+        let s1 = has [int];
+        let s3 = has [int, string, bool,];
         let first = [1][0];
         let nested = a[[1, 2]];
         "#,
@@ -957,5 +957,29 @@ fn tuples_and_positional_shapes() {
     }
 
     assert_parse_fails("let bad = [,];");
-    assert_parse_fails("let bad = shape [,];");
+    assert_parse_fails("let bad = has [,];");
+}
+
+#[test]
+fn has_keyword_and_reclaimed_shape_identifier() {
+    let m = parse_src(
+        r#"
+        let s0 = has {};
+        let s1 = has { name: string };
+        let s2 = has { min: int, max: int | min != max };
+        let diff = has { position: int } \ has { private: _any };
+        let f(): has { x: int } { { x = 1 } }
+        let shape = 42;
+        let g(shape: int) => { shape = shape }.shape;
+        let has_prefix_at = true;
+    "#,
+    );
+    assert_eq!(m.entries.len(), 8);
+
+    // `has` is reserved as a keyword and rejected as an identifier
+    assert_parse_fails("let has = 1;");
+    assert_parse_fails("let f(has: int) => 1;");
+    assert_parse_fails("let r = { has = 1 };");
+    assert_parse_fails("let s = shape { x: int };");
+    assert_parse_fails("let t = shape [int, string];");
 }
