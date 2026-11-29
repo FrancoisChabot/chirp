@@ -97,4 +97,4 @@ You can also invoke the parallel conformance runner directly against a built bin
 python3 scripts/test_conformance.py -j auto target/debug/chirp
 ```
 
-Curious? Start with the [quick intro](docs/guide/quick_intro.md) or browse the [specification](docs/spec/00_introduction.md).
+Curious? Read the [motivation](docs/motivation.md), start with the [quick intro](docs/guide/quick_intro.md), or browse the [specification](docs/spec/00_introduction.md).
