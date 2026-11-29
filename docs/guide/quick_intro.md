@@ -564,3 +564,23 @@ let probe() => r ∈ r;
 Evaluating the *constraint* of `r ∈ r` is simple. Chirp is under no obligation to return the actual value. It's only obligated to return a *conservative approximation* of which subset of `{true, false}` it can yield. `{true, false}` itself is a perfectly legitimate answer to that. One that the interpreter will reach via some resource exhaustion threshold. 
 
 Defining `probe` captures `r`. Compiling `probe` can leave the membership test to runtime. If you write `_print(probe());` at module top level, staging tries to compute its value right there and diverges. Calling the compiled function has the same outcome. If a static array size depends on that value, compilation fails when the analyzer runs out of budget.
+
+## Checked callback adapters
+
+
+A caller can express the intended interface with an adapter that accepts `u8` and checks the wrapped callable's constraint for each actual argument.
+
+```chirp
+let byte = { n: int | 0 <= n && n <= 255 };
+let increment(n: byte): int => n + 1;
+
+let increment_byte(n: u8): int {
+    _promise(n ∈ byte);
+    increment(n=n)
+}
+
+let cb: fn((n: u8) -> int) = increment_byte;
+cb(n=7); // 8
+```
+
+The declared constraints admit the adapter to the signature. Each invocation checks the promise before forwarding the argument. A false result raises a **panic**.

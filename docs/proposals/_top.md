@@ -2,11 +2,6 @@
 
 This document tracks the adoption order, dependency structure, and readiness of the current proposal stack in `docs/proposals/`.
 
-Two proposals serve as the stack's primary load-bearing hubs:
-
-- [Unified Single-Nature Sequences](unified_sequences.md) is the root bottleneck (5 downstream proposals).
-- [Explicit Positional Arguments](explicit_positional_arguments.md) builds on `_seq` / `_seq_of(_label)` and fans out to 7 downstream proposals.
-
 ## Dependency Overview
 
 ```mermaid
@@ -73,24 +68,17 @@ Solid arrows denote hard upstream dependencies; dashed arrows denote recommended
 
 4. ~~**Proposal for Explicit Positional Arguments**~~ *(Done & removed)*
 
-### Wave 3 — Dynamic Proofs & Checked Promises
+### Wave 3 — Dynamic Proofs & Checked Promises — Done
 
-5. **[Proposal: Dynamic Runtime Proofs](dynamic_runtime_proofs.md)** *(Ready; blocked on Waves 1–2)*
-   - Establishes the internal proof floor for integer ranges/enumerated sets, `_seq` / `_seq_of`, and signature belonging (including extra defaulted parameters).
-6. **[Proposal for Using Checked Promises in Dynamic Validation](dynamic_promise_validation.md)** *(Ready; blocked on `dynamic_runtime_proofs` + `defer_public_set_comparisons`)*
-   - Allows a direct `_promise(v ∈ S)` call to establish a reusable runtime belonging fact within the same activation and registry state, enabling checked callback adapters.
-   - Best adopted alongside `dynamic_runtime_proofs`.
+5. [Minimum Dynamic proofs](../spec/02_exec_model.md#minimum-dynamic-proofs)
+6. [Checked promises](../spec/02_exec_model.md#checked-promises)
 
 ### Wave 4 — Core Language Completion & Ergonomics
 
-These proposals have a committed direction (or scoped v0.1 direction) and can be finalized and adopted independently once Wave 2 lands:
-
-7. **[Proposal: Character and String Literal Escapes and Lexical Completion](literal_escapes_and_lexical.md)** *(v0.1 escape subset ready; independent)*
-   - Adopt the v0.1 escape subset (`\n`, `\r`, `\t`, `\\`, `\'`, `\"`, `\0`, `\u{...}`) early to unblock real Chirp programs such as [examples/with_proposals/lexer.chirp](../../examples/with_proposals/lexer.chirp); keep multiline/raw strings, numeric bases, and Unicode normalization open.
+7. [Literal escapes](../spec/appendix_a_lexical.md#literal-tokens) are adopted. [Remaining lexical decisions](literal_escapes_and_lexical.md) cover multiline and raw strings, numeric formats, and Unicode rules.
 8. **[Proposal: Module Model, `_import`, and Declaration Modifiers](modules_and_declaration_modifiers.md)** *(Direction set; 3 open questions)*
    - Finalize import key resolution, same-block shadowing, and partial side-effects on failed load; close the `let pub { mut x: int } = expr;` destructuring gap in [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf).
-9. **[Proposal: Callable-Slot Shorthand in Record Literals](record_callable_shorthand.md)** *(Direction set; parser/formatting checks remaining)*
-   - Confirm lookahead disambiguation for `{ f() => 1 }` / `{ f() { 1 }, }` vs. enumerated/predicate sets and canonical formatting.
+9. [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) — Done.
 10. **[Proposal: Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md)** *(Direction set; `_Callable` & Static Chirp open)*
     - Implement `T.op` opaque dispatchers integrating with `|>` and `pos` receivers; defer full `_Callable` / binary-trait Static Chirp rules if needed.
 
@@ -116,11 +104,11 @@ These proposals have a committed direction (or scoped v0.1 direction) and can be
 | 1 | ~~`mandatory_mutable_binding_constraints.md`~~ | **Done** | None |
 | 1 | ~~`unified_sequences.md`~~ | **Done** | None |
 | 2 | ~~`explicit_positional_arguments.md`~~ | **Done** | ~~`unified_sequences`~~ |
-| 3 | [dynamic_runtime_proofs.md](dynamic_runtime_proofs.md) | Ready | ~~`unified_sequences`~~, ~~`defer_public_set_comparisons`~~, ~~`explicit_positional_arguments`~~ |
-| 3 | [dynamic_promise_validation.md](dynamic_promise_validation.md) | Ready (after `dynamic_runtime_proofs`) | `dynamic_runtime_proofs`, ~~`defer_public_set_comparisons`~~ |
-| 4 | [literal_escapes_and_lexical.md](literal_escapes_and_lexical.md) | v0.1 escapes ready | None |
+| 3 | `dynamic_runtime_proofs` | Done | ~~`unified_sequences`~~, ~~`defer_public_set_comparisons`~~, ~~`explicit_positional_arguments`~~ |
+| 3 | `dynamic_promise_validation` | Done | `dynamic_runtime_proofs`, ~~`defer_public_set_comparisons`~~ |
+| 4 | [literal_escapes_and_lexical.md](literal_escapes_and_lexical.md) | Escapes adopted, lexical decisions open | None |
 | 4 | [modules_and_declaration_modifiers.md](modules_and_declaration_modifiers.md) | Direction set | ~~`mandatory_mutable_binding_constraints`~~, ~~`explicit_positional_arguments`~~ |
-| 4 | [record_callable_shorthand.md](record_callable_shorthand.md) | Direction set | ~~`explicit_positional_arguments`~~ |
+| 4 | `record_callable_shorthand` | Done | ~~`explicit_positional_arguments`~~ |
 | 4 | [value_dispatched_trait_invocation.md](value_dispatched_trait_invocation.md) | Direction set | ~~`explicit_positional_arguments`~~ |
 | 5 | [dependent_result_constraints.md](dependent_result_constraints.md) | Direction set | ~~`explicit_positional_arguments`~~, `dynamic_runtime_proofs` |
 | 5 | [set_and_range_introspection.md](set_and_range_introspection.md) | Placeholder | ~~`unified_sequences`~~, ~~`explicit_positional_arguments`~~ |

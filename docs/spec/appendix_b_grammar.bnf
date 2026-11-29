@@ -118,7 +118,7 @@
 
 <braced-literal> ::= "{" "}" | "{" <expressions> <trailing-comma> "}"
                    | "{" IDENT <constraint> <predicate-clause> "}"
-                   | "{" <fields> <trailing-comma> "}"
+                   | "{" <impl-entries> <trailing-comma> "}"
                    | "{" "..." <expression> <update-tail> "}"
 <update-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <struct-definition> ::= "struct" "{" "}" | "struct" "{" <slots> <record-tail> "}"

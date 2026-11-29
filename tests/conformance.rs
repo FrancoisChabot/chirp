@@ -495,3 +495,33 @@ fn run_chirp_conformance_suite() {
         "conformance suite failed:\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}"
     );
 }
+
+#[test]
+fn checked_promise_reuses_evidence_only_for_scoped_validation() {
+    use chirp::eval::sets::{belongs, validate_belonging};
+    let mut engine = Engine::new(
+        EngineConfig::default(),
+        Rc::new(RefCell::new(CapturedIo::new())),
+    )
+    .unwrap();
+    engine
+        .eval_source("<test>", "let n = 3; let s = { x: int | x > 0 };")
+        .unwrap();
+    let eval = &mut engine.evaluator;
+    let n = eval.env.get("n").unwrap().value.clone();
+    let s = eval.env.get("s").unwrap().value.clone();
+    eval.env.push_block();
+    engine.eval_source("<test>", "_promise(n ∈ s);").unwrap();
+    let eval = &mut engine.evaluator;
+    // Exhaust the evaluator's nesting allowance to distinguish proof reuse from a fresh test.
+    eval.belongs_depth = eval.config.max_call_depth + 1;
+    eval.env.push_block();
+    assert!(validate_belonging(eval, &n, &s, None).unwrap());
+    assert!(belongs(eval, &n, &s, None).is_err());
+    eval.env.pop_block();
+    eval.env.push_frame();
+    assert!(validate_belonging(eval, &n, &s, None).is_err());
+    eval.env.pop_frame();
+    eval.env.pop_block();
+    assert!(validate_belonging(eval, &n, &s, None).is_err());
+}

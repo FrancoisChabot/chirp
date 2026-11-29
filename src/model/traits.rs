@@ -35,6 +35,16 @@ impl TraitRegistry {
         Self::default()
     }
 
+    /// The registry grows monotonically during staging.
+    pub fn revision(&self) -> (usize, usize, usize, bool) {
+        (
+            self.implementations.len(),
+            self.excluded.len(),
+            self.sealed_traits.len(),
+            self.frozen,
+        )
+    }
+
     pub fn is_frozen(&self) -> bool {
         self.frozen
     }

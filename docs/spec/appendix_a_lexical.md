@@ -35,10 +35,10 @@ Other identifier spellings produce the token class `IDENT`. Thus `_in` represent
 | Token class | Source form covered by the draft | Examples |
 | --- | --- | --- |
 | `INTEGER` | One or more ASCII decimal digits | `0`, `255` |
-| `CHAR` | One unescaped character between single quotes | `'a'` |
-| `STRING` | Zero or more unescaped characters between double quotes | `""`, `"__chirp_boot"`, `"//"` |
+| `CHAR` | One decoded scalar value between single quotes | `'a'` |
+| `STRING` | Zero or more decoded scalar values between double quotes | `""`, `"__chirp_boot"`, `"//"` |
 
-In these quoted forms the closing quote matches the opening delimiter. The unescaped forms above cover single-line contents excluding the delimiter and backslash. A leading minus is a separate token, as in `-128..=127`.
+In these quoted forms the closing quote matches the opening delimiter. Literal contents MUST fit on one source line. An unescaped scalar may be any scalar except the delimiter, backslash, CR or LF. Both literal forms decode `\n`, `\r`, `\t`, `\\`, `\'`, `\"`, and `\0` as LF, CR, tab, backslash, single quote, double quote, and NUL respectively. A Unicode escape `\u{H...}` MUST contain one to six ASCII hexadecimal digits denoting a scalar from U+0000 through U+D7FF or U+E000 through U+10FFFF. Any other escape is a lexical **error**. A leading minus is a separate token, as in `-128..=127`.
 
 ## Operators and punctuation
 
@@ -62,4 +62,4 @@ In these quoted forms the closing quote matches the opening delimiter. The unesc
 
 ## Open lexical decisions
 
-The draft leaves the Unicode version, identifier normalization, and additional whitespace and line endings open. Literal escapes, multiline strings, numeric bases, digit separators, and exponent notation also await specification.
+The draft leaves the Unicode version, identifier normalization, and additional whitespace and line endings open. Multiline and raw strings, numeric bases, digit separators, and exponent notation also await specification.

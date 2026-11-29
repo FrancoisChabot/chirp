@@ -1668,17 +1668,10 @@ impl<'a> Parser<'a> {
             });
         }
 
-        // Case 1: `{ IDENT = ... }` -> RecordLit
-        if matches!(self.peek_kind(), TokenKind::Ident(_))
-            && matches!(self.peek_n(1).kind, TokenKind::Eq)
-        {
+        if self.starts_record_entry() {
             let mut fields = Vec::new();
             while !self.at(&TokenKind::RBrace) {
-                let (name, name_sp) = self.expect_ident()?;
-                self.expect(&TokenKind::Eq)?;
-                let value = self.parse_expression()?;
-                let span = name_sp.merge(value.span);
-                fields.push(FieldAssign { span, name, value });
+                fields.push(self.parse_record_entry()?);
                 if !self.eat(&TokenKind::Comma) {
                     break;
                 }
@@ -1901,6 +1894,73 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn starts_record_entry(&self) -> bool {
+        if !matches!(self.peek_kind(), TokenKind::Ident(_)) {
+            return false;
+        }
+        if self.peek_n(1).kind == TokenKind::Eq {
+            return true;
+        }
+        if self.peek_n(1).kind != TokenKind::LParen {
+            return false;
+        }
+        let mut depth = 0;
+        for (offset, token) in self.tokens[self.pos + 1..].iter().enumerate() {
+            match token.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return matches!(
+                            self.peek_n(offset + 2).kind,
+                            TokenKind::Colon
+                                | TokenKind::FatArrow
+                                | TokenKind::LBrace
+                                | TokenKind::If
+                                | TokenKind::While
+                                | TokenKind::For
+                                | TokenKind::Match
+                                | TokenKind::Do
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn parse_record_entry(&mut self) -> Result<FieldAssign, Trap> {
+        let (name, name_sp) = self.expect_ident()?;
+        let value = if self.at(&TokenKind::LParen) {
+            let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
+            let result_constraint = self.parse_opt_result_constraint()?;
+            let origin = self.fresh_origin();
+            let body = if self.eat(&TokenKind::FatArrow) {
+                self.parse_statement()?.into_stmt()
+            } else {
+                self.parse_control_body()?.into_stmt()
+            };
+            let fn_span = params_sp.merge(body.span);
+            Expr {
+                span: fn_span,
+                kind: ExprKind::Lambda {
+                    origin,
+                    params,
+                    param_predicate,
+                    result_constraint,
+                    body: Box::new(body),
+                    free_vars: Vec::new(),
+                },
+            }
+        } else {
+            self.expect(&TokenKind::Eq)?;
+            self.parse_expression()?
+        };
+        let span = name_sp.merge(value.span);
+        Ok(FieldAssign { span, name, value })
+    }
+
     fn parse_impl_statement(&mut self) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Impl)?;
         let trait_expr = self.parse_or()?;
@@ -1909,34 +1969,7 @@ impl<'a> Parser<'a> {
         self.expect(&TokenKind::LBrace)?;
         let mut entries = Vec::new();
         while !self.at(&TokenKind::RBrace) {
-            let (name, name_sp) = self.expect_ident()?;
-            let value = if self.at(&TokenKind::LParen) {
-                let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
-                let result_constraint = self.parse_opt_result_constraint()?;
-                let origin = self.fresh_origin();
-                let body = if self.eat(&TokenKind::FatArrow) {
-                    self.parse_statement()?.into_stmt()
-                } else {
-                    self.parse_control_body()?.into_stmt()
-                };
-                let fn_span = params_sp.merge(body.span);
-                Expr {
-                    span: fn_span,
-                    kind: ExprKind::Lambda {
-                        origin,
-                        params,
-                        param_predicate,
-                        result_constraint,
-                        body: Box::new(body),
-                        free_vars: Vec::new(),
-                    },
-                }
-            } else {
-                self.expect(&TokenKind::Eq)?;
-                self.parse_expression()?
-            };
-            let span = name_sp.merge(value.span);
-            entries.push(FieldAssign { span, name, value });
+            entries.push(self.parse_record_entry()?);
             if !self.eat(&TokenKind::Comma) {
                 break;
             }

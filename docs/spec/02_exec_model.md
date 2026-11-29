@@ -391,9 +391,21 @@ Internal [set comparisons](01_data_model.md#comparisons) (used wherever the lang
 
 A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicates) establishes purity, value production over the applicable domain, and a sound *value-range* over that domain contained in `{true, false}`. A broader range leaves the Boolean result requirement open to other evidence.
 
-Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, violates the single-field default condition, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
+Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, requires an extra parameter for which it supplies no default, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
 
 > [!Note]
 > Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `fn(() -> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `fn(() -> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
 
 For a [signature](01_data_model.md#signatures) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.
+
+### Minimum Dynamic proofs
+
+For any pair drawn from `int`, built-in integer ranges and enumerated sets of integers, Dynamic Chirp MUST decide internal inclusion, proper inclusion and coextensiveness independently of the optional proof budget. One-sided and empty ranges are included. These proofs compose with the inclusion rules for sequence shapes and homogeneous sequence sets.
+
+For a lambda and signature with no whole-record parameter predicates, Dynamic Chirp MUST recognize argument admission when the lambda provides every signature parameter, defaults every extra parameter, has compatible positional order, and the minimum rules establish inclusion of each signature field constraint in the corresponding lambda field constraint. A declared lambda result constraint suffices when the minimum rules establish its inclusion in the signature result constraint in every reachable return registry state. Ordinary registry stability requirements apply.
+
+### Checked promises
+
+When a direct call to the bootstrap `_promise` on a positive belonging expression `v ∈ S` completes normally, Dynamic Chirp MUST retain the successful test as evidence for binding initialization, assignment and supplied argument validation in the enclosing block and its nested blocks within the same activation. Parentheses around the test preserve this rule. Operands are evaluated once in ordinary order. Both the candidate and set must be the same values at validation, and the registry state must be unchanged. Evaluate the initializer, assignment or arguments before applying the evidence.
+
+Validation MUST accept applicable evidence for the current-state test. Persistent commitments still require registry stability, and argument placement, defaults and whole-record predicates undergo their ordinary checks. A bare Boolean carries no required belonging evidence. Explicit tests execute when reached.

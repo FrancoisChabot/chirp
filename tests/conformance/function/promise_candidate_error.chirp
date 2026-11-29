@@ -1,0 +1,4 @@
+let mut n: int = 1;
+_promise(n ∈ {1});
+n = 2;
+let bad: {1} = n;

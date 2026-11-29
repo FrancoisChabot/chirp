@@ -1,0 +1,5 @@
+let T = trait(Self) {};
+let s = ~T;
+_promise(1 ∈ s);
+impl T for int {}
+let bad: s = 1;

@@ -1,0 +1,9 @@
+let base = 4;
+let single = { f() => base };
+let mixed = { f(pos x: int): int { x + base }, offset = 2, g() => 3, };
+_expect(single.f() == 4);
+_expect(mixed.f(mixed.offset) == 6);
+_expect(mixed.g() ∈ { single.f() - 1 });
+let f() => 1;
+_expect(1 ∈ { f() });
+_expect(({ f() { 1 }, }).f() == 1);

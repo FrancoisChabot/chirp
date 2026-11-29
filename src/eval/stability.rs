@@ -26,11 +26,12 @@ pub struct StabilityFrame {
 #[derive(Debug, Default, Clone)]
 pub struct StabilityTracker {
     stack: Vec<StabilityFrame>,
+    pub absence_observations: u64,
 }
 
 impl StabilityTracker {
     pub fn new() -> Self {
-        Self { stack: Vec::new() }
+        Self::default()
     }
 
     pub fn mode(&self) -> StabilityMode {
@@ -55,6 +56,7 @@ impl StabilityTracker {
     }
 
     pub fn record_open_absence(&mut self, t: &Rc<Trait>) {
+        self.absence_observations += 1;
         if let Some(top) = self.stack.last_mut() {
             top.open_absences.push(t.clone());
         }

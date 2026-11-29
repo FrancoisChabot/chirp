@@ -48,7 +48,7 @@ impl Evaluator {
                     if !is_transient {
                         self.stability.push(StabilityMode::Strict);
                     }
-                    let ok = sets::belongs(self, &val, &c, Some(stmt.span));
+                    let ok = sets::validate_belonging(self, &val, &c, Some(stmt.span));
                     if !is_transient {
                         let stab = self.stability.finish_strict(Some(stmt.span));
                         if !ok? {
@@ -173,7 +173,7 @@ impl Evaluator {
                         if !is_transient {
                             self.stability.push(StabilityMode::Strict);
                         }
-                        let ok = sets::belongs(self, &item_val, &c, Some(item.span));
+                        let ok = sets::validate_belonging(self, &item_val, &c, Some(item.span));
                         if !is_transient {
                             let stab = self.stability.finish_strict(Some(item.span));
                             if !ok? {
@@ -355,7 +355,7 @@ impl Evaluator {
                 if !is_transient {
                     self.stability.push(StabilityMode::Strict);
                 }
-                let ok = sets::belongs(self, &new_root, &constraint, Some(stmt.span));
+                let ok = sets::validate_belonging(self, &new_root, &constraint, Some(stmt.span));
                 if !is_transient {
                     let stab = self.stability.finish_strict(Some(stmt.span));
                     if !ok? {
@@ -1559,6 +1559,56 @@ impl Evaluator {
         } else {
             self.eval_value(callee)?
         };
+        if matches!(&callee.kind, ExprKind::Ident(name) if name == "_promise")
+            && matches!(&callee_val, Value::Computation(c) if matches!(c.as_ref(), crate::model::Computation::Native {id: crate::model::NativeId::ComputePromise, ..}))
+        {
+            let condition = match args {
+                CallArgs::Positional { unnamed, named }
+                    if unnamed.len() == 1 && named.is_empty() =>
+                {
+                    unnamed.first()
+                }
+                CallArgs::Named(fields) if fields.len() == 1 && fields[0].name == "cond" => {
+                    Some(&fields[0].value)
+                }
+                _ => None,
+            };
+            if let Some(Expr {
+                kind:
+                    ExprKind::Binary {
+                        op: BinaryOp::In,
+                        left,
+                        right,
+                    },
+                span: test_span,
+            }) = condition
+            {
+                let candidate = self.eval_value(left)?;
+                let set = self.eval_value(right)?;
+                let revision = self.registry.revision();
+                let observations = self.stability.absence_observations;
+                let passed = sets::belongs(self, &candidate, &set, Some(*test_span))?;
+                let stable = self.stability.absence_observations == observations;
+                let args = match args {
+                    CallArgs::Positional { .. } => ResolvedCallArgs::Positional {
+                        unnamed: vec![Value::Bool(passed)],
+                        named: BTreeMap::new(),
+                    },
+                    _ => ResolvedCallArgs::Named(BTreeMap::from([(
+                        "cond".into(),
+                        Value::Bool(passed),
+                    )])),
+                };
+                let result = call::call_callable(self, &callee_val, args, Some(span))?;
+                self.env.remember(crate::eval::env::BelongingFact {
+                    candidate,
+                    set,
+                    revision,
+                    stable,
+                });
+                return Ok(result);
+            }
+        }
         let resolved = match args {
             CallArgs::Empty => ResolvedCallArgs::Empty,
             CallArgs::Named(fields) => {

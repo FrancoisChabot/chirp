@@ -98,7 +98,7 @@ pub fn record_completion(
     // 3. Validate completed record belongs to `shape` under strict registry stability.
     let rec_val = Value::Record(Rc::new(Record(completed.clone())));
     eval.stability.push(StabilityMode::Strict);
-    let ok = sets::belongs(eval, &rec_val, &Value::Shape(Rc::new(shape.clone())), span);
+    let ok = sets::validate_shape(eval, &rec_val, shape, span);
     let stab = eval.stability.finish_strict(span);
     let passed = ok?;
     stab?;
@@ -438,7 +438,7 @@ pub fn invoke_value_direct(
             })?;
             // Check argument belongs to parameter space under Strict stability.
             eval.stability.push(StabilityMode::Strict);
-            let ok = sets::belongs(eval, &arg_record, &Value::Shape(ps), span);
+            let ok = sets::validate_shape(eval, &arg_record, &ps, span);
             let stab = eval.stability.finish_strict(span);
             if !ok? {
                 return Err(eval.trap_error(
@@ -452,7 +452,7 @@ pub fn invoke_value_direct(
         Value::Nature(nat) => {
             let space = construction_args_shape(eval, nat, span)?;
             eval.stability.push(StabilityMode::Strict);
-            let ok = sets::belongs(eval, &arg_record, &Value::Shape(Rc::new(space)), span);
+            let ok = sets::validate_shape(eval, &arg_record, &space, span);
             let stab = eval.stability.finish_strict(span);
             if !ok? {
                 return Err(eval.trap_error(
@@ -480,7 +480,7 @@ pub fn invoke_value_direct(
             };
             let (ps, _) = resolve_callable_params(eval, other, span)?;
             eval.stability.push(StabilityMode::Strict);
-            let ok = sets::belongs(eval, &arg_record, &Value::Shape(ps), span);
+            let ok = sets::validate_shape(eval, &arg_record, &ps, span);
             let stab = eval.stability.finish_strict(span);
             if !ok? {
                 return Err(eval.trap_error(

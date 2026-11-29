@@ -34,14 +34,14 @@ Consequently, polymorphic *callables* cannot express return *constraints* that d
 ## Open questions
 
 - **`result_space(P)` bounding over non-singleton `P`:** For a singleton argument *set* `{args}`, `R(args)` yields the exact dependent *constraint*; for a general *subset* `P`, specify when implementations MAY approximate with `_any` vs. any minimum bounding rules (e.g., constant-folding or unioning over finite `P`).
-- **Dependent *signature* belonging proof floor:** Beyond recognizing identical dependent `R` *computations* (and fixed-vs-fixed inclusion under [Dynamic Runtime Proofs](dynamic_runtime_proofs.md)), what minimum proof floor—if any—should Dynamic Chirp require for dependent *signatures*?
+- **Dependent *signature* belonging proof floor:** Beyond recognizing identical dependent `R` *computations* (and fixed-vs-fixed inclusion under [Dynamic Runtime Proofs](../spec/02_exec_model.md#minimum-dynamic-proofs)), what minimum proof floor—if any—should Dynamic Chirp require for dependent *signatures*?
 - **Static Chirp checking:** What proof obligations apply when verifying a dependent result *constraint* in Static Chirp, especially when `R` depends on a *nature* or *set* parameter `T`?
 
 ## Dependencies
 
 - **Upstream:**
   - [Explicit Positional Arguments](explicit_positional_arguments.md) — signatures, lambdas, and `_make_signature` gain `pos` / `order`, which dependent result constraints must compose with.
-  - [Dynamic Runtime Proofs](dynamic_runtime_proofs.md) — establishes the baseline signature-belonging proof floor that dependent result constraints must extend.
+  - [Dynamic Runtime Proofs](../spec/02_exec_model.md#minimum-dynamic-proofs) — establishes the baseline signature-belonging proof floor that dependent result constraints must extend.
   - [Unified Single-Nature Sequences](unified_sequences.md) — optional target for tighter return constraints on generic sequence helpers (e.g., `empty` or `push`).
 - **Downstream:**
   - [Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md) — optional enabler for tight Static Chirp return constraints when dispatching trait methods returning `Self` on trait-constrained values.

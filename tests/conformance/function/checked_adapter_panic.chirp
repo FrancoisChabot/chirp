@@ -1,0 +1,8 @@
+let byte = { n: int | 0 <= n && n <= 7 };
+let increment(n: byte): int => n + 1;
+let adapter(n: u8): int {
+    _promise((n ∈ byte));
+    increment(n=n)
+}
+let cb: fn((n: u8) -> int) = adapter;
+cb(n=8);

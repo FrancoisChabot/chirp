@@ -108,6 +108,10 @@ A destructuring declaration `let <destructure-modifiers> { item_1, ..., item_n }
 - Evaluate `expr` in a value context, yielding `v`. `v` MUST be either a *record* or *struct-value* possessing every `src_i`, or an *enum-definition* declaring every symbol `src_i`. Unmentioned fields, members, or symbols are ignored.
 - For each item in source order, initialize `local_i` with `v.src_i` under the ordinary `let` *binding* rules, applying any `pub`/`final` modifiers to every introduced *binding* and per-item `mut` to that item.
 
+### Callable entries in record literals
+
+Within a record literal, `name(params) [: R] body` denotes the field initializer `name = fn(params) [: R] body` with ordinary lambda capture and evaluation in field order. A function body following the parameter list and optional result constraint identifies a callable entry. A call expression in an enumerated set, such as `{ f() }`, evaluates the call. Both a single callable entry and a trailing comma are permitted.
+
 ### Functional record update
 
 A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) evaluates `base` in a value context—which MUST yield a *record* or *struct-value* `b` (`b ∈ has {}`)—then evaluates `e1`, ..., `en` in source order with pairwise distinct keys `k1`, ..., `kn`, and yields a *record* containing every field or member of `b` with each `ki = vi` replacing `b`'s entry for `ki` if present or adding it if absent.

@@ -1,6 +1,6 @@
 mod common;
 
-use chirp::{EngineConfig, TrapKind};
+use chirp::EngineConfig;
 use common::{expect_core_error, run_core_stdout, run_core_with_config};
 
 #[test]
@@ -283,13 +283,18 @@ fn set_comparisons_mandatory_floor_with_zero_budget() {
     res.expect("mandatory floor must succeed even with proof_budget = 0");
     assert_eq!(stdout, "true\ntrue\nfalse\n");
 
-    // Non-floor internal comparison fails when budget = 0
-    let (res2, _) = run_core_with_config("(fn(x: int) => 0) ∈ fn((x: 0..=10) -> {0});", cfg);
-    assert_eq!(res2.unwrap_err().kind, TrapKind::Error);
-
-    // With normal budget, `0..=10 ⊆ int` succeeds via signature belonging, while genuinely undecided comparison traps!
-    let out = run_core_stdout("_print((fn(x: int) => 0) ∈ fn((x: 0..=10) -> int));");
-    assert_eq!(out, "true\n");
+    let (result, output) = run_core_with_config(
+        r#"
+        _print((fn(x: int) => 0) ∈ fn((x: 0..=10) -> int));
+        _print((fn(pos x: {1, 2, 3}, extra: int = 0): int => x) ∈ fn((pos x: 1..=3) -> int));
+        _print((fn(x: {1, 3}) => 0) ∈ fn((x: 1..=3)));
+        _print((fn(x: {}) => 0) ∈ fn((x: 2..1)));
+        _print((fn(x: >=0) => 0) ∈ fn((x: >=1)));
+        "#,
+        cfg,
+    );
+    result.unwrap();
+    assert_eq!(output, "true\ntrue\nfalse\ntrue\ntrue\n");
 
     expect_core_error(
         r#"
@@ -618,4 +623,21 @@ fn enum_label_sets_and_set_only_match_selectors() {
         };
         "#,
     );
+}
+
+#[test]
+fn integer_proofs_compose_with_sequence_constraints_at_zero_budget() {
+    let cfg = EngineConfig {
+        proof_budget: 0,
+        ..Default::default()
+    };
+    let (result, output) = common::run_with_config(
+        r#"
+        _print((fn(x: _seq_of(int)) => 0) ∈ fn((x: has [1..=3, {5}]) -> int));
+        _print((fn(x: _seq_of(>=0)) => 0) ∈ fn((x: _seq_of(1..=3)) -> int));
+    "#,
+        cfg,
+    );
+    result.unwrap();
+    assert_eq!(output, "true\ntrue\n");
 }

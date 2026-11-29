@@ -13,6 +13,20 @@ pub struct Binding {
     pub is_pub: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct BelongingFact {
+    pub candidate: Value,
+    pub set: Value,
+    pub revision: (usize, usize, usize, bool),
+    pub stable: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+struct Scope {
+    bindings: HashMap<String, Binding>,
+    facts: Vec<BelongingFact>,
+}
+
 /// Lexical scope stack with isolated invocation frames.
 ///
 /// Each invocation frame has its own block scope stack so outer `mut` bindings
@@ -22,7 +36,7 @@ pub struct Env {
     /// Global public bindings promoted from bootstrap.
     pub globals: HashMap<String, Binding>,
     /// Stack of invocation frames; each frame is a stack of lexical block scopes.
-    frames: Vec<Vec<HashMap<String, Binding>>>,
+    frames: Vec<Vec<Scope>>,
 }
 
 impl Env {
@@ -30,12 +44,12 @@ impl Env {
         Self {
             globals: HashMap::new(),
             // Start with one top-level frame containing one module scope.
-            frames: vec![vec![HashMap::new()]],
+            frames: vec![vec![Scope::default()]],
         }
     }
 
     pub fn push_frame(&mut self) {
-        self.frames.push(vec![HashMap::new()]);
+        self.frames.push(vec![Scope::default()]);
     }
 
     pub fn pop_frame(&mut self) {
@@ -44,7 +58,7 @@ impl Env {
 
     pub fn push_block(&mut self) {
         if let Some(frame) = self.frames.last_mut() {
-            frame.push(HashMap::new());
+            frame.push(Scope::default());
         }
     }
 
@@ -54,10 +68,31 @@ impl Env {
         }
     }
 
+    pub fn remember(&mut self, fact: BelongingFact) {
+        let scope = self.frames.last_mut().unwrap().last_mut().unwrap();
+        scope.facts.retain(|f| f.revision == fact.revision);
+        if !scope.facts.iter().any(|f| {
+            (f.stable || !fact.stable)
+                && crate::model::same(&f.candidate, &fact.candidate)
+                && crate::model::same(&f.set, &fact.set)
+        }) {
+            scope.facts.push(fact);
+        }
+    }
+
+    pub fn facts(&self) -> impl Iterator<Item = &BelongingFact> {
+        self.frames
+            .last()
+            .into_iter()
+            .flatten()
+            .rev()
+            .flat_map(|scope| &scope.facts)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Binding> {
         if let Some(frame) = self.frames.last() {
             for scope in frame.iter().rev() {
-                if let Some(b) = scope.get(name) {
+                if let Some(b) = scope.bindings.get(name) {
                     return Some(b);
                 }
             }
@@ -69,7 +104,7 @@ impl Env {
     pub fn is_final_in_scope(&self, name: &str) -> bool {
         if let Some(frame) = self.frames.last() {
             for scope in frame.iter().rev() {
-                if let Some(b) = scope.get(name) {
+                if let Some(b) = scope.bindings.get(name) {
                     if b.is_final {
                         return true;
                     }
@@ -103,7 +138,7 @@ impl Env {
             .last_mut()
             .expect("Env always has an active frame");
         let scope = frame.last_mut().expect("frame always has a block scope");
-        scope.insert(name, binding);
+        scope.bindings.insert(name, binding);
         Ok(())
     }
 
@@ -114,14 +149,14 @@ impl Env {
             .last_mut()
             .expect("Env always has an active frame");
         let scope = frame.last_mut().expect("frame always has a block scope");
-        scope.insert(name, binding);
+        scope.bindings.insert(name, binding);
     }
 
     /// Looks up a mutable binding in the current frame for reassignment and returns its current constraint.
     pub fn find_mut_constraint(&self, name: &str, span: Option<Span>) -> Result<Value, Trap> {
         if let Some(frame) = self.frames.last() {
             for scope in frame.iter().rev() {
-                if let Some(b) = scope.get(name) {
+                if let Some(b) = scope.bindings.get(name) {
                     if !b.is_mut {
                         return Err(Trap::error(
                             format!("cannot reassign immutable binding `{name}`"),
@@ -149,7 +184,7 @@ impl Env {
     ) -> Result<(), Trap> {
         if let Some(frame) = self.frames.last_mut() {
             for scope in frame.iter_mut().rev() {
-                if let Some(b) = scope.get_mut(name) {
+                if let Some(b) = scope.bindings.get_mut(name) {
                     if !b.is_mut {
                         return Err(Trap::error(
                             format!("cannot reassign immutable binding `{name}`"),
@@ -169,7 +204,7 @@ impl Env {
         let mut out = HashMap::new();
         if let Some(frame) = self.frames.last() {
             if let Some(root) = frame.first() {
-                for (k, v) in root {
+                for (k, v) in &root.bindings {
                     if v.is_pub {
                         out.insert(k.clone(), v.clone());
                     }

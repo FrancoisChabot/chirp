@@ -1119,3 +1119,36 @@ fn leading_unnamed_args_and_pipe_operator() {
     assert_parse_fails("x |> f(...r);");
     assert_parse_fails("x |> f(...r, k=v);");
 }
+
+#[test]
+fn literal_escapes_decode_in_both_delimiters() {
+    for (escape, value) in [
+        (r"\n", '\n'),
+        (r"\r", '\r'),
+        (r"\t", '\t'),
+        (r"\\", '\\'),
+        (r"\'", '\''),
+        (r#"\""#, '"'),
+        (r"\0", '\0'),
+        (r"\u{10ffff}", '\u{10ffff}'),
+    ] {
+        let source = format!("'{escape}' \"{escape}\"");
+        let mut sources = SourceMap::new();
+        let id = sources.add_file("escapes", None, &source);
+        let tokens = lex(id, &source).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Char(value));
+        assert_eq!(tokens[1].kind, TokenKind::String(value.to_string()));
+    }
+    for escape in [
+        r"\u{}",
+        r"\u{1234567}",
+        r"\u{D800}",
+        r"\u{110000}",
+        r"\x41",
+        r"\u{g}",
+        r"\q",
+    ] {
+        assert_parse_fails(&format!("'{escape}';"));
+        assert_parse_fails(&format!("\"{escape}\";"));
+    }
+}

@@ -4025,6 +4025,30 @@ pub fn check_signature_belongs(
         }
     }
 
+    // An enforced annotation bounds every normally returned value. Identity
+    // holds even across registry extensions, including for an open trait.
+    if let Value::Computation(comp) = candidate {
+        if let Some(declared) = comp.result_constraint() {
+            let invariant = |v: &Value| match v {
+                Value::Nature(_) | Value::EnumeratedSet(_) => true,
+                Value::RangeSet(range) => {
+                    matches!(range.bound_nature(), Nature::Int | Nature::Char)
+                }
+                _ => false,
+            };
+            if same(&declared, res_constraint)
+                || ((is_pure(eval, candidate)
+                    || (invariant(&declared) && invariant(res_constraint)))
+                    && matches!(
+                        sets::try_subset(eval, &declared, res_constraint, eval.config.proof_budget, span),
+                        Ok(Some(true))
+                    ))
+            {
+                return Ok(true);
+            }
+        }
+    }
+
     // Build completed input shape for `result_space`
     let mut completed_fields = cs.input.fields.clone();
     for (k, dv) in &cand_pd.0 {

@@ -276,6 +276,55 @@ fn belongs_shape(
     sh: &Shape,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
+    check_shape(eval, candidate, sh, span, false)
+}
+
+pub fn validate_belonging(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    set: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let revision = eval.registry.revision();
+    let transient = eval.stability.mode() == StabilityMode::TransientPredicate;
+    if let Some(fact) = eval.env.facts().find(|f| {
+        f.revision == revision
+            && (f.stable || transient)
+            && same(&f.candidate, candidate)
+            && same(&f.set, set)
+    }) {
+        // A transient binding can use current-state evidence. Preserve its
+        // dependency if this validation itself runs inside a promised test.
+        if !fact.stable {
+            eval.stability.absence_observations += 1;
+        }
+        return Ok(true);
+    }
+    // A current-state fact with an observed open absence still needs the
+    // ordinary strict stability check before making a persistent commitment.
+    belongs(eval, candidate, set, span)
+}
+
+/// Validate completed arguments with the ordinary shape nesting limit.
+pub fn validate_shape(eval: &mut Evaluator, candidate: &Value, sh: &Shape, span: Option<Span>) -> Result<bool, Signal> {
+    if eval.belongs_depth > eval.config.max_call_depth {
+        return Err(eval.trap_error(
+            "maximum belonging evaluation depth exceeded (possible non-terminating predicate set)", span,
+        ));
+    }
+    eval.belongs_depth += 1;
+    let result = check_shape(eval, candidate, sh, span, true);
+    eval.belongs_depth -= 1;
+    result
+}
+
+fn check_shape(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    sh: &Shape,
+    span: Option<Span>,
+    validate_fields: bool,
+) -> Result<bool, Signal> {
     // Step 1: candidate must be a Record or StructValue.
     let get_field = |name: &str| -> Option<&Value> {
         match candidate {
@@ -309,7 +358,12 @@ fn belongs_shape(
         // Step 3: test declared fields in canonical lexicographical order (`BTreeMap`).
         for (key, constraint) in &sh.fields {
             let val = get_field(key).unwrap();
-            if !belongs(eval, val, constraint, span)? {
+            let check = if validate_fields {
+                validate_belonging
+            } else {
+                belongs
+            };
+            if !check(eval, val, constraint, span)? {
                 return Ok(false);
             }
         }
@@ -1748,6 +1802,90 @@ pub fn try_subset(
         return Ok(Some(sa.0.iter().all(|elem| sb.contains(elem))));
     }
 
+    // Integer bounds and finite entries decide inclusion independently of the proof budget.
+    let integer_set = |v: &Value| match v {
+        Value::Nature(Nature::Int) => true,
+        Value::RangeSet(r) => matches!(r.bound_nature(), Nature::Int),
+        Value::EnumeratedSet(e) => e.0.iter().all(|x| matches!(x, Value::Int(_))),
+        _ => false,
+    };
+    if integer_set(a) && integer_set(b) {
+        let answer = match (a, b) {
+            (_, Value::Nature(Nature::Int)) => true,
+            (Value::Nature(Nature::Int), _) => false,
+            (Value::EnumeratedSet(e), _) => {
+                for elem in &e.0 {
+                    if !belongs(eval, elem, b, span)? {
+                        return Ok(Some(false));
+                    }
+                }
+                true
+            }
+            (Value::RangeSet(r), Value::RangeSet(other)) => {
+                return range_subset_range(eval, r, other, span);
+            }
+            (Value::RangeSet(r), Value::EnumeratedSet(e)) => {
+                let Some(len) = small_range_len(r, e.0.len()) else {
+                    return Ok(Some(false));
+                };
+                let mut covered = 0;
+                for elem in &e.0 {
+                    if belongs(eval, elem, a, span)? {
+                        covered += 1;
+                    }
+                }
+                covered == len
+            }
+            _ => unreachable!(),
+        };
+        return Ok(Some(answer));
+    }
+
+    // TupleShape `a` vs TupleShape `b`, `_seq`, or `_seq_of(D)`
+    if let Value::TupleShape(ta) = a {
+        if let Some(ans) = try_subset_tuple_shape(eval, ta, b, budget.saturating_sub(1), span)? {
+            return Ok(Some(ans));
+        }
+    }
+
+    // `_seq_of(A)` vs `_seq`, `_seq_of(B)`, or `{[]}`/`has []` when `A` is empty
+    if let Value::SeqOfSet(sa) = a {
+        if matches!(b, Value::Nature(Nature::Seq)) {
+            return Ok(Some(true));
+        }
+        if let Value::SeqOfSet(sb) = b {
+            if try_subset(eval, &sa.0, &sb.0, budget.saturating_sub(1), span)? == Some(true) {
+                return Ok(Some(true));
+            }
+        }
+        if sa.0.is_empty_enumerated_set() {
+            let empty = Value::Seq(Rc::from(Vec::new()));
+            return Ok(Some(belongs(eval, &empty, b, span)?));
+        }
+    }
+
+    // `_seq` vs `_seq_of(D)` whenever `_any ⊆ D`
+    if let (Value::Nature(Nature::Seq), Value::SeqOfSet(db)) = (a, b) {
+        if try_subset(
+            eval,
+            &Value::UniversalSet,
+            &db.0,
+            budget.saturating_sub(1),
+            span,
+        )? == Some(true)
+        {
+            return Ok(Some(true));
+        }
+    }
+
+    // Bool vs EnumeratedSet / Bool
+    if matches!(a, Value::Nature(Nature::Bool)) {
+        if let Value::EnumeratedSet(sb) = b {
+            return Ok(Some(
+                sb.contains(&Value::Bool(true)) && sb.contains(&Value::Bool(false)),
+            ));
+        }
+    }
     if budget == 0 {
         return Ok(None);
     }
@@ -1764,14 +1902,6 @@ pub fn try_subset(
         }
     }
 
-    // Bool vs EnumeratedSet / Bool
-    if matches!(a, Value::Nature(Nature::Bool)) {
-        if let Value::EnumeratedSet(sb) = b {
-            return Ok(Some(
-                sb.contains(&Value::Bool(true)) && sb.contains(&Value::Bool(false)),
-            ));
-        }
-    }
     if let (Value::Nature(Nature::Bool), _) = (a, b) {
         let t = belongs(eval, &Value::Bool(true), b, span)?;
         let f = belongs(eval, &Value::Bool(false), b, span)?;
@@ -1899,36 +2029,6 @@ pub fn try_subset(
     // Shape `a` vs Shape `b`
     if let (Value::Shape(sa), Value::Shape(sb)) = (a, b) {
         if shape_subset_shape(eval, sa, sb, budget - 1, span)? == Some(true) {
-            return Ok(Some(true));
-        }
-    }
-
-    // TupleShape `a` vs TupleShape `b`, `_seq`, or `_seq_of(D)`
-    if let Value::TupleShape(ta) = a {
-        if let Some(ans) = try_subset_tuple_shape(eval, ta, b, budget - 1, span)? {
-            return Ok(Some(ans));
-        }
-    }
-
-    // `_seq_of(A)` vs `_seq`, `_seq_of(B)`, or `{[]}`/`has []` when `A` is empty
-    if let Value::SeqOfSet(sa) = a {
-        if matches!(b, Value::Nature(Nature::Seq)) {
-            return Ok(Some(true));
-        }
-        if let Value::SeqOfSet(sb) = b {
-            if try_subset(eval, &sa.0, &sb.0, budget - 1, span)? == Some(true) {
-                return Ok(Some(true));
-            }
-        }
-        if sa.0.is_empty_enumerated_set() {
-            let empty = Value::Seq(Rc::from(Vec::new()));
-            return Ok(Some(belongs(eval, &empty, b, span)?));
-        }
-    }
-
-    // `_seq` vs `_seq_of(D)` whenever `_any ⊆ D`
-    if let (Value::Nature(Nature::Seq), Value::SeqOfSet(db)) = (a, b) {
-        if try_subset(eval, &Value::UniversalSet, &db.0, budget - 1, span)? == Some(true) {
             return Ok(Some(true));
         }
     }
