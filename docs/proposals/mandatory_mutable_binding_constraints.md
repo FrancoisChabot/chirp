@@ -27,7 +27,7 @@ total += 1;
 
 ## Adoption
 
-This rule supersedes the earlier mutable-binding inference section of [Dynamic Runtime Proofs](dynamic_runtime_proofs.md#minimum-runtime-proofs), whose minimum runtime proofs stand independently. On adoption, update the declaration rules, grammar, guide, interpreter, and conformance cases. Migrate unannotated mutable bindings by choosing a constraint for the values they may hold across all assignments.
+This rule supersedes the earlier mutable-binding inference section of [Dynamic Runtime Proofs](dynamic_runtime_proofs.md#minimum-runtime-proofs), whose minimum runtime proofs stand independently. On adoption, update the declaration rules, grammar, guide, interpreter, and conformance cases, and retire the `singleton-mut-constraint` warning pass and its test suite ([singleton_mut_constraint_tests.rs](../../tests/singleton_mut_constraint_tests.rs)), which only applied to unannotated `mut` bindings. Migrate unannotated mutable bindings by choosing a constraint for the values they may hold across all assignments. (Combining `pub` with per-item `mut` in destructuring, such as `let pub { mut x: int } = expr;`, is disallowed alongside `pub mut` under [Module Model, `_import`, and Declaration Modifiers](modules_and_declaration_modifiers.md#module-values-caching-and-modifiers).)
 
 ## Dependencies
 

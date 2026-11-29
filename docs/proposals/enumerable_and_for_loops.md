@@ -3,7 +3,7 @@ STATUS: Draft
 # Proposal: Enumerable Protocol and `for` Loops
 
 > [!Note]
-> This is a placeholder proposal recording an open specification gap. The mechanism and interface details remain open.
+> This draft establishes the proposed direction for nature-level `_Enumerable`, cursor iteration, and `for` loops. The remaining syntax, ordering, and cursor open questions are listed below.
 
 ## Problem
 
@@ -25,13 +25,14 @@ STATUS: Draft
   - `can_enumerate(pos self: Self) -> bool`: a *pure* *predicate* (respecting *sameness*) indicating whether this specific *value* can be enumerated (e.g., `true` for `0..10`, `false` for `<=10` or unenumerable *composed sets*/*ranges*).
   - `start(pos self: Self)`: a *pure* *value producer* (required when `can_enumerate(self)` is `true`) yielding an initial cursor whose *nature* implements `_Dereferenceable` and a cursor-advance *trait* (`_Cursor`, providing `next(pos self: Self) -> Self` when `can_deref(self)` is `true`, matching [std/string.chirp](../../lib/chirp/std/string.chirp)'s `Iter`).
   - Value-level enumerability is then a *set* built on top of the *trait* (`_is_enumerable(v)` checks `v ∈ _Enumerable && _Enumerable[_nature_of(v)].can_enumerate(v)`), with the same positive-presence [registry stability](../spec/02_exec_model.md#registry-stability-of-dereference-sets) behavior as `@S` (no need to seal `_Enumerable`).
-- **Loop desugaring and *constraint* derivation:** `for (x ∈ source) { body }` requires `source` to satisfy `can_enumerate`, starts a cursor `cur`, and loops while `cur ∈ @_any`, binding `x = *cur` and advancing via `cur = next(cur)`.
+- **Loop syntax (`in` vs. `∈`):** Introduce the reserved keyword `in` for iterating ordered / non-set `_Enumerable` collections (`for (x in xs)` on `_seq`, `string`, user collections), keeping `∈` strictly for `_Set` belonging (`for (x ∈ S)` requires `S ∈ _Set`). Update [Appendix A](../spec/appendix_a_lexical.md) and [Appendix B](../spec/appendix_b_grammar.bnf) accordingly.
+- **Loop desugaring and *constraint* derivation:** `for (x in source) { body }` (and `for (x ∈ S) { body }`, which additionally requires `S ∈ _Set`) requires the source to satisfy `can_enumerate`, starts a cursor `cur`, and loops while `cur ∈ @_any`, binding `x = *cur` and advancing via `cur = _Cursor[_nature_of(cur)].next(cur)` (or `cur = _Cursor.next(cur)` if [Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md) is adopted).
   - Because `deref` is a *callable*, its `result_space` over `@_any` supplies `x`'s *constraint* without requiring [Parameter-Dependent Result Constraints](dependent_result_constraints.md). For `_Set` *natures* implementing `_Enumerable`, an **obligation** that every yielded `*cur` *belongs* to `source` allows tightening `x`'s *constraint* to `source`.
 - **No global `_Orderable` magic in `for`:** Each implementing *nature*'s `_Enumerable` implementation defines its own iteration order (e.g., index order for `_seq` and `string`, ascending step order for ranges) rather than baking a global "`_Orderable` if possible" rule into `for` itself.
 
 ## Open questions
 
-- **Sets vs. non-set collections in `for`:** Should `for (x ∈ source)` accept both *sets* and ordered non-set collections (`_seq`, `string`, user collections)—possibly choosing between `∈` and `in` for non-sets—or should `for (x ∈ S)` strictly require `S ∈ _Set` (using index or iterator ranges such as `0.._seq_len(xs)` and `begin(s)..end(s)` for sequences)?
+- **`in` on `_Set` sources:** Confirm whether `for (x in S)` also accepts `_Enumerable` `_Set` values (as the uniform iteration form) while `for (x ∈ S)` specifically asserts `S ∈ _Set`, or whether `in` and `∈` partition non-set vs. set sources.
 - **Enumerated-set and composed-set order:** For `_enumerated_set` (e.g. `{3, 1, 2}`) and *composed sets* (e.g. `A ∪ B`, `(0..10) ∩ P`), should iteration order be unspecified (with an explicit `sorted(s)` helper when `_Orderable` order is desired), or should homogeneous `_Orderable` enumerated sets sort within `_enumerated_set`'s own `_Enumerable` implementation?
 - **Cursor trait naming and finiteness:** Confirm the exact name and operations of `_Cursor` (e.g., `next` returning a new cursor vs. combined step) and how `_is_finite` connects to `_Enumerable` (e.g., whether finiteness is a separate predicate on `_Enumerable` or an independent query).
 

@@ -3,7 +3,7 @@ STATUS: Draft
 # Proposal: Parameter-Dependent Result Constraints
 
 > [!Note]
-> This is a placeholder proposal recording an open specification gap. The scoping, signature, and static-analysis rules remain open.
+> This draft establishes the proposed direction for parameter-dependent result constraints. The remaining bounding, proof-floor, and Static Chirp open questions are listed below.
 
 ## Problem
 
@@ -22,8 +22,9 @@ Consequently, polymorphic *callables* cannot express return *constraints* that d
 
 ## Proposed direction
 
+- **Scoping and shadowing:** Declared parameter identifiers are unconditionally in scope inside `: R` and `-> R`, shadowing any outer *binding* of the same name (updating [02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)). If a result *constraint* needs an outer *binding* that shares a parameter's name, rename the inner parameter.
 - **Two-case result *constraint* (mirroring *shapes*):** Represent an optional *result constraint* on *signatures* and *computations* as either:
-  - **Fixed (`Set`):** When `R` references no declared parameter identifier, evaluate `R` once at formation time in the surrounding scope and store the resulting *set* *value*. This preserves 100% of existing formation behavior ([02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)), structural *signature* *sameness* (`fn((x: int) -> int) == fn((x: int) -> int)` remains `true`), and `_make_signature(input, result, order=[])` compatibility.
+  - **Fixed (`Set`):** When `R` references no declared parameter identifier (under the shadowing rule above), evaluate `R` once at formation time in the surrounding scope and store the resulting *set* *value*. This preserves existing formation behavior ([02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)), structural *signature* *sameness* (`fn((x: int) -> int) == fn((x: int) -> int)` remains `true`), and `_make_signature(input, result, order=[])` compatibility.
   - **Dependent (`Computation`):** When `R` references one or more declared parameters, form `R` as a *pure* *computation* over the *input shape* that MUST yield a `_Set` on normal completion. *Signature* *sameness* compares dependent `R` by *computation* *sameness* (origin and components), mirroring how *shapes* handle optional *whole-record predicates* ([01_data_model.md](../spec/01_data_model.md#shapes)). A fixed `R` and a dependent `R` are never the *same* *signature* (though they may be *coextensive*).
 - **Evaluation timing:** Dependent `R` MUST be *pure* and is evaluated **after** the body completes normally (in `R_return`), testing `yielded_value ∈ R(args)` in `R_return` (matching [02_exec_model.md](../spec/02_exec_model.md#effectful-invocations-and-captures-across-registry-states)). If the body diverges or **panics**, `R` does not run; if `R(args)` diverges, **panics**, or yields a non-`_Set`, that outcome propagates.
 - **Computations carry a *signature* as a component:** Unify the declared interface of a *computation* (`input_shape`, `param_order`, and optional `result_constraint`) into a single *signature* component stored on every *computation* (using a procedure *signature* when `: R` is omitted), kept alongside `param_defaults` and distinct from the analyzer's inferred `result_space`.

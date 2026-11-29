@@ -22,6 +22,7 @@ Retire both the per-arity `_tuple(n)` *nature* family and the separate undocumen
 
 - Every sequence literal `[v0, …, v_{n-1}]` (including `[]`) is a *value* of *nature* `_seq`.
 - **Sameness:** Two `_seq` *values* are the *same* if and only if they have the same length and their elements at each index are pairwise the *same*.
+- **Length (`_seq_len`):** Expose a built-in *pure* *value producer* `_seq_len(s: _seq): int` in bootstrap (with result in `>=0`, marking `s` as `pos` once [Explicit Positional Arguments](explicit_positional_arguments.md) is adopted) returning the number of elements in `s`.
 - **Indexing:** `_seq` has a single built-in `_Indexable` *implementation* (replacing both tuple and list indexing implementations) where `can_index(self, index)` holds if and only if `index ∈ int && 0 <= index && index < _seq_len(self)`. Consequently, negative or out-of-bounds indices yield `false` from `can_index` and raise an **error** on `seq[i]` under [Evaluating dereference and indexing](../spec/02_exec_model.md#evaluating-dereference-and-indexing).
 - **Indexed path updates (`xs[i] = v`):** [Path assignment](../spec/02_exec_model.md#path-assignment-and-compound-assignment) extends to allow `[idx]` path segments on `_seq` *values* rooted at a `mut` *binding*: validate `can_index`, reconstruct a new `_seq` with element `idx` replaced bottom-up, and re-validate the root *binding*'s *constraint* (preserving value-oriented mutation with no aliasing).
 - **Bootstrap migration:** Migrate `_mint_finite`'s result struct from `values: _list` to `values: _seq` (optionally with invariant `| values ∈ _seq_of(nature)`).
@@ -40,9 +41,9 @@ Introduce a built-in *pure* *value producer* `_seq_of(elem: _Set)` in bootstrap 
 
 ## Open questions
 
-- **Core sequence operations:** What is the minimal bootstrap primitive set on `_seq` (e.g., `_seq_len`, append/concatenation, slicing) versus standard-library helpers (`std/seq` / `std/vec`), and how does sequence slicing share the range introspection model with `std/string`'s `slice_range`?
-- **Length constraints:** Beyond predicate sets (`{ s: _seq_of(int) | _seq_len(s) ∈ 3..=4 }`), should length-bounded sequence constraints have dedicated constructor or surface syntax so Static Chirp can recognize fixed/bounded lengths easily?
-- **Extensible indexed updates:** Beyond built-in `_seq` support for `xs[i] = v`, should user-defined *natures* be able to opt into indexed path updates via a trait, and what ergonomic helpers (`push` / `pop` / concatenation) should live in `std`?
+- **Additional sequence operations:** Beyond `_seq_len` and `_Indexable`, what additional bootstrap primitives on `_seq` (e.g., append/concatenation, slicing) versus standard-library helpers (`std/seq` / `std/vec`) are needed, and how does sequence slicing share the range introspection model with `std/string`'s `slice_range`?
+- **Future length constraints:** For now, `_seq_of(elem)` takes only the element *constraint* and length bounds use predicate sets (`{ s: _seq_of(int) | _seq_len(s) ∈ 3..=4 }`). Whether length-bounded sequence constraints should later gain a dedicated constructor or surface syntax remains deferred.
+- **Future extensible indexed updates:** For now, indexed path updates (`xs[i] = v`) apply strictly to `_seq` (leaving `_Indexable` untouched). Whether user-defined *natures* should later opt into indexed path updates via a trait, and what ergonomic helpers (`push` / `pop` / concatenation) should live in `std`, remain deferred.
 
 ## Dependencies
 

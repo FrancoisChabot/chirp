@@ -36,6 +36,9 @@ The initial proof floor covers a direct call to the bootstrap `_promise` intrins
 
 An implementation can retain the tested values and the registry revision in the current activation. The validator looks up the fact after evaluating the initializer, assignment expression, or call arguments, since those expressions can change which values or registry state reach validation.
 
+> [!Note]
+> The initial proof floor intentionally covers only a single direct positive belonging test `_promise(v ∈ S)`. Callers checking multiple constraints (such as `a ∈ A` and `b ∈ B`) can issue separate `_promise(...)` calls; compound Boolean predicates remain outside the v0.1 floor.
+
 ## Adoption
 
 Adopt alongside the signature proof floor in [Dynamic Runtime Proofs](dynamic_runtime_proofs.md#minimum-runtime-proofs). Add the Dynamic rule to [Establishing facts](../spec/02_exec_model.md#establishing-facts), document the adapter in the guide, and wire successful promise checks into the interpreter's validation paths.

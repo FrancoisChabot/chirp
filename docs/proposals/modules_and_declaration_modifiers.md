@@ -3,7 +3,7 @@ STATUS: Draft
 # Proposal: Module Model, `_import`, and Declaration Modifiers
 
 > [!Note]
-> This is a placeholder proposal recording an open specification gap. The module representation and scoping rules remain open.
+> This draft establishes the proposed direction for module values, declaration modifiers, and cross-module trait authority. The remaining open questions are listed below.
 
 ## Problem
 
@@ -25,13 +25,13 @@ Several foundational sections of [03_core_language.md](../spec/03_core_language.
 ### Module values, caching, and modifiers
 
 - **Plain `_record` module values:** `_import` yields a plain `_record` mapping each `pub` binding identifier of the imported module to its *value*. Destructuring (`let { Iter, begin } = _import("std/string");`), structural *shape* constraints (`has { ... }`), and *sameness* (`==`) work directly without introducing a dedicated module *nature*.
-- **No `pub mut`:** `pub mut` is an **error**, keeping module exports strictly value-oriented (consistent with capture-by-value). Private top-level `mut` *bindings* remain permitted within a module for initialization and staging.
+- **No `pub mut` (including destructuring):** `pub mut` is an **error**, including combining `pub` with per-item `mut` in a destructuring declaration (`let pub { mut x: int } = expr;`, closing the current `<destructure-modifiers>` + `<item-mut>` gap in [Appendix B](../spec/appendix_b_grammar.bnf)). This keeps module exports strictly value-oriented (consistent with capture-by-value). Private top-level `mut` *bindings* remain permitted within a module for initialization and staging.
 - **Once-per-environment caching and cycles:** Each canonical module is evaluated at most once per execution environment and its resulting `_record` is cached; subsequent imports return the cached `_record` with no *side-effect*. Failed module evaluation is not cached. Cyclic `_import` dependencies are an **error**.
 - **`final` as lexical unshadowability:** `final` prevents shadowing the binding in its declaring scope and all nested scopes within the module (and globally for privileged bootstrap `pub final` *bindings* such as `true`, `false`, and `int`). Because normal `_import` yields a `_record` of *values*, `final` does not impose shadowing restrictions on importers.
 
 ### Trait registration, exclusion, and sealing across modules
 
-- **Origin module attribution:** Every *origin* (syntactic definition site or `_mint_origin()` call) records the module in which it was created; privileged bootstrap modules own all built-in *traits* and *natures*.
+- **Origin module attribution (committed direction):** Every *origin* (syntactic definition site or `_mint_origin()` call) records the module in which it was created; privileged bootstrap modules own all built-in *traits* and *natures*.
 - **Orphan rule for `_implement`, `impl`, and `_exclude`:** A module MAY register an *implementation* (`_implement` / `impl`) or an [exclusion](../spec/02_exec_model.md#exclusion) (`_exclude`) for a `(trait, nature)` pair if the *trait* or the *nature* originates in that module. Acting on a pair for which both originate elsewhere is an **error**.
   - Determine the acting module from the lexical site that calls `_implement` / `_exclude` or evaluates `impl`. An exported staging helper uses the module in which its registration code is defined. For a *trait* or *nature* produced by a parameterized factory, use the module of its defining *origin*. Imports, re-exports, and calls to the factory from another module leave that *origin* unchanged.
   - The [registry's conflict rule](../spec/02_exec_model.md#registration) applies even when both modules have authority or belong to the same project: the first successful registration fixes the *implementation*, re-registering the *same* *implementation* is a no-op, and registering a different *implementation* is an **error**.
