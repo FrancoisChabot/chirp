@@ -23,7 +23,7 @@ Scan the entire word before classifying it. The following spellings have grammat
 | Role | Spellings |
 | --- | --- |
 | Declaration and binding modifiers | `let`, `pub`, `mut`, `final` |
-| Nature, shape, lambda, signature, and mutual group forms | `struct`, `enum`, `has`, `fn`, `mutual` |
+| Nature, trait, shape, lambda, signature, and mutual group forms | `struct`, `enum`, `trait`, `impl`, `has`, `fn`, `mutual` |
 | Block and selection | `do`, `if`, `else`, `match` |
 | Iteration and loop control | `for`, `while`, `break`, `continue` |
 | Transient ASCII spellings of set operators | `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`), `_subseteq` (`⊆`), `_subset` (`⊂`) |

@@ -67,16 +67,17 @@ let some_value : u8 = 12;
 A trait has an interface factory, a lambda that takes a nature and yields a struct-definition. The first interface lookup for a trait and nature runs the factory. Later lookups and registration reuse the resulting struct-definition in that environment. To implement a trait for a nature, register a struct-value of that interface. Its implementation applies to every value of the nature.
 
 ```chirp
-let addition = _make_trait(fn(Self: _nature) => struct {
+let addition = trait(Self) {
     zero: Self,
     add: fn((left: Self, right: Self) -> Self),
-});
+};
 
-let int_addition = _interface_of(addition)(int);
-_implement(trait=addition, on=int, impl=int_addition(
+impl addition for int {
     zero = 0,
-    add = fn(left: int, right: int) => left + right
-));
+    add(left: int, right: int) => left + right,
+}
+
+let z = addition[int].zero;
 ```
 
 Traits use sameness by origin and components. Two traits are the same when their origins match and their interface factory lambdas are the same.

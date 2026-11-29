@@ -106,11 +106,22 @@ A *trait* is a *value* describing an *interface* that *natures* can *implement*.
 - *Traits* use [sameness by origin and components](#sameness-by-origin-and-components). The compared component is the *interface factory*.
 
 ```chirp
-let addition = _make_trait(fn(Self: _nature) => struct {
+let addition = trait(Self) {
     zero: Self,
     add: fn((left: Self, right: Self) -> Self),
-});
+};
+
+impl addition for int {
+    zero = 0,
+    add(left: int, right: int) => left + right,
+}
+
+let z = addition[int].zero;
 ```
+
+- Surface `trait(Self) { ... }` lowers directly to `_make_trait` with an interface factory `fn(Self: _nature) => struct { ... }`, supplying a stable definition-site *origin* for the trait, its factory, and its interface *struct-definition*.
+- Surface `impl T for N { ... }` evaluates `T` (which MUST be a *trait*) and `N` (which MUST be a *nature*), resolves `T`'s *interface* for `N`, constructs the *implementation* *struct-value* from its entries (accepting both `name = expr` and method-shorthand `name(params) [: R] => body` / `name(params) [: R] { ... }`), and registers it in the *trait registry* as with `_implement`.
+- The *trait nature* implements the *indexable trait* (`_Indexable`): for a *trait* `T` and index `k`, `can_index` yields `true` if and only if `k` is a *nature* that *implements* `T`, and `T[N]` yields the registered *implementation* *struct-value* of `T` on `N` (raising an **error** if `N` is not a *nature* or does not *implement* `T`).
 
 A *nature* *implements* a *trait* when the trait is the intrinsic [sameness trait](#sameness-1), or an *implementation* is present for that `(trait, nature)` pair in the execution environment's *trait registry*.
 
