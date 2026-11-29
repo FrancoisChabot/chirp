@@ -1,25 +1,15 @@
 # Chirp
 
-I *hate* defensive programming. If you know that a pointer can be null at a point in the program, checking it is flow control. If you know the pointer can't be null, why bother checking it? And if you can't tell what values a given variable can be holding, then what are we even doing?
+Chirp is a set-theoretic programming language built on two ideas.
 
-Chirp is my attempt at nipping this in the bud. If knowing what values a variable can be holding at a given point in the program is so important, what happens if we encode this knowledge in the program itself *as much as possible*? I'm not going to pretend that's a new idea or anything. Chirp is me taking a crack at it.
-
-There's an aesthetic angle here, too. I think that a programming language where formal rigor and readability are two sides of the same coin would be something to behold.
-
-So...
-
-## What is chirp?
-
-Chirp is a set-theoretic programming language based on two ideas:
-
-- What a value *is*  and what a variable/argument *allows* are separate things.
+- A value has one immutable *nature*. A *constraint* is a set of values that a binding or parameter can accept, or that an expression can yield.
 - Being a set is a trait.
 
-These two ideas are all chirp needs to be an "everything-is-a-value" language that can (in principle at least, we aren't there yet) compile down to C-equivalent code.
+Constraints on variables are ordinary expressions that yield sets. A function parameter can use `int`, the range `-128..=127`, or a set of values that have a `position` member of nature `vec3` and no `private` member. And since they are ordinary expressions, those are also all tests you can do in an `if()` or a `match()`.
 
-And Chirp takes everything-is-a-value *very* seriously. For example, constraints are expressions that must return a set. Anything value that qualifies as a set is fair game. A function that accepts an `int` and one that accepts "any struct that has a vec3 member called position, as long as it doesn't also have a member called private" operate using the exact same syntax you'd use to implement runtime code.
+Just like in TypeScript, while a value can satisfy any number of constraint sets, that never alters the value in any way. `let v : 0..10 ∪ bool = 3;` doesn't create a new *kind* of value, the value within is still just a 3.
 
-How does that make sense in a language that wants to compile one day? The trick is that the compiler is first and foremost an interpreter. You can stage the runtime data structures dynamically and then freeze that environment into a static program and emit a subset of it to compiled code. All this is done in one fell swoop, using a single consistent language.
+How does that make sense in a language that is meant to be compiled? The trick is that the compiler will first and foremost be an interpreter. It reads and *runs* the code provided to it much like a Python interpreter. After this the environment is frozen and a subset of it can be emitted to machine code. Staging and runtime code use the same language.
 
 ## Current State
 
@@ -27,10 +17,10 @@ How does that make sense in a language that wants to compile one day? The trick 
   - Messing with memory and FFI are not part of it yet.
 - The baseline syntax is pretty solid.
   - The [proposal index](docs/proposals/README.md) tracks open proposals by release target.
-- The Rust interpreter *works* for the current spec of Dynamic Chirp. We'll try to keep them 1-to-1 aligned from now on.
+- The Rust interpreter *works* for the current spec of Dynamic Chirp (effectively the staging environment). We'll try to keep them 1-to-1 aligned from now on.
 - Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
 - The stdlib is currently non-existent.
-- Work on Static Chirp is intentionally delayed until we are happy with Dynamic Chirp.
+- Work on Static Chirp (the subset of Dynamic Chirp that is elligible for machine code emmision) is intentionally delayed until we are happy with Dynamic Chirp.
 
 ## Examples
 
@@ -76,9 +66,9 @@ let polly = pet(name = "Polly", species = "Derpatiel");
 { name = "Joe", age = 34 } ∈ named;  // true
 joe ∈ named;                         // true
 
-let greet(pos who: named) => _print(who.name);
-greet(joe);
-greet(polly);
+let greet(who: named) => _print(who.name);
+greet(who=joe);
+greet(who=polly);
 
 let that_thing_i_said_earlier = has { position: vec3 } \ has { private: _any };
 ```
