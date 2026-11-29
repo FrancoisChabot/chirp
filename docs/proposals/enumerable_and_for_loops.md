@@ -19,9 +19,28 @@ STATUS: Draft
 - Specify the exact relationship between `_Enumerable`, `_is_enumerable`, `_is_finite`, and built-in *sets* (such as *enumerated sets*, *range sets*, *natures*, and *composed sets*).
 - Specify normative runtime and *constraint* behavior for `for (x ∈ expr) body`, including the *constraint* of the loop variable `x`, scoping, `break` / `continue`, and [registry stability](../spec/02_exec_model.md#registry-stability-of-constraints) when iterating while the *trait registry* is open.
 
+## Proposed direction
+
+- **Nature-level `_Enumerable` with `can_enumerate` (matching `_Dereferenceable` and `_Indexable`):** Keep *traits* strictly nature-level ([01_data_model.md](../spec/01_data_model.md#traits)) so `v ∈ T` remains total, terminating, and monotonic. Any *nature* whose *values* may be enumerable (`_range`, `_enumerated_set`, `_composed_set`, `_nature`, `_seq`, `string`, user collections) implements `_Enumerable` with:
+  - `can_enumerate(pos self: Self) -> bool`: a *pure* *predicate* (respecting *sameness*) indicating whether this specific *value* can be enumerated (e.g., `true` for `0..10`, `false` for `<=10` or unenumerable *composed sets*/*ranges*).
+  - `start(pos self: Self)`: a *pure* *value producer* (required when `can_enumerate(self)` is `true`) yielding an initial cursor whose *nature* implements `_Dereferenceable` and a cursor-advance *trait* (`_Cursor`, providing `next(pos self: Self) -> Self` when `can_deref(self)` is `true`, matching [std/string.chirp](../../lib/chirp/std/string.chirp)'s `Iter`).
+  - Value-level enumerability is then a *set* built on top of the *trait* (`_is_enumerable(v)` checks `v ∈ _Enumerable && _Enumerable[_nature_of(v)].can_enumerate(v)`), with the same positive-presence [registry stability](../spec/02_exec_model.md#registry-stability-of-dereference-sets) behavior as `@S` (no need to seal `_Enumerable`).
+- **Loop desugaring and *constraint* derivation:** `for (x ∈ source) { body }` requires `source` to satisfy `can_enumerate`, starts a cursor `cur`, and loops while `cur ∈ @_any`, binding `x = *cur` and advancing via `cur = next(cur)`.
+  - Because `deref` is a *callable*, its `result_space` over `@_any` supplies `x`'s *constraint* without requiring [Parameter-Dependent Result Constraints](dependent_result_constraints.md). For `_Set` *natures* implementing `_Enumerable`, an **obligation** that every yielded `*cur` *belongs* to `source` allows tightening `x`'s *constraint* to `source`.
+- **No global `_Orderable` magic in `for`:** Each implementing *nature*'s `_Enumerable` implementation defines its own iteration order (e.g., index order for `_seq` and `string`, ascending step order for ranges) rather than baking a global "`_Orderable` if possible" rule into `for` itself.
+
 ## Open questions
 
-- **Trait interface shape:** Should `_Enumerable` expose a cursor/iterator protocol (such as `iter(self)` yielding a `_Dereferenceable` step, or `start` / `next` / `current`), a generator/fold callback, or both?
-- **Sets vs. non-set collections:** Does `for (x ∈ s)` require `s ∈ _Enumerable` (with built-in *set* *natures* implementing `_Enumerable`), or can any *set* whose elements are known enumerable be iterated? How do *composed sets* (e.g. `A ∪ B`, `(0..10) ∩ P`) inherit enumerability?
-- **Ordering guarantee:** When a *set* contains *values* of an `_Orderable` *nature*, under what exact conditions is ascending order mandatory vs. best-effort (for example, `int` vs. `1..=10` vs. `{3, 1, 2}` vs. heterogeneous `{1, "a"}`)?
-- **Loop variable *constraint*:** Is the loop variable `x` bound with *constraint* `source` when `source` is a *set*, or something derived from `_Enumerable` when `source` is a non-set collection? What happens if `source` is a user-defined *set* whose `belongs` diverges on some candidates?
+- **Sets vs. non-set collections in `for`:** Should `for (x ∈ source)` accept both *sets* and ordered non-set collections (`_seq`, `string`, user collections)—possibly choosing between `∈` and `in` for non-sets—or should `for (x ∈ S)` strictly require `S ∈ _Set` (using index or iterator ranges such as `0.._seq_len(xs)` and `begin(s)..end(s)` for sequences)?
+- **Enumerated-set and composed-set order:** For `_enumerated_set` (e.g. `{3, 1, 2}`) and *composed sets* (e.g. `A ∪ B`, `(0..10) ∩ P`), should iteration order be unspecified (with an explicit `sorted(s)` helper when `_Orderable` order is desired), or should homogeneous `_Orderable` enumerated sets sort within `_enumerated_set`'s own `_Enumerable` implementation?
+- **Cursor trait naming and finiteness:** Confirm the exact name and operations of `_Cursor` (e.g., `next` returning a new cursor vs. combined step) and how `_is_finite` connects to `_Enumerable` (e.g., whether finiteness is a separate predicate on `_Enumerable` or an independent query).
+
+## Dependencies
+
+- **Upstream:**
+  - [Unified Single-Nature Sequences](unified_sequences.md) — supplies the `_seq` nature that `_Enumerable` will provide a built-in implementation for.
+  - [Module Model, `_import`, and Declaration Modifiers](modules_and_declaration_modifiers.md) — defines lexical scoping and shadowing rules needed for the loop variable `x` in `for (x ∈ expr) body`.
+  - [Explicit Positional Arguments](explicit_positional_arguments.md) — establishes `pos` vs. named-only conventions for `_Enumerable` trait methods and `_is_enumerable`/`_is_finite`.
+  - [Range and Built-In Set Introspection](set_and_range_introspection.md) — optional coordination for iterating ranges and built-in sets cleanly without ad-hoc intrinsics.
+  - [Parameter-Dependent Result Constraints](dependent_result_constraints.md) — optional enabler for expressing element/iterator return constraints in `_Enumerable` helpers.
+- **Downstream:** None.

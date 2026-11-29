@@ -15,20 +15,20 @@ Several foundational sections of [03_core_language.md](../spec/03_core_language.
 
 ## Goals
 
-- Specify normative lexical scope, shadowing, and lifetime rules for `let` declarations and the `mut`, `pub`, and `final` modifiers. [Dynamic Value-Ranges and Runtime Proofs](dynamic_value_ranges_and_proofs.md) specifies the inferred constraint for an unannotated mutable binding.
+- Specify normative lexical scope, shadowing, and lifetime rules for `let` declarations and the `mut`, `pub`, and `final` modifiers. Under [Mandatory Mutable Binding Constraints](mandatory_mutable_binding_constraints.md), every `mut` binding requires an explicit `: C` constraint.
 - Specify `_import` evaluation, module path/format resolution, module caching/deduplication, cyclic import handling, and the *nature* and *sameness* of imported module *values*.
 - Clarify the boundary between normal modules and privileged bootstrap modules (`__chirp_boot`, `_`-prefixed identifiers).
 - Specify which modules can register implementations in the shared *trait registry*.
 
 ## Trait registration across modules
 
-A module MAY register an implementation for a `(trait, nature)` pair if the trait or the nature originates in that module. Registering a pair for which both originate elsewhere is an **error**. This rule applies to `_implement` and to `impl` if [trait syntax](../spec/01_data_model.md#traits) is adopted.
+A module MAY register an implementation for a `(trait, nature)` pair if the trait or the nature originates in that module. Registering a pair for which both originate elsewhere is an **error**. This rule applies to both `_implement` and `impl` blocks.
 
 Determine the registering module from the lexical site that calls `_implement` or evaluates `impl`. An exported staging helper uses the module in which its registration code is defined. For a trait or nature produced by a parameterized factory, use the module of its defining origin. Imports, re-exports, and calls to the factory from another module leave that origin unchanged.
 
 The [registry's conflict rule](../spec/02_exec_model.md#registration) applies even when both modules have authority or belong to the same project. The first successful registration fixes the implementation for the pair. Registering the same implementation again is a no-op. Registering a different implementation is an **error**. These rules also apply if cyclic imports are permitted.
 
-Decide the treatment of privileged bootstrap registration and the authority for `_seal_trait` and proposed `_exclude` when specifying those operations' module boundaries.
+Decide the treatment of privileged bootstrap registration and the authority for `_seal_trait` and [`_exclude`](../spec/02_exec_model.md#exclusion) when specifying those operations' module boundaries.
 
 ## Open questions
 
@@ -37,3 +37,11 @@ Decide the treatment of privileged bootstrap registration and the authority for 
 - **Cycles:** Are cyclic `_import` dependencies always an **error**, and how are relative vs. standard-library (`std/...`) import keys resolved?
 - **`final` and shadowing semantics:** Does `final` prevent shadowing only in the same scope, in all nested scopes within the module, or across imports? Can a local `let` shadow an outer `let` in the same block or a parameter binding?
 - **Top-level `mut`:** Are top-level `mut` *bindings* permitted in modules, and if so, can `pub mut` be exported (and how does that interact with capture-by-value and module values)?
+
+## Dependencies
+
+- **Upstream:**
+  - [Mandatory Mutable Binding Constraints](mandatory_mutable_binding_constraints.md) — requires an explicit `: C` constraint on every `mut` binding in `let` and destructuring declarations.
+  - [Explicit Positional Arguments](explicit_positional_arguments.md) — `_import` follows the `pos key` / named `format` convention established there.
+- **Downstream:**
+  - [Enumerable Protocol and `for` Loops](enumerable_and_for_loops.md) — relies on lexical scoping and shadowing rules for `for` loop bindings.

@@ -24,3 +24,8 @@ Neither primitive expresses an **obligation**-bearing unreachability assumption 
 - **Need vs. safety:** Are `_promise(...)` (with static optimization when proven true) and `_panic(...)` sufficient for v0.1, or are there concrete low-level / FFI / compiled-runtime patterns that require an unchecked **obligation**-bearing `_unreachable`?
 - **Trap classification in Dynamic Chirp:** If `_unreachable()` is reached in Dynamic Chirp, should it trap as an **obligation** violation (exit code / report category matching other **obligations**) or as a **panic**?
 - **Static Chirp behavior when provably reachable:** If Static Chirp can prove a call to `_unreachable()` is reachable, should that be a compilation **error** (matching `_promise(false)`) or allowed as an unchecked assumption?
+
+## Dependencies
+
+- **Upstream:** None.
+- **Downstream:** None.
