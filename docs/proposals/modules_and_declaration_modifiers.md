@@ -1,52 +1,33 @@
-STATUS: Draft
+# Modules, imports and declaration modifiers
 
-# Proposal: Module Model, `_import`, and Declaration Modifiers
+Proposed rules for [declarations and scope](../spec/03_core_language.md#declarations-and-scope) and the [open trait registry](../spec/02_exec_model.md#open-trait-registry-and-staging).
 
-> [!Note]
-> This draft establishes the proposed direction for module values, declaration modifiers, and cross-module trait authority. The remaining open questions are listed below.
+## Scope and exports
 
-## Problem
+A module starts with the public bootstrap bindings in scope. Its top level and each nested block introduce lexical scopes. Evaluate declarations in source order. For an ordinary initializer and its constraint, resolve names before introducing the new binding. Same-block redeclaration of a non-final name introduces a fresh binding from that point onward, including when it shadows a parameter. Existing closures retain their original captures. The separate rules for named recursion and recursive groups apply during their formation. A binding goes out of scope at the end of its block. Captured values survive it.
 
-Several foundational sections of [03_core_language.md](../spec/03_core_language.md) and [04_bootstrapped_environment.md](../spec/04_bootstrapped_environment.md) remain outlines/placeholders:
+An immutable binding permits no reassignment. Each mutable binding requires an explicit constraint. A visible final binding forbids introduction of the same name, including by a parameter, loop variable or destructuring target. Public bootstrap final bindings have this protection in every module. A final export from an ordinary module conveys its value to importers, with no restriction on their local names.
 
-- [Declarations and scope](../spec/03_core_language.md#declarations-and-scope) does not yet normatively specify block/module lexical scoping, shadowing, `mut`, `pub`, or `final` (unshadowable *bindings*).
-- [Modules and the initial environment](../spec/03_core_language.md#modules-and-the-initial-environment) does not specify how modules are resolved, loaded, cached, or represented as *values* by `_import`.
-- In particular, it is unspecified what *nature* an imported module *value* has (an ordinary *record*, a *struct-value*, or a dedicated opaque module *nature*), which determines how destructuring (`let { Iter, begin } = _import("std/string");`), `shape` checks, and `==` behave on modules.
+Only top-level declarations may be public. On successful completion export a plain record of the visible top-level bindings declared public, keyed by their local names. A later private declaration shadowing a public name therefore removes it from the export record. Records compare by ordinary record sameness, including across modules. An empty export yields the empty record. Private mutable state may be initialized during staging.
 
-## Goals
+For destructuring, validate all targets and their constraints before introducing any binding. Targets MUST be distinct. The declaration-wide modifiers are empty, `final`, `pub`, or `pub final`. With either public form every item MUST use one of the two immutable productions below. The other forms also admit the existing explicitly constrained mutable items in [Appendix B](../spec/appendix_b_grammar.bnf). This restriction includes renamed targets. Ordinary public mutable declarations are likewise an **error**.
 
-- Specify normative lexical scope, shadowing, and lifetime rules for `let` declarations and the `mut`, `pub`, and `final` modifiers. Under [Mandatory Mutable Binding Constraints](mandatory_mutable_binding_constraints.md), every `mut` binding requires an explicit `: C` constraint.
-- Specify `_import` evaluation, module path/format resolution, module caching/deduplication, cyclic import handling, and the *nature* and *sameness* of imported module *values*.
-- Clarify the boundary between normal modules and privileged bootstrap modules (`__chirp_boot`, `_`-prefixed identifiers).
-- Specify which modules can register implementations in the shared *trait registry*.
+```bnf
+<immutable-item> ::= IDENT <constraint> | IDENT "=" IDENT <constraint>
+```
 
-## Proposed direction
+## Resolution and loading
 
-### Module values, caching, and modifiers
+The bootstrap provides `_import(pos key: string, format: string = "chirp")`. For the chirp format the key is a nonempty slash-separated path. An absolute key names a filesystem path directly. Resolve an explicit relative key (first component dot or double dot) only against the directory of the module containing the import expression. For an in-memory entry module its configured base directory defaults to the working directory at entry. Resolve a key beginning with `std/` only against the configured library root containing the standard library directory. For other keys try the importing directory, then the environment's ordered search roots, then the entry working directory. At each location try the exact file and then, unless the key ends in `.chirp`, the file with that suffix appended. Select the first regular file. Missing files, unreadable selected files, and unknown formats are **errors**. The reserved format `__chirp_boot` requires a lexical import site in privileged bootstrap code. Ordinary modules may use reserved bindings but MUST NOT define them.
 
-- **Plain `_record` module values:** `_import` yields a plain `_record` mapping each `pub` binding identifier of the imported module to its *value*. Destructuring (`let { Iter, begin } = _import("std/string");`), structural *shape* constraints (`has { ... }`), and *sameness* (`==`) work directly without introducing a dedicated module *nature*.
-- **No `pub mut` (including destructuring):** `pub mut` is an **error**, including combining `pub` with per-item `mut` in a destructuring declaration (`let pub { mut x: int } = expr;`, closing the current `<destructure-modifiers>` + `<item-mut>` gap in [Appendix B](../spec/appendix_b_grammar.bnf)). This keeps module exports strictly value-oriented (consistent with capture-by-value). Private top-level `mut` *bindings* remain permitted within a module for initialization and staging.
-- **Once-per-environment caching and cycles:** Each canonical module is evaluated at most once per execution environment and its resulting `_record` is cached; subsequent imports return the cached `_record` with no *side-effect*. Failed module evaluation is not cached. Cyclic `_import` dependencies are an **error**.
-- **`final` as lexical unshadowability:** `final` prevents shadowing the binding in its declaring scope and all nested scopes within the module (and globally for privileged bootstrap `pub final` *bindings* such as `true`, `false`, and `int`). Because normal `_import` yields a `_record` of *values*, `final` does not impose shadowing restrictions on importers.
+Canonicalize the selected existing path, resolving dot components and symbolic links, before checking the environment cache. Key ordinary Chirp modules by this canonical path, including the entry module while it is evaluating. An active import on the same initialization chain is a cycle and an **error**. Share one successful initialization among all imports in the environment. Execute the module with its own lexical scope and the environment's shared registry. A cache hit returns the export record without executing declarations again.
 
-### Trait registration, exclusion, and sealing across modules
+On failure remove the active marker, discard the failed module's scope and publish no exports. Completed effects, including registrations and successfully cached dependencies, persist. A subsequent import retries from the beginning. Definition sites retain their canonical module and site identity on retry. Freshly minted origins remain fresh, so replay can encounter an ordinary registration conflict.
 
-- **Origin module attribution (committed direction):** Every *origin* (syntactic definition site or `_mint_origin()` call) records the module in which it was created; privileged bootstrap modules own all built-in *traits* and *natures*.
-- **Orphan rule for `_implement`, `impl`, and `_exclude`:** A module MAY register an *implementation* (`_implement` / `impl`) or an [exclusion](../spec/02_exec_model.md#exclusion) (`_exclude`) for a `(trait, nature)` pair if the *trait* or the *nature* originates in that module. Acting on a pair for which both originate elsewhere is an **error**.
-  - Determine the acting module from the lexical site that calls `_implement` / `_exclude` or evaluates `impl`. An exported staging helper uses the module in which its registration code is defined. For a *trait* or *nature* produced by a parameterized factory, use the module of its defining *origin*. Imports, re-exports, and calls to the factory from another module leave that *origin* unchanged.
-  - The [registry's conflict rule](../spec/02_exec_model.md#registration) applies even when both modules have authority or belong to the same project: the first successful registration fixes the *implementation*, re-registering the *same* *implementation* is a no-op, and registering a different *implementation* is an **error**.
-- **Authority for `_seal_trait`:** Because sealing a *trait* `T` closes it globally across all *natures*, `_seal_trait(T)` is permitted only in the module that owns `T` or in the top-level entry/staging module.
+## Registry authority
 
-## Open questions
+Each definition site belongs to its defining module. A minted origin belongs to the lexical module of the mint operation. A definition constructed with an explicit origin inherits that origin's owner. Intrinsic definitions belong to the privileged bootstrap. Calling a factory, importing a value or re-exporting it preserves ownership.
 
-- **Import key resolution:** Specify exact lookup order and normalization for relative vs. standard-library (`std/...`) import keys and search paths.
-- **Same-block shadowing:** Confirm whether a non-`final` `let` in the same block may shadow an earlier local `let` or parameter binding, or whether shadowing is restricted to nested blocks.
-- **Partial side-effects on failed module load:** Confirm whether a failed module evaluation leaves earlier staging registrations in place (typical in Dynamic Chirp, which traps) or requires transactional rollback.
+For registration or exclusion the lexical module performing the operation MUST own either the trait or the implementing nature. This applies equally to intrinsic calls and implementation declarations. For sealing it MUST own the trait or be the environment's designated entry module. Apply authority checks even to an otherwise idempotent request. Authorized operations still obey conflict, exclusion and sealing rules. An exported helper can perform an authorized registration for its defining module when called from elsewhere.
 
-## Dependencies
-
-- **Upstream:**
-  - [Mandatory Mutable Binding Constraints](mandatory_mutable_binding_constraints.md) — requires an explicit `: C` constraint on every `mut` binding in `let` and destructuring declarations.
-  - [Explicit Positional Arguments](explicit_positional_arguments.md) — `_import` follows the `pos key` / named `format` convention established there.
-- **Downstream:**
-  - [Enumerable Protocol and `for` Loops](enumerable_and_for_loops.md) — relies on lexical scoping and shadowing rules for `for` loop bindings.
+For example, an importer may implement its own trait for an imported nature. It may also call the nature owner's exported registration helper. Directly registering a foreign trait for a foreign nature is an **error** in the importer.

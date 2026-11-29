@@ -1,49 +1,33 @@
-STATUS: Draft
+# Parameter-dependent result constraints
 
-# Proposal: Parameter-Dependent Result Constraints
+Proposed amendment to [signatures](../spec/01_data_model.md#signatures), [result-constrained invocation](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) and [minimum Dynamic proofs](../spec/02_exec_model.md#minimum-dynamic-proofs).
 
-> [!Note]
-> This draft establishes the proposed direction for parameter-dependent result constraints. The remaining bounding, proof-floor, and Static Chirp open questions are listed below.
+## Formation and sameness
 
-## Problem
+Every computation carries its declared signature and its record of defaults. The signature consists of the input shape, positional order and one of three result declarations. Omission forms a procedure signature. A fixed declaration stores a set. A dependent declaration stores a pure computation of a set from an argument record. The inferred value-range remains a separate query.
 
-Under [Forming and invoking a result-constrained lambda](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda) and [Lambdas, calls, and signatures](../spec/03_core_language.md#lambdas-calls-and-signatures), both inline lambda result *constraints* (`fn(params): R`) and *signature* result *constraints* (`fn((params) -> R)`) evaluate `R` once in the surrounding scope, with parameter identifiers explicitly out of scope inside `R`.
+In both `: R` and `-> R`, parameters shadow outer bindings. Resolve lexical names, including inside nested forms, before classifying R. If R has no free reference to a declared parameter, evaluate it once after input shape and defaults, in the surrounding scope. It MUST yield a set. Otherwise form a computation with ordinary captures and immutable parameter bindings. Formation MUST establish purity. Evaluating its expression on a valid input MUST yield a set on normal completion. A non-set or missing value is an **error**. Purity permits divergence and **panic**. Capture and registry rules apply to helpers as well as direct references.
 
-Consequently, polymorphic *callables* cannot express return *constraints* that depend on a parameter *value* (such as a passed *nature* or *set*):
+Keep the existing fixed and procedure constructors. Add `_make_dependent_signature(input=S, result_fn=f, order=O)`, with O defaulting to the empty sequence and the usual shape and positional-order checks. Require f to be a pure lambda with parameter space the same as S, empty defaults, and established value production with result range contained in the set trait over S. The constructor stores f directly. Both constructive and surface forms supply the expression with the exact fields of S by name.
 
-- `let keep(T: _nature, x | x ∈ T) => x;` cannot declare `: T` as its result *constraint*.
-- A generic factory or identity *signature* like `fn((T: _nature, x | x ∈ T) -> T)` or `fn((it: Iter) -> @it)` cannot be written directly.
-- Currently, callers of polymorphic functions must rely entirely on the analyzer's unannotated *result_space* or lose the correlation between input and output *constraints* across higher-order *signatures*.
+Compare input shape and positional order as before. Result declarations must have the same form. Fixed sets compare by sameness, dependent computations by ordinary computation sameness (including origin and captures). Reusing the same result computation is sufficient. Extensionally equal expressions at distinct sites can form distinct signatures.
 
-## Goals
+## Invocation and registry state
 
-- Allow result *constraints* in lambdas, named functions, and *signatures* to reference declared parameter identifiers when needed, while preserving existing fixed-result behavior when no parameter is referenced.
-- Integrate cleanly with *callable* `result_space`, *signature* belonging, and *signature* *sameness*.
+Complete positional placement and defaults and check admission in the entry state. Retain the admitted parameter values. On normal body completion first require a yielded value, then evaluate the dependent expression once with these values, and test the yielded value against the resulting set, both in the return state. Use the already admitted fields without repeating the entry invariant. A false test is an **error**. Explicit returns and block tails use the same rule. Body failure, divergence or **panic** bypasses the result expression. Failure, divergence or **panic** in the result check propagates. Classifying the complete invocation as guaranteed to terminate also requires termination of the result expression and belonging test. Storing a checked result in a persistent context also requires the ordinary registry stability guarantee.
 
-## Proposed direction
+For example, `let keep(T: _nature, x | x ∈ T): T => x;` admits `keep(T=int, x=2)` and yields 2. The invariant rejects `keep(T=int, x="two")` before the body. Even if an outer binding is named T, the result expression denotes the supplied nature. In contrast, `fn(x: int): x => x` forms a dependent declaration but calling it with 2 fails because its result expression yields the integer 2 where a set is required.
 
-- **Scoping and shadowing:** Declared parameter identifiers are unconditionally in scope inside `: R` and `-> R`, shadowing any outer *binding* of the same name (updating [02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)). If a result *constraint* needs an outer *binding* that shares a parameter's name, rename the inner parameter.
-- **Two-case result *constraint* (mirroring *shapes*):** Represent an optional *result constraint* on *signatures* and *computations* as either:
-  - **Fixed (`Set`):** When `R` references no declared parameter identifier (under the shadowing rule above), evaluate `R` once at formation time in the surrounding scope and store the resulting *set* *value*. This preserves existing formation behavior ([02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)), structural *signature* *sameness* (`fn((x: int) -> int) == fn((x: int) -> int)` remains `true`), and `_make_signature(input, result, order=[])` compatibility.
-  - **Dependent (`Computation`):** When `R` references one or more declared parameters, form `R` as a *pure* *computation* over the *input shape* that MUST yield a `_Set` on normal completion. *Signature* *sameness* compares dependent `R` by *computation* *sameness* (origin and components), mirroring how *shapes* handle optional *whole-record predicates* ([01_data_model.md](../spec/01_data_model.md#shapes)). A fixed `R` and a dependent `R` are never the *same* *signature* (though they may be *coextensive*).
-- **Evaluation timing:** Dependent `R` MUST be *pure* and is evaluated **after** the body completes normally (in `R_return`), testing `yielded_value ∈ R(args)` in `R_return` (matching [02_exec_model.md](../spec/02_exec_model.md#effectful-invocations-and-captures-across-registry-states)). If the body diverges or **panics**, `R` does not run; if `R(args)` diverges, **panics**, or yields a non-`_Set`, that outcome propagates.
-- **Computations carry a *signature* as a component:** Unify the declared interface of a *computation* (`input_shape`, `param_order`, and optional `result_constraint`) into a single *signature* component stored on every *computation* (using a procedure *signature* when `: R` is omitted), kept alongside `param_defaults` and distinct from the analyzer's inferred `result_space`.
-- **Single dependent-result mechanism:** Extending *signatures* with the fixed/dependent `result_constraint` automatically extends lambdas, named functions, and *recursive groups* (`mutual { ... }`): Phase 1 forms each `_lambda` knot's *signature* without executing its body, Phase 3's `base_sig` is the *computation*'s own *signature*, and when a `_lambda` knot has both defaults and a dependent `: R` referencing defaulted parameters, Phase 3's `req_sig` curries `R` by binding those omitted parameters to their defaults.
-- **Constructive API:** Keep `_make_signature(input, result, order=[])` unchanged for fixed `_Set` results, and expose dependent *signature* construction via an additive parameter or constructor (e.g., `result_fn` or `_make_dependent_signature`).
+## Bounds and signature tests
 
-## Open questions
+For a signature call, apply the signature's result expression to the exact record admitted by the signature. Apply a candidate lambda's own expression to its completed record, including any extra defaulted parameters. The result condition is pointwise in the admitted record and reachable return state. Widening the ranges for two calls to a common union cannot prove their separate correlations.
 
-- **`result_space(P)` bounding over non-singleton `P`:** For a singleton argument *set* `{args}`, `R(args)` yields the exact dependent *constraint*; for a general *subset* `P`, specify when implementations MAY approximate with `_any` vs. any minimum bounding rules (e.g., constant-folding or unioning over finite `P`).
-- **Dependent *signature* belonging proof floor:** Beyond recognizing identical dependent `R` *computations* (and fixed-vs-fixed inclusion under [Dynamic Runtime Proofs](../spec/02_exec_model.md#minimum-dynamic-proofs)), what minimum proof floor—if any—should Dynamic Chirp require for dependent *signatures*?
-- **Static Chirp checking:** What proof obligations apply when verifying a dependent result *constraint* in Static Chirp, especially when `R` depends on a *nature* or *set* parameter `T`?
+For a computation with a dependent declaration, result_space on an explicitly empty enumerated argument set MUST yield the empty set. For an enumerated set of completed records and a declaration consisting solely of a parameter reference, if each referenced value is an intrinsic nature, the reported range MUST be contained in the union of those natures. Thus for keep with only T=int represented, int is an upper bound even across many records. For a singleton with another expression, an established, return-state-valid R(args) is a sound bound. Implementations MAY combine such bounds over finite partitions or use body analysis. In other cases the universal set is permitted. A query need never run the body or speculatively evaluate an arbitrary result expression. Entry-state evaluation of R alone cannot justify a bound after an effectful call.
 
-## Dependencies
+Preserve the fixed-result proof floor and argument, default and positional checks. Once argument admission and value production are established, Dynamic Chirp MUST recognize the same declared dependent computation on identical projected inputs, and direct references to the same supplied nature parameter on both sides. For fixed versus dependent, or distinct dependent expressions, any sound pointwise proof suffices. The finite nature-projection bound above can establish inclusion in a fixed result. A counterexample establishes false. An inconclusive belonging test is an **error**.
 
-- **Upstream:**
-  - [Explicit Positional Arguments](explicit_positional_arguments.md) — signatures, lambdas, and `_make_signature` gain `pos` / `order`, which dependent result constraints must compose with.
-  - [Dynamic Runtime Proofs](../spec/02_exec_model.md#minimum-dynamic-proofs) — establishes the baseline signature-belonging proof floor that dependent result constraints must extend.
-  - [Unified Single-Nature Sequences](unified_sequences.md) — optional target for tighter return constraints on generic sequence helpers (e.g., `empty` or `push`).
-- **Downstream:**
-  - [Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md) — optional enabler for tight Static Chirp return constraints when dispatching trait methods returning `Self` on trait-constrained values.
-  - [Enumerable Protocol and `for` Loops](enumerable_and_for_loops.md) — optional enabler for expressing element/iterator return constraints in `_Enumerable` helpers.
-  - [Range and Built-In Set Introspection](set_and_range_introspection.md) — optional enabler for generic range/set introspection signatures.
+Static Chirp MUST prove at formation, for every admitted completed record and every reachable normal return, value production, safe evaluation of R and belonging of the yielded value in that return state. It may use parameter invariants, branch facts, checked promises, and stable facts about registry extension. For keep, x and T retain their admitted values and intrinsic nature is immutable. A proof deriving only that x belongs to some possible T is insufficient. No termination proof for the body or result check is required.
+
+## Recursion
+
+During Phase 1 of a [recursive group](../spec/02_exec_model.md#recursive-groups), form the signature and defaults. Capture peer knots without invoking them or inspecting unresolved components. In Phase 3 use the declared signature for a full call. For each admitted omission of defaulted fields, project the input shape and positional order as in the existing recursion rule, and complete the projected record with those same defaults before applying the dependent result expression. In particular a defaulted T=int in an omitted position still denotes int in the result. Validate recursive calls and result contracts under the existing induction on call depth. A recursive assumption cannot establish an invalid argument or excuse a failing non-recursive return.

@@ -1,35 +1,19 @@
-STATUS: Draft
+# Value-dispatched trait invocation
 
-# Proposal: Value-Dispatched Trait Invocation
+Proposed extension to [trait lookup](../spec/01_data_model.md#traits) and [positional calls and pipes](../spec/03_core_language.md#explicit-positional-arguments-and-pipes).
 
-> [!Note]
-> This draft establishes the proposed `T.op` opaque-dispatcher direction, deferred from trait/implementation syntax (`trait`, `impl T for N { ... }`, and `T[N]`, implemented in the interpreter and pending spec sync into [Traits](../spec/01_data_model.md#traits)). The remaining `_Callable` and Static Chirp open questions are listed below.
+## Projection and invocation
 
-## Problem
+For a trait value T, projecting a field named op yields an opaque dispatcher. It stores T and the field label. Two dispatchers are the same exactly when both components are the same. Projection is pure and terminating. It succeeds even before any nature implements T, since T's interface factory can supply different fields for different natures. Ordinary field lookup on records and struct-values and the meaning of indexing a trait by a nature are unchanged by this rule.
 
-With trait lookup `T[N]`, indexing a *trait* `T` by a *nature* `N` yields the *implementation* *struct-value*. That works concisely when `N` is already in scope (`let { le } = _Orderable[T];`). However, when a caller only holds a *value* `x` constrained to a *trait* (such as `x: _Display`), invoking an operation requires writing `_Display[_nature_of(x)].fmt(self=x)` (or `.fmt(x)` if `fmt` marks its receiver `pos`)—repeating `x` and naming `_nature_of`.
+Evaluate the callee and supplied argument expressions once in ordinary call order. For a pipe, evaluate its left operand first and prepend its value by the existing pipe rule. A dispatcher requires at least one positional argument. A named-only call, an empty call, or a spread call is an **error**. Let v be the first positional value. Look up the registered implementation T[N] for N equal to the intrinsic nature of v in the registry state after argument evaluation. A nature passed as v dispatches on the nature of natures.
 
-## Goals
+Select op from the implementation. It MUST exist and belong to the callable trait. Its positional order MUST have a first parameter. Reserve named arguments and place positional arguments by the ordinary call rules, with the additional requirement that v fills that first parameter. Naming that same parameter explicitly is therefore an **error**. Complete defaults, check the parameter space and invoke the selected operation once. Its result, completion without a value, divergence, effects and failures propagate directly. For data fields use explicit implementation lookup.
 
-- Provide ergonomic syntax for invoking or projecting a *trait* operation from a *value* by dispatching on `_nature_of(x)`.
-- Preserve the strict separation between a *nature* *value* `N` (whose own *nature* is `_nature`) and a *value* of *nature* `N`.
-- Avoid polluting `.` member lookup or introducing implicit traits-in-scope magic.
+For example, `a |> _Orderable.le(b)` forwards the two evaluated values to the implementation selected by a. The selected operation still requires b to have the same nature. `_Orderable.le(left=a, right=b)` fails the positional receiver requirement. Named-only invocation remains available on `_Orderable[_nature_of(a)].le`.
 
-## Proposed direction
+## First-class use and analysis
 
-- **First-class opaque dispatcher (`T.op`):** Projecting `.op` on a *trait* *value* `T` yields a first-class *value* of an opaque built-in *nature* (with *sameness* determined by `(trait, label)`). Because `T.op` is a normal first-class *value*, it integrates with `|>` (`x |> _Display.fmt`, `a |> _Orderable.le(b)`, `a |> _Add.add(b)`) with zero special pipe syntax and can be bound or passed to higher-order functions.
-- **Leading-argument dispatch:** Calling `T.op(arg0, ...)` (directly or via `|>`) evaluates arguments in source order, dispatches on the leading positional argument's *nature* `N = _nature_of(arg0)` first to resolve `T[N].op`, and delegates argument placement, validation, and *invocation* to `T[N].op` with `arg0` as the leading unnamed (`pos`) argument.
-- **Positional receivers (`pos`):** Trait receivers use explicit `pos` parameters rather than a magic `self` identifier. Standard trait protocols mark their receiver (and primary binary/index operand) `pos` under [Explicit Positional Arguments](explicit_positional_arguments.md) (`pos self` for unary protocols, `pos left, pos right` for `_Orderable.le`, `pos self, pos rhs` for `_Add`..`_Rem`, and `pos self, pos index` for `_Indexable`), while keeping named calls (`self=x`, `left=a, right=b`, etc.) valid.
+The dispatcher nature has intrinsic call syntax and is excluded from the callable trait in v0.1. The protocol describes a single argument shape, named defaults and positional order for a value. A dispatcher can select incompatible shapes and labels. A dispatcher can be stored, passed through an unconstrained binding, and invoked through that binding. It does not belong to any signature. A lambda with an explicit receiver and parameters supplies a signature-constrained callback when needed.
 
-## Open questions
-
-- **`_Callable` and *signature* belonging for `T.op`:** While `T.op` can start as an opaque built-in dispatcher that requires a leading positional argument, decide later whether/how `T.op` implements `_Callable` (exposing a unified `param_space`, `param_order`, and *signature* belonging across implementing *natures*) and whether named-only calls like `_Display.fmt(self=x)` should be supported.
-- **Multi-argument and binary traits:** How should Static Chirp check or constrain operations that take multiple *values* of the same *nature* (such as `a |> _Orderable.le(b)` when `a ∈ _Orderable`, `b ∈ _Orderable`, and `_nature_of(a) == _nature_of(b)`)?
-- **Static analysis:** How does value-dispatched invocation interact with *constraint* refinement and *trait* sealing in [05_static_analysis.md](../spec/05_static_analysis.md)?
-
-## Dependencies
-
-- **Upstream:**
-  - [Explicit Positional Arguments](explicit_positional_arguments.md) — receiver-first dispatch and `|>` pipe integration depend on how `pos` and `|>` place unnamed arguments and whether trait methods mark receivers `pos`.
-  - [Parameter-Dependent Result Constraints](dependent_result_constraints.md) — optional enabler for tight Static Chirp return constraints when dispatching trait methods returning `Self` on trait-constrained values.
-- **Downstream:** None.
+Static Chirp MUST establish successful lookup, field selection, placement, argument admission and any required value production for every reachable argument combination in the frozen environment. It may use correlations such as equality of operand natures. Independent belonging of two operands to the ordering trait alone does not establish that equality. Combine the selected operations' sound result ranges over their respective admitted arguments. A procedure branch can finish without a value only in a statement context. Purity and guaranteed termination require the respective property on every reachable target and on argument evaluation. Positive facts about a registered pair persist during staging. An exhaustive inference based on absence of additional implementations requires sealing or freezing, or independent evidence restricting the possible receivers.

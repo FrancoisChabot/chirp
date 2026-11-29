@@ -73,44 +73,20 @@ Solid arrows denote hard upstream dependencies; dashed arrows denote recommended
 5. [Minimum Dynamic proofs](../spec/02_exec_model.md#minimum-dynamic-proofs)
 6. [Checked promises](../spec/02_exec_model.md#checked-promises)
 
-### Wave 4 — Core Language Completion & Ergonomics
+### Waves 4 and 5 — Specified for review
 
-7. [Literal escapes](../spec/appendix_a_lexical.md#literal-tokens) are adopted. [Remaining lexical decisions](literal_escapes_and_lexical.md) cover multiline and raw strings, numeric formats, and Unicode rules.
-8. **[Proposal: Module Model, `_import`, and Declaration Modifiers](modules_and_declaration_modifiers.md)** *(Direction set; 3 open questions)*
-   - Finalize import key resolution, same-block shadowing, and partial side-effects on failed load; close the `let pub { mut x: int } = expr;` destructuring gap in [appendix_b_grammar.bnf](../spec/appendix_b_grammar.bnf).
-9. [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) — Done.
-10. **[Proposal: Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md)** *(Direction set; `_Callable` & Static Chirp open)*
-    - Implement `T.op` opaque dispatchers integrating with `|>` and `pos` receivers; defer full `_Callable` / binary-trait Static Chirp rules if needed.
+The following drafts propose v0.1 rules. Adoption requires reconciling the affected chapters, bootstrap, grammar and conformance cases. Existing normative chapters continue to describe the adopted language.
 
-### Wave 5 — Advanced Constraints, Introspection & Iteration
+| Wave | Proposal | Decision to review |
+| --- | --- | --- |
+| 4 | [Lexical rules](literal_escapes_and_lexical.md) | Pin identifier tables and separators. Keep decimal integers and single-line escaped literals. |
+| 4 | [Modules and declaration modifiers](modules_and_declaration_modifiers.md) | Specify path identity, exports, shadowing, failed initialization and registry authority. |
+| 4 | [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) | Adopted. |
+| 4 | [Value-dispatched trait invocation](value_dispatched_trait_invocation.md) | Dispatch on the first positional value. Use a lambda when a callback requires a signature. |
+| 5 | [Dependent result constraints](dependent_result_constraints.md) | Preserve input/result correlation across defaults, recursive calls and changes to the registry. |
+| 5 | [Range and nature inspection](set_and_range_introspection.md) | Expose optional endpoint records and a nature-category query. |
+| 5 | [Enumeration and for loops](enumerable_and_for_loops.md) | Use immutable cursors, a uniform collection loop, a checked set loop and a separate finiteness certificate. |
 
-11. **[Proposal: Parameter-Dependent Result Constraints](dependent_result_constraints.md)** *(Direction set; high complexity)*
-    - Resolve `result_space(P)` bounding over non-singleton `P`, dependent signature-belonging proof floor, and Static Chirp verification.
-12. **[Proposal: Range and Built-In Set Introspection](set_and_range_introspection.md)** *(Placeholder; needs design)*
-    - Design a clean replacement for `_range_bounds` and `_is_struct_nature` to support `std/string` and `_seq` range slicing.
-13. **[Proposal: Enumerable Protocol and `for` Loops](enumerable_and_for_loops.md)** *(Direction set; syntax & cursor details open)*
-    - Finalize `in` vs. `∈` rules, `_enumerated_set` / composed-set iteration order, and `_Cursor` / `_is_finite` details.
+### Deferred beyond v0.1
 
-### Deferred (Post-v0.1 / Optional)
-
-14. **[Proposal: Unreachable / Assumption Intrinsic (`_unreachable`)](unreachable_intrinsic.md)** *(Placeholder; no dependents)*
-    - Evaluate only if concrete Static Chirp / FFI / compiled-runtime patterns demonstrate a need beyond `_promise(...)` and `_panic(...)`.
-
-## Quick-Reference Index
-
-| Wave | Proposal | Readiness | Hard Upstream Dependencies |
-| :---: | :--- | :--- | :--- |
-| 1 | ~~`defer_public_set_comparisons.md`~~ | **Done** | None |
-| 1 | ~~`mandatory_mutable_binding_constraints.md`~~ | **Done** | None |
-| 1 | ~~`unified_sequences.md`~~ | **Done** | None |
-| 2 | ~~`explicit_positional_arguments.md`~~ | **Done** | ~~`unified_sequences`~~ |
-| 3 | `dynamic_runtime_proofs` | Done | ~~`unified_sequences`~~, ~~`defer_public_set_comparisons`~~, ~~`explicit_positional_arguments`~~ |
-| 3 | `dynamic_promise_validation` | Done | `dynamic_runtime_proofs`, ~~`defer_public_set_comparisons`~~ |
-| 4 | [literal_escapes_and_lexical.md](literal_escapes_and_lexical.md) | Escapes adopted, lexical decisions open | None |
-| 4 | [modules_and_declaration_modifiers.md](modules_and_declaration_modifiers.md) | Direction set | ~~`mandatory_mutable_binding_constraints`~~, ~~`explicit_positional_arguments`~~ |
-| 4 | `record_callable_shorthand` | Done | ~~`explicit_positional_arguments`~~ |
-| 4 | [value_dispatched_trait_invocation.md](value_dispatched_trait_invocation.md) | Direction set | ~~`explicit_positional_arguments`~~ |
-| 5 | [dependent_result_constraints.md](dependent_result_constraints.md) | Direction set | ~~`explicit_positional_arguments`~~, `dynamic_runtime_proofs` |
-| 5 | [set_and_range_introspection.md](set_and_range_introspection.md) | Placeholder | ~~`unified_sequences`~~, ~~`explicit_positional_arguments`~~ |
-| 5 | [enumerable_and_for_loops.md](enumerable_and_for_loops.md) | Direction set | ~~`unified_sequences`~~, ~~`explicit_positional_arguments`~~, `modules_and_declaration_modifiers` |
-| Deferred | [unreachable_intrinsic.md](unreachable_intrinsic.md) | Placeholder | None |
+The [unreachability proposal](unreachable_intrinsic.md) specifies the v0.1 disposition and the condition for reconsidering an unchecked intrinsic.

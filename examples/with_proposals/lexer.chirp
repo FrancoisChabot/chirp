@@ -1,16 +1,9 @@
-// A Chirp lexer written with the proposed language extensions.
-// Prefix and infix comparisons share tokens. A label set such as .Eof is Dot then Ident.
-// The At token introduces dereference sets. The Label token begins with #.
-// Match arms use -> for exact values and => for sets.
-// Uses std/string iterators with code-point offsets. The preview also
-// assumes the planned std/vec and std/unicode modules.
-
 let str     = _import("std/string");
 let vec     = _import("std/vec");
 let unicode = _import("std/unicode");
 
 // ============================================================================
-// Character sets and iterator predicates (sets all the way down)
+// Character sets and iterator predicates
 // ============================================================================
 
 let ascii_digit  = '0'..='9';

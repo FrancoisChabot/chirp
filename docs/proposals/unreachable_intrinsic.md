@@ -1,31 +1,7 @@
-STATUS: Draft
+# Unreachability in v0.1
 
-# Proposal: Unreachable / Assumption Intrinsic (`_unreachable`)
+Proposed disposition for the deferred intrinsic. v0.1 provides no binding for `_unreachable`. A reference in ordinary source is an unresolved name, and the reserved-name rule prevents an ordinary module from introducing it. There is consequently no trap category, signature, or unchecked reachability assumption associated with that spelling.
 
-> [!Note]
-> This is a placeholder proposal recording an open design area deferred when `_panic` was adopted. Whether an **obligation**-bearing `_unreachable` intrinsic is needed alongside `_promise` and `_panic` remains open.
+Use `_panic("unexpected state")` for an unconditional terminal path. It has empty value-range, traps in Dynamic Chirp and terminates the program abnormally in Static Chirp, including when the call is provably reachable. Use `_promise(condition)` to establish a fact on the continuing path. A reachable provably false promise is a Static Chirp **error**. Otherwise a false result raises a **panic** when evaluated. A compiler can omit a promise check when evaluation is established to finish normally with true and omission preserves observable behavior. [Checked promises](../spec/02_exec_model.md#checked-promises)
 
-## Problem
-
-Chirp currently provides two mechanisms for handling impossible or unrecoverable program states:
-
-- `_promise(cond)` checks `cond` at runtime (raising a **panic** on `false`), establishes `cond` for subsequent reasoning, and triggers a Static Chirp compilation **error** if a reachable call is provably false.
-- `_panic(message)` unconditionally raises a **panic** (runtime trap in Dynamic Chirp; abnormal termination in Static Chirp) with empty *value-range* `{}` and is accepted when reachable in Static Chirp.
-
-Neither primitive expresses an **obligation**-bearing unreachability assumption (analogous to Rust's `unreachable_unchecked` or C++'s `std::unreachable`): a point that Dynamic Chirp traps on if reached, while Static Chirp may assume is unreachable (with undefined behavior if violated) to eliminate runtime checks in performance-critical low-level code.
-
-## Goals
-
-- Decide whether Dynamic/Static Chirp needs an **obligation**-bearing `_unreachable()` intrinsic in addition to `_promise(...)` and `_panic(...)`.
-- If adopted, specify its *parameter space*, *value-range* (`{}`), *purity* and termination classification, and Dynamic Chirp vs. Static Chirp enforcement rules.
-
-## Open questions
-
-- **Need vs. safety:** Are `_promise(...)` (with static optimization when proven true) and `_panic(...)` sufficient for v0.1, or are there concrete low-level / FFI / compiled-runtime patterns that require an unchecked **obligation**-bearing `_unreachable`?
-- **Trap classification in Dynamic Chirp:** If `_unreachable()` is reached in Dynamic Chirp, should it trap as an **obligation** violation (exit code / report category matching other **obligations**) or as a **panic**?
-- **Static Chirp behavior when provably reachable:** If Static Chirp can prove a call to `_unreachable()` is reachable, should that be a compilation **error** (matching `_promise(false)`) or allowed as an unchecked assumption?
-
-## Dependencies
-
-- **Upstream:** None.
-- **Downstream:** None.
+An analyzer may eliminate a path proved unreachable using established facts. Merely writing a terminal call on that path supplies no proof that entry is impossible. Reconsider a separate unchecked intrinsic after a concrete compiled-runtime or foreign-interface use case identifies a required guarantee that neither existing operation expresses.

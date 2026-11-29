@@ -1,47 +1,55 @@
-STATUS: Draft
+# Enumeration and for loops
 
-# Proposal: Enumerable Protocol and `for` Loops
+Proposed rules for the [bootstrapped environment](../spec/04_bootstrapped_environment.md#enumeration-order-and-comparison) and [core iteration syntax](../spec/03_core_language.md#conditional-evaluation-and-iteration).
 
-> [!Note]
-> This draft establishes the proposed direction for nature-level `_Enumerable`, cursor iteration, and `for` loops. The remaining syntax, ordering, and cursor open questions are listed below.
+## Protocol
 
-## Problem
+Expose two nature-level traits, _Enumerable for sources and _Cursor for cursor values. Every method below is pure, uses a positional receiver named self of the implementing nature, respects sameness, and yields a value on normal completion.
 
-[quick_intro.md](../guide/quick_intro.md#for-loops) describes `for (x ∈ source)` as dispatching through an `_Enumerable` *trait* and cooperating with `_Orderable`, and [00_fundamental.chirp](../../lib/chirp/boot/00_fundamental.chirp) exposes `_is_enumerable` and `_is_finite` alongside [04_bootstrapped_environment.md](../spec/04_bootstrapped_environment.md#enumeration-order-and-comparison). However:
+| Trait | Operation | Domain and result |
+| --- | --- | --- |
+| _Enumerable | can_enumerate(self) | Every receiver. A terminating Boolean decision about this source. |
+| _Enumerable | is_finite(self) | Every receiver. A terminating Boolean certificate that this enumeration reaches its end. |
+| _Enumerable | start(self) | Every receiver for which can_enumerate is true. Yields a cursor implementing both _Cursor and _Dereferenceable. |
+| _Cursor | next(self) | Every dereferenceable cursor for which can_deref is true. Yields a cursor of the same nature. |
 
-- Neither [01_data_model.md](../spec/01_data_model.md) nor [00_fundamental.chirp](../../lib/chirp/boot/00_fundamental.chirp) defines an `_Enumerable` *trait* or its operations.
-- [Conditional evaluation and iteration](../spec/03_core_language.md#conditional-evaluation-and-iteration) leaves `for` loops as a placeholder, with no normative rule for evaluating the source expression, binding the loop variable, handling `break` / `continue`, or iterating non-set *values* vs. *sets*.
-- There is no specified protocol allowing user-defined *natures* or user-defined `_Set` *implementations* to participate in `for` iteration, nor a specification of how `_Orderable` affects iteration order when the source is infinite (such as `int`) or has no minimum *value*.
+The initial cursor represents the first position, including the end for an empty source. An end cursor has can_deref false. For a live cursor deref yields its current element and next yields the following position. Cursors are immutable values. Reading the same cursor twice in the same registry state yields the same element whenever both reads return normally.
 
-## Goals
+The public queries `_is_enumerable(pos v)` and `_is_finite(pos v)` accept any value. The first tests trait implementation, then can_enumerate. The second requires the first query to succeed and then consults is_finite. A missing implementation or false guard yields false. A true finiteness certificate is an **obligation** that uninterrupted traversal, including start, tests, reads and advances, finishes normally after finitely many elements. False permits either infinite traversal or an uncertified finite traversal. The loop never needs this certificate. Positive enumerability and finiteness decisions have to survive permitted registry extensions when used as persistent facts. An absence-based negative decision follows the ordinary sealing and exclusion rules.
 
-- Define `_Enumerable` as a standard *trait* (alongside `_Set`, `_Orderable`, `_Dereferenceable`, and `_Indexable`), specifying its required operations, *purity* / *value-range* requirements, and **obligations**.
-- Specify the exact relationship between `_Enumerable`, `_is_enumerable`, `_is_finite`, and built-in *sets* (such as *enumerated sets*, *range sets*, *natures*, and *composed sets*).
-- Specify normative runtime and *constraint* behavior for `for (x ∈ expr) body`, including the *constraint* of the loop variable `x`, scoping, `break` / `continue`, and [registry stability](../spec/02_exec_model.md#registry-stability-of-constraints) when iterating while the *trait registry* is open.
+For a set source, the implementation has the **obligation** that yielded elements belong to the source, that no two yielded elements are the same, and that a traversal reaching its end covers the whole set in a fixed registry state. An infinite enumeration in a fixed state that keeps making progress must eventually visit each element. These requirements permit divergence in an uncertified filter test. Non-set collections may repeat elements. A traversal in an open environment may retain only facts valid across intervening registry effects. Each yielded set element must belong at the time it is bound. No set coverage claim spans a change to the source's extension.
 
-## Proposed direction
+## Built-in sources
 
-- **Nature-level `_Enumerable` with `can_enumerate` (matching `_Dereferenceable` and `_Indexable`):** Keep *traits* strictly nature-level ([01_data_model.md](../spec/01_data_model.md#traits)) so `v ∈ T` remains total, terminating, and monotonic. Any *nature* whose *values* may be enumerable (`_range`, `_enumerated_set`, `_composed_set`, `_nature`, `_seq`, `string`, user collections) implements `_Enumerable` with:
-  - `can_enumerate(pos self: Self) -> bool`: a *pure* *predicate* (respecting *sameness*) indicating whether this specific *value* can be enumerated (e.g., `true` for `0..10`, `false` for `<=10` or unenumerable *composed sets*/*ranges*).
-  - `start(pos self: Self)`: a *pure* *value producer* (required when `can_enumerate(self)` is `true`) yielding an initial cursor whose *nature* implements `_Dereferenceable` and a cursor-advance *trait* (`_Cursor`, providing `next(pos self: Self) -> Self` when `can_deref(self)` is `true`, matching [std/string.chirp](../../lib/chirp/std/string.chirp)'s `Iter`).
-  - Value-level enumerability is then a *set* built on top of the *trait* (`_is_enumerable(v)` checks `v ∈ _Enumerable && _Enumerable[_nature_of(v)].can_enumerate(v)`), with the same positive-presence [registry stability](../spec/02_exec_model.md#registry-stability-of-dereference-sets) behavior as `@S` (no need to seal `_Enumerable`).
-- **Loop syntax (`in` vs. `∈`):** Introduce the reserved keyword `in` for iterating ordered / non-set `_Enumerable` collections (`for (x in xs)` on `_seq`, `string`, user collections), keeping `∈` strictly for `_Set` belonging (`for (x ∈ S)` requires `S ∈ _Set`). Update [Appendix A](../spec/appendix_a_lexical.md) and [Appendix B](../spec/appendix_b_grammar.bnf) accordingly.
-- **Loop desugaring and *constraint* derivation:** `for (x in source) { body }` (and `for (x ∈ S) { body }`, which additionally requires `S ∈ _Set`) requires the source to satisfy `can_enumerate`, starts a cursor `cur`, and loops while `cur ∈ @_any`, binding `x = *cur` and advancing via `cur = _Cursor[_nature_of(cur)].next(cur)` (or `cur = _Cursor.next(cur)` if [Value-Dispatched Trait Invocation](value_dispatched_trait_invocation.md) is adopted).
-  - Because `deref` is a *callable*, its `result_space` over `@_any` supplies `x`'s *constraint* without requiring [Parameter-Dependent Result Constraints](dependent_result_constraints.md). For `_Set` *natures* implementing `_Enumerable`, an **obligation** that every yielded `*cur` *belongs* to `source` allows tightening `x`'s *constraint* to `source`.
-- **No global `_Orderable` magic in `for`:** Each implementing *nature*'s `_Enumerable` implementation defines its own iteration order (e.g., index order for `_seq` and `string`, ascending step order for ranges) rather than baking a global "`_Orderable` if possible" rule into `for` itself.
+| Source | Enumeration |
+| --- | --- |
+| Sequence or string value | Finite, in increasing index order, including duplicates. Strings yield characters. |
+| Enumerated set | Each distinct entry once. For a common nature with _Orderable, use ascending order. Otherwise the order is unspecified. |
+| bool, enum-definition, minted finite nature | All values once. For bool use false then true. Enum and minted order is unspecified. |
+| char and character ranges | Ascending code point order, including exactly the admitted code points. |
+| int | 0, 1, −1, 2, −2, and so on. |
+| Integer range | From the least admitted integer upward when lower-bounded. With only an upper bound, start at the greatest admitted integer and descend. A two-bound range is finite, possibly empty. |
+| Other ordered ranges | No built-in enumeration. An ordering alone supplies no successor. |
+| Empty sequence shape or homogeneous sequence set over the literal empty set | A single element, the empty sequence. |
 
-## Open questions
+For the finite traversals in the table, the built-in implementation MUST certify finiteness. Sorting relies on the orderable implementation’s existing **obligation** to complete normally and supply a total order consistent with sameness. An observed contradiction traps in Dynamic Chirp. For int and one-sided integer ranges the query returns false.
 
-- **`in` on `_Set` sources:** Confirm whether `for (x in S)` also accepts `_Enumerable` `_Set` values (as the uniform iteration form) while `for (x ∈ S)` specifically asserts `S ∈ _Set`, or whether `in` and `∈` partition non-set vs. set sources.
-- **Enumerated-set and composed-set order:** For `_enumerated_set` (e.g. `{3, 1, 2}`) and *composed sets* (e.g. `A ∪ B`, `(0..10) ∩ P`), should iteration order be unspecified (with an explicit `sorted(s)` helper when `_Orderable` order is desired), or should homogeneous `_Orderable` enumerated sets sort within `_enumerated_set`'s own `_Enumerable` implementation?
-- **Cursor trait naming and finiteness:** Confirm the exact name and operations of `_Cursor` (e.g., `next` returning a new cursor vs. combined step) and how `_is_finite` connects to `_Enumerable` (e.g., whether finiteness is a separate predicate on `_Enumerable` or an independent query).
+A predicate set over an enumerable domain filters that domain in its traversal order. An intersection takes the first certified finite enumerable operand in left-to-right order and filters it against the other. It is unavailable if neither operand qualifies. Difference uses its existing intersection-with-complement expansion. A complement on its own has no built-in enumeration. A union requires two enumerable operands. Alternate pulling one element from each, starting on the left, omit already yielded values by sameness, and drain the surviving stream once the other ends. This avoids starving the right operand when the left stream is infinite and productive. Filters certify finiteness only with a finite traversal and a guaranteed normally completing test over the driving domain. Unions certify it when both operands do. Other built-in sources have no enumeration unless explicitly specified. User collections participate by registering the protocols under the proposed [module authority rules](modules_and_declaration_modifiers.md#registry-authority).
 
-## Dependencies
+## Evaluation
 
-- **Upstream:**
-  - [Unified Single-Nature Sequences](unified_sequences.md) — supplies the `_seq` nature that `_Enumerable` will provide a built-in implementation for.
-  - [Module Model, `_import`, and Declaration Modifiers](modules_and_declaration_modifiers.md) — defines lexical scoping and shadowing rules needed for the loop variable `x` in `for (x ∈ expr) body`.
-  - [Explicit Positional Arguments](explicit_positional_arguments.md) — establishes `pos` vs. named-only conventions for `_Enumerable` trait methods and `_is_enumerable`/`_is_finite`.
-  - [Range and Built-In Set Introspection](set_and_range_introspection.md) — optional coordination for iterating ranges and built-in sets cleanly without ad-hoc intrinsics.
-  - [Parameter-Dependent Result Constraints](dependent_result_constraints.md) — optional enabler for expressing element/iterator return constraints in `_Enumerable` helpers.
-- **Downstream:** None.
+Reserve the complete word `in` for the uniform collection form. The set form additionally requires the source to belong to the set trait. The existing ASCII spelling `_in` remains equivalent to the belonging symbol, including in a loop head.
+
+```bnf
+<loop-head> ::= "while" "(" <expression> ")"
+              | "for" "(" IDENT "in" <expression> ")"
+              | "for" "(" IDENT "∈" <expression> ")"
+```
+
+1. Evaluate the source expression exactly once. For the set form check its set requirement first. Require a successful enumerability test and call start once. Failure of either requirement is an **error**.
+2. Check can_deref on the current cursor. False ends the loop without yielding a value. Otherwise invoke deref once, using that successful guard, and bind its result to a fresh immutable local for this iteration. The loop body sees this binding under the normal lexical shadowing rules.
+3. Evaluate the body in statement context. Fallthrough and a continue targeting this loop advance the current cursor exactly once with next, then resume at step 2. A break targeting this loop exits without advancing. A return, outer transfer, divergence, **panic**, or **error** propagates without an extra advance.
+
+The built-in enumerable and cursor implementations are fixed. Select the enumerated-set order when starting traversal and retain it for that cursor, including if the body later registers an ordering. A live cursor's protocol domain must persist across permitted registry extensions between its test and advance. This is an **obligation** of the cursor implementation. Each binding can use the selected deref operation's sound result range for the current receiver record. For a set source it may additionally use belonging to the source for as long as the fact is stable. A fresh binding may always use a stable wider constraint. Before persisting a narrower result, apply the [registry stability rules](../spec/02_exec_model.md#registry-stability-of-constraints). Static Chirp establishes method admission and source requirements over all reachable paths in its frozen environment. It may assume the protocol **obligations**.
+
+For example, `for (x in [2, 2])` visits 2 twice. Using the set form on that ordinary sequence is an **error**. Both forms over `{3, 1, 2}` visit 1, 2, 3. Breaking on the first value of `for (x ∈ >=5)` visits only 5 and requires no advance.
