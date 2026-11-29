@@ -84,22 +84,18 @@ let pub has_prefix_at(pos it: Iter, pos prefix: string): bool => do {
     }
 };
 
-let is_valid_slice_range(pos r: _Set): bool => do {
-    let b = _range_bounds(r);
-    if (b.is_range && b.has_lower && b.lower_inclusive && b.has_upper && !b.upper_inclusive) {
-        let lo = b.lower;
-        let hi = b.upper;
-        lo ∈ Iter && hi ∈ Iter && do {
-            let s: Iter = lo;
-            let e: Iter = hi;
-            s.src == e.src && s.pos <= e.pos
-        }
-    } else {
-        false
-    }
+let half_open_iters = has {
+    lower: has { value: Iter, inclusive: {true} },
+    upper: has { value: Iter, inclusive: {false} },
 };
 
-let pub slice_range(pos range: { r: _Set | is_valid_slice_range(r) }): string => do {
-    let b = _range_bounds(range);
-    _str_slice(src=b.lower.src, start=b.lower.pos, end=b.upper.pos)
+let sliceable = {r: _range | do {
+    let d = _describe_range(r);
+    d ∈ half_open_iters && d.lower.value.src == d.upper.value.src
+        && d.lower.value.pos <= d.upper.value.pos
+}};
+
+let pub slice_range(pos range: sliceable): string => do {
+    let d = _describe_range(range);
+    _str_slice(src=d.lower.value.src, start=d.lower.value.pos, end=d.upper.value.pos)
 };

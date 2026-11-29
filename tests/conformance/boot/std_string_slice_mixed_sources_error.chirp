@@ -1,0 +1,2 @@
+let str = _import("std/string");
+str.slice_range(str.begin("ab")..str.end("cd"));

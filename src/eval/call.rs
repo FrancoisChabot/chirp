@@ -6,7 +6,8 @@ use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, Computation, NativeId, Nature, Record, Shape, StructValue, Value,
+    same, same_nature, Computation, EnumValue, NativeId, Nature, RangeBound, Record, Shape,
+    StructValue, Value,
 };
 
 #[derive(Debug, Clone)]
@@ -888,11 +889,20 @@ fn invoke_native(
             let v = rec.0.get("v").or_else(|| rec.0.values().next()).unwrap();
             Ok(Completion::Value(Value::Nature(v.nature())))
         }
-        NativeId::NaturesIsStructNature => {
-            let v = rec.0.get("v").or_else(|| rec.0.values().next()).unwrap();
-            Ok(Completion::Value(Value::Bool(
-                matches!(v, Value::Nature(n) if n.is_struct()),
-            )))
+        NativeId::NaturesNatureKind => {
+            let Some(Value::Nature(nature)) = rec.0.get("n") else {
+                return Err(eval.trap_error("expected a nature", span));
+            };
+            let symbol = match nature {
+                Nature::Struct(_) => "structure",
+                Nature::Enum(_) => "enumeration",
+                Nature::Finite(_) => "minted",
+                _ => "builtin",
+            };
+            Ok(Completion::Value(Value::EnumValue(Rc::new(EnumValue {
+                def: Nature::kind_enum(),
+                symbol: symbol.to_owned(),
+            }))))
         }
         NativeId::NaturesConstructionArgs => {
             let v = rec.0.values().next().unwrap();
@@ -1197,35 +1207,25 @@ fn invoke_native(
             };
             Ok(Completion::Value(Value::StructValue(sv)))
         }
-        NativeId::SetsRangeBounds => {
-            let r = rec.0.get("range").unwrap();
-            let mut map = BTreeMap::new();
-            if let Value::RangeSet(rs) = r {
-                map.insert("is_range".to_string(), Value::Bool(true));
-                map.insert("has_lower".to_string(), Value::Bool(rs.lower.is_some()));
-                map.insert(
-                    "lower_inclusive".to_string(),
-                    Value::Bool(rs.lower.as_ref().is_some_and(|b| b.inclusive)),
-                );
-                if let Some(lo) = &rs.lower {
-                    map.insert("lower".to_string(), lo.value.clone());
-                }
-                map.insert("has_upper".to_string(), Value::Bool(rs.upper.is_some()));
-                map.insert(
-                    "upper_inclusive".to_string(),
-                    Value::Bool(rs.upper.as_ref().is_some_and(|b| b.inclusive)),
-                );
-                if let Some(hi) = &rs.upper {
-                    map.insert("upper".to_string(), hi.value.clone());
-                }
-            } else {
-                map.insert("is_range".to_string(), Value::Bool(false));
-                map.insert("has_lower".to_string(), Value::Bool(false));
-                map.insert("lower_inclusive".to_string(), Value::Bool(false));
-                map.insert("has_upper".to_string(), Value::Bool(false));
-                map.insert("upper_inclusive".to_string(), Value::Bool(false));
-            }
-            Ok(Completion::Value(Value::Record(Rc::new(Record(map)))))
+        NativeId::SetsDescribeRange => {
+            let Some(Value::RangeSet(range)) = rec.0.get("r") else {
+                return Err(eval.trap_error("expected a range", span));
+            };
+            let describe_endpoint = |bound: Option<&RangeBound>| {
+                let record = match bound {
+                    Some(bound) => Record(BTreeMap::from([
+                        ("value".to_owned(), bound.value.clone()),
+                        ("inclusive".to_owned(), Value::Bool(bound.inclusive)),
+                    ])),
+                    None => Record::empty(),
+                };
+                Value::Record(Rc::new(record))
+            };
+            let descriptor = Record(BTreeMap::from([
+                ("lower".to_owned(), describe_endpoint(range.lower.as_ref())),
+                ("upper".to_owned(), describe_endpoint(range.upper.as_ref())),
+            ]));
+            Ok(Completion::Value(Value::Record(Rc::new(descriptor))))
         }
         NativeId::ComputePromise => {
             let cond = rec.0.values().next().unwrap();

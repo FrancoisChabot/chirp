@@ -20,6 +20,32 @@ Cover possible-nature queries, enumerability, finite enumeration, iteration orde
 
 Expose `_Dereferenceable` (`traits.dereferenceable`) and `_Indexable` (`traits.indexable`, with built-in implementations for `string`, `_seq`, and `_trait`), `_seq` (`natures.seq`), `_seq_len` (`seq.len`), `_seq_of` (`seq.of`), `belongs_range` over *dereference sets*, and `std/string` read-only iterators (`Iter`, `begin`, `end`, `next`, `advance`, `len`, `char_at`, `has_prefix_at`, `slice_range`, implementing `_Dereferenceable`, `_Indexable`, `_Orderable`, and `_Add`).
 
+## Range and nature inspection
+
+`_range` is the intrinsic *nature* shared by one- and two-bound [*range sets*](03_core_language.md#ordering-and-ranges). A *value* belongs to `_range` exactly when its intrinsic *nature* is `_range`.
+
+`_describe_range(pos r: _range)` yields a plain *record* with exactly the fields `lower` and `upper`. An absent endpoint is the empty *record*. A present endpoint is a plain *record* with exactly the fields `value` and `inclusive`. The `value` is the original bound by *sameness*, and `inclusive` is a Boolean. At least one endpoint is present. Inspection is pure, terminating, and independent of registry extension. It performs no comparison, normalization, or test of belonging to the range. Reversed ranges retain their original bounds. An argument outside `_range` is an **error**.
+
+| Range expression | Lower endpoint | Upper endpoint |
+| --- | --- | --- |
+| `a..b` | inclusive a | exclusive b |
+| `a..=b` | inclusive a | inclusive b |
+| `<b` | absent | exclusive b |
+| `<=b` | absent | inclusive b |
+| `>a` | exclusive a | absent |
+| `>=a` | inclusive a | absent |
+
+The public enum-definition `_NatureKind` has the symbols `builtin`, `structure`, `enumeration`, and `minted`. The pure, terminating query `_nature_kind(pos n: _nature)` returns the corresponding *enum-value* of `_NatureKind` for the supplied *nature*.
+
+- A *struct-definition*, including a recursive one, yields `_NatureKind.structure`.
+- An *enum-definition* yields `_NatureKind.enumeration`.
+- A *nature* produced by `_mint_finite` yields `_NatureKind.minted`.
+- Every other *nature* yields `_NatureKind.builtin`.
+
+The result is independent of registry extension. Passing a *value* outside `_nature` is an **error**. The set `_struct_nature` contains exactly the *natures* for which `_nature_kind` yields `_NatureKind.structure`.
+
+In `std/string`, `slice_range` accepts a range with an inclusive lower endpoint and an exclusive upper endpoint, both of nature `Iter`. The iterators MUST refer to the same source string by *sameness*, and the lower position MUST be at most the upper position. The result is the half-open span of characters at those positions. Equal positions yield the empty string.
+
 ## Arithmetic protocols
 
 Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div` (`traits.div`), `_Rem` (`traits.rem`), and `_Neg` (`traits.neg`), their `rhs_domain` and pure callable invariants, and the standard exact-integer implementations registered for `int` (with `rhs_domain = int \ {0}` and truncation toward zero for `_Div` and `_Rem`, and `result_space` preserving tight range bounds).

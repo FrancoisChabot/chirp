@@ -1518,7 +1518,6 @@ pub fn lambda_result_space(
 fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
     match id {
         NativeId::ValuesSame
-        | NativeId::NaturesIsStructNature
         | NativeId::TraitsImplements
         | NativeId::ComputeIsPure
         | NativeId::ComputeIsTerminating
@@ -1557,7 +1556,8 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         )),
         NativeId::StrIndex => Value::Nature(Nature::Char),
         NativeId::StrSlice => Value::Nature(Nature::String),
-        NativeId::SetsRangeBounds => Value::Nature(Nature::Record),
+        NativeId::NaturesNatureKind => Value::Nature(Nature::Enum(Nature::kind_enum())),
+        NativeId::SetsDescribeRange => Value::Nature(Nature::Record),
         NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),

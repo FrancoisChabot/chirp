@@ -22,7 +22,7 @@ pub enum NativeId {
 
     NaturesNatureOf,
     NaturesMintFinite,
-    NaturesIsStructNature,
+    NaturesNatureKind,
     NaturesConstructionArgs,
     NaturesConstructionDefaults,
     NaturesResultSpace,
@@ -90,7 +90,7 @@ pub enum NativeId {
     SeqOf,
     TraitCanIndex,
     TraitIndex,
-    SetsRangeBounds,
+    SetsDescribeRange,
 
     IoPrint,
     IoWrite,
@@ -138,7 +138,7 @@ impl NativeId {
 
             NativeId::ValuesSame
             | NativeId::NaturesNatureOf
-            | NativeId::NaturesIsStructNature
+            | NativeId::NaturesNatureKind
             | NativeId::NaturesConstructionArgs
             | NativeId::NaturesConstructionDefaults
             | NativeId::NaturesResultSpace
@@ -191,7 +191,7 @@ impl NativeId {
             | NativeId::SeqOf
             | NativeId::TraitCanIndex
             | NativeId::TraitIndex
-            | NativeId::SetsRangeBounds
+            | NativeId::SetsDescribeRange
             | NativeId::BuiltinSetBelongs
             | NativeId::BuiltinSetBelongsRange => true,
         }
@@ -240,7 +240,7 @@ impl NativeId {
             NativeId::ValuesSame => "_same",
             NativeId::NaturesNatureOf => "_nature_of",
             NativeId::NaturesMintFinite => "_mint_finite",
-            NativeId::NaturesIsStructNature => "_is_struct_nature",
+            NativeId::NaturesNatureKind => "_nature_kind",
             NativeId::NaturesConstructionArgs => "natures.construction_args",
             NativeId::NaturesConstructionDefaults => "natures.construction_defaults",
             NativeId::NaturesResultSpace => "natures.result_space",
@@ -301,7 +301,7 @@ impl NativeId {
             NativeId::SeqOf => "_seq_of",
             NativeId::TraitCanIndex => "trait.can_index",
             NativeId::TraitIndex => "trait.index",
-            NativeId::SetsRangeBounds => "sets.range_bounds",
+            NativeId::SetsDescribeRange => "_describe_range",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
             NativeId::IoInput => "_input",

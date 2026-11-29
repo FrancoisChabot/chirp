@@ -5,8 +5,15 @@ _expect(_same(left=_nature_of(""), right=string));
 _expect(_same(left=_nature_of('x'), right=char));
 _expect(_same(left=_nature_of(bool), right=_nature));
 
-_expect(_is_struct_nature(struct { a: int }));
-_expect(!_is_struct_nature(int));
+_expect(_nature_kind(struct { a: int }) == _NatureKind.structure);
+_expect(_nature_kind(int) == _NatureKind.builtin);
+_expect(_is_pure(_nature_kind) && _is_terminating(_nature_kind));
+_expect(_nature_kind(n=_nature_of(struct {})) == _NatureKind.builtin);
+_expect(_nature_kind(enum { a }) == _NatureKind.enumeration);
+_expect(_nature_kind(_NatureKind) == _NatureKind.enumeration);
+_expect(_nature_kind(_mint_finite(0).nature) == _NatureKind.minted);
+let group = mutual { Node = struct { children: _seq_of(Node) } };
+_expect(_nature_kind(group.Node) == _NatureKind.structure);
 
 _expect(bool ∈ _Set);
 _expect(int ∈ _Set);

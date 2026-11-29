@@ -50,7 +50,7 @@ flowchart TD
     MDM --> EFL
 ```
 
-Solid arrows denote hard upstream dependencies; dashed arrows denote recommended ordering or external spec-sync prerequisites. Optional soft links (such as `dependent_result_constraints` as an optional enabler for `value_dispatched_trait_invocation`, `set_and_range_introspection`, and `enumerable_and_for_loops`) are omitted for readability.
+Solid arrows denote hard upstream dependencies; dashed arrows denote recommended ordering or external spec-sync prerequisites. Optional soft links (such as `dependent_result_constraints` as an optional enabler for `value_dispatched_trait_invocation` and `enumerable_and_for_loops`) are omitted for readability.
 
 ## Rollout Waves
 
@@ -84,7 +84,7 @@ The following drafts propose v0.1 rules. Adoption requires reconciling the affec
 | 4 | [Callable entries in record literals](../spec/03_core_language.md#callable-entries-in-record-literals) | Adopted. |
 | 4 | [Value-dispatched trait invocation](value_dispatched_trait_invocation.md) | Dispatch on the first positional value. Use a lambda when a callback requires a signature. |
 | 5 | [Dependent result constraints](dependent_result_constraints.md) | Preserve input/result correlation across defaults, recursive calls and changes to the registry. |
-| 5 | [Range and nature inspection](set_and_range_introspection.md) | Expose optional endpoint records and a nature-category query. |
+| 5 | [Range and nature inspection](../spec/04_bootstrapped_environment.md#range-and-nature-inspection) | Adopted. |
 | 5 | [Enumeration and for loops](enumerable_and_for_loops.md) | Use immutable cursors, a uniform collection loop, a checked set loop and a separate finiteness certificate. |
 
 ### Deferred beyond v0.1

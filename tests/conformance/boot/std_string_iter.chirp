@@ -39,3 +39,6 @@ _expect(classify(it + 7) == "ws");
 _expect(classify(it + 8) == "comment");
 _expect(classify(str.end("42..=99 // ok")) == "eof");
 _expect(str.slice_range((it + 5)..(it + 7)) == "99");
+_expect(str.slice_range(it..it) == "");
+let unicode = str.begin("éあx");
+_expect(str.slice_range(unicode..(unicode + 2)) == "éあ");

@@ -151,6 +151,8 @@ let nonzero_int = int ∩ !=0;
 
 Belonging to an ordered range requires the same nature as the bound(s). A reversed two-bound range is empty.
 
+Test whether a value belongs to `_range` before passing it to `_describe_range`. The result has `lower` and `upper` fields. Each endpoint is either `_empty_record` or a record with `value` and `inclusive` fields. For example, `_describe_range(>=18)` yields `{lower={value=18, inclusive=true}, upper=_empty_record}`.
+
 ## Using sets
 
 ### Checking if a value belongs to a set
@@ -163,6 +165,8 @@ The *constraint* of `expr ∈ s_expr` is always a subset of `{true, false}`.
 ## Natures as sets
 
 Every nature acts as a set of all values of that nature.
+
+`_nature_kind(n)` classifies a nature as `_NatureKind.builtin`, `_NatureKind.structure`, `_NatureKind.enumeration`, or `_NatureKind.minted`. To classify the nature of a value `v`, pass `_nature_of(v)`.
 
 ```chirp
 3 ∈ _nature_of(2); // true

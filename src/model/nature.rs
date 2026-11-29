@@ -267,6 +267,19 @@ pub enum Nature {
 }
 
 impl Nature {
+    pub(crate) fn kind_enum() -> Rc<EnumDef> {
+        thread_local! {
+            static KIND: Rc<EnumDef> = Rc::new(EnumDef {
+                origin: OriginId::Builtin(96),
+                symbols: ["builtin", "structure", "enumeration", "minted"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            });
+        }
+        KIND.with(Rc::clone)
+    }
+
     pub fn is_struct(&self) -> bool {
         matches!(self, Nature::Struct(_))
     }

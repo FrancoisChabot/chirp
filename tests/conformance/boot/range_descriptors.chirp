@@ -1,0 +1,16 @@
+_expect(_is_pure(_describe_range) && _is_terminating(_describe_range));
+_expect((1..4) ∈ _range);
+_expect({1, 2, 3} ∉ _range);
+_expect(((1..3) ∪ {3}) ∉ _range);
+_expect(_describe_range(1..4) == {
+    lower={value=1, inclusive=true},
+    upper={value=4, inclusive=false},
+});
+_expect(_describe_range(r=4..=2) == {
+    lower={value=4, inclusive=true},
+    upper={value=2, inclusive=true},
+});
+_expect(_describe_range(<4) == {lower=_empty_record, upper={value=4, inclusive=false}});
+_expect(_describe_range(<=4) == {lower=_empty_record, upper={value=4, inclusive=true}});
+_expect(_describe_range(>4) == {lower={value=4, inclusive=false}, upper=_empty_record});
+_expect(_describe_range(>=4) == {lower={value=4, inclusive=true}, upper=_empty_record});

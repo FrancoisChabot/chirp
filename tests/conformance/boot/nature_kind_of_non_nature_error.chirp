@@ -1,0 +1,2 @@
+let S = struct { value: int };
+_nature_kind(S(value=1));

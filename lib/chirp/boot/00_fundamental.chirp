@@ -57,8 +57,8 @@ let pub final bool = _nature_of(true);
 // _mint_finite(0) is valid and returns a nature for which no value exists
 let pub _mint_finite = _import(key="natures.mint_finite", format="__chirp_boot");
 
-// Checks if a nature is a struct (TODO: Maybe introduce the notion of "nature categories" if we ever need more of these)
-let pub _is_struct_nature = _import(key="natures.is_struct_nature", format="__chirp_boot");
+let pub final _NatureKind = _import(key="natures.kind_enum", format="__chirp_boot");
+let pub _nature_kind = _import(key="natures.kind", format="__chirp_boot");
 
 // ------------------ Traits ------------------ //
 
@@ -93,7 +93,7 @@ let pub final _origin = _import(key="natures.origin", format="__chirp_boot");
 let pub _mint_origin = _import(key="origins.mint", format="__chirp_boot");
 let pub final _label = _nature_of(.a);
 
-let pub _struct_nature = {v: _nature | _is_struct_nature(v)};
+let pub _struct_nature = {v: _nature | _nature_kind(v) == _NatureKind.structure};
 
 // Constructive definition factories
 let pub _make_shape = _import(key="shapes.make", format="__chirp_boot");
@@ -327,7 +327,8 @@ let pub _seq_of = _import(key="seq.of", format="__chirp_boot");
 
 let pub _str_len = _import(key="str.len", format="__chirp_boot");
 let pub _str_slice = _import(key="str.slice", format="__chirp_boot");
-let pub _range_bounds = _import(key="sets.range_bounds", format="__chirp_boot");
+let pub final _range = _import(key="natures.range", format="__chirp_boot");
+let pub _describe_range = _import(key="sets.describe_range", format="__chirp_boot");
 
 
 

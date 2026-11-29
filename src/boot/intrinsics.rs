@@ -521,11 +521,12 @@ pub fn resolve_boot_intrinsic(
             &["count"],
             &[],
         ),
-        "natures.is_struct_nature" => native_fn_pos(
-            NativeId::NaturesIsStructNature,
-            14,
-            &[("v", nat.clone())],
-            &["v"],
+        "natures.kind_enum" => Value::Nature(Nature::Enum(Nature::kind_enum())),
+        "natures.kind" => native_fn_pos(
+            NativeId::NaturesNatureKind,
+            94,
+            &[("n", nat.clone())],
+            &["n"],
             &[],
         ),
         "natures.seq" => Value::Nature(Nature::Seq),
@@ -792,11 +793,12 @@ pub fn resolve_boot_intrinsic(
         ),
         "sets.finite" => native_fn_pos(NativeId::SetsFinite, 36, &[("s", u.clone())], &["s"], &[]),
         "sets.is_set" => native_fn_pos(NativeId::SetsIsSet, 38, &[("v", u.clone())], &["v"], &[]),
-        "sets.range_bounds" => native_fn_pos(
-            NativeId::SetsRangeBounds,
-            77,
-            &[("range", set_c)],
-            &["range"],
+        "natures.range" => Value::Nature(Nature::RangeSet),
+        "sets.describe_range" => native_fn_pos(
+            NativeId::SetsDescribeRange,
+            95,
+            &[("r", Value::Nature(Nature::RangeSet))],
+            &["r"],
             &[],
         ),
         "math.int_le" => native_fn_pos(
