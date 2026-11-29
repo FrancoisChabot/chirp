@@ -1,3 +1,8 @@
+// Lexer design target. It uses Chirp's existing std/string iterators and
+// slicing, and requires two standard-library modules still to be implemented.
+// std/vec supplies Vec, empty, and push for accumulating tokens and diagnostics.
+// std/unicode supplies is_xid_start and is_xid_continue for identifiers.
+//
 let str     = _import("std/string");
 let vec     = _import("std/vec");
 let unicode = _import("std/unicode");

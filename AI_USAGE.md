@@ -1,6 +1,6 @@
 ## AI Usage Disclosure and policy
 
-N.B. This is a policy designed around a project with a small number of contributors. It will likely not scale, but this is something we'll deal with when the time comes. Treat it more like a declaration of how AI is currently used than the mechanism by which outside contributions are judged against.
+N.B. This is a policy designed around a project with a small number of contributors. It will likely not scale, but this is something we'll deal with when the time comes.
 
 I strongly believe in clear-cut policies when it comes to AI-assisted programming, with detailed descriptions of the role LLMs play in the project, the scope and bounds of its involvement, and the details of the review process. 
 
@@ -43,7 +43,7 @@ Limiting the scope of a given prompt is *encouraged* as a way to make following 
 
 This applies both to designs and code. When asking an LLM to identify issues, gaps, oversights etc, the same principles as design decisions apply. Accepting an LLM's feedback requires understanding it to the same level as if it came from you.
 
-### Prose is human
+### Permanent prose is human
 
 I will fully acknowledge that this section is mostly stylistic preference on my part, and not based on any engineering requirements. The design and details of chirp are deeply rooted in my ideas, experiences, and convictions. I want the documentation to reflect that it comes from the contributors, and the functional-but-soulless prose that comes out of LLMs as of today just doesn't cut it on that front.
 
@@ -51,10 +51,12 @@ Using LLMs to author formal dry technical documentation is *fine*, as long as th
 
 What does "dry" mean? Use your judgement! The lexical and grammar parts of the spec are heavily AI-assisted because they are mostly mechanistic. The motivation is pure me because its presented as a narrative. Both are part of the documentation, but have different standards applied to them by virtue of their nature, not any hard rule.
 
+Transient short-lived prose is a different matter. Drafts, sounding boards, even short-lived proposal documents tend to make more agressive use of LLM-generated text as long as the audience remains internal.
+
 ### Copyright & IP Good Faith
 
 I am well aware of the IP risks that come with using LLMs. This is exactly why this policy exists, and why I enforce the rule that if you submit code here, I will treat it as if you wrote it.
 
-That being said, human review isn't infallible. Just as a developer might accidentally recreate something they saw in a proprietary codebase years ago, it is possible for a mistake to slip past our sanity checks. Because of this, I am also committed to following the industry's best practices (within the scope of what's reasonable for the project at any given stage) when it comes to preventing and intercepting LLM-driven copyright infringements.
+That being said, human review isn't infallible. Just as a developer might accidentally recreate something they saw in a proprietary codebase years ago, it is possible for a mistake to slip past our sanity checks.
 
-If you are an IP holder and believe any code in this repository infringes on your copyright, please open an issue so I can promptly investigate, audit, and rewrite (if appropriate) the offending code.  
+If you are an IP holder and believe any code in this repository infringes on your copyright, please open an issue or contact me directly at francois.chabot.dev@gmail.com so I can promptly investigate, audit, and rewrite (if appropriate) the offending code.

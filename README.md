@@ -26,7 +26,7 @@ How does that make sense in a language that wants to compile one day? The trick 
 - The fundamental data model is looking good for the most part.
   - Messing with memory and FFI are not part of it yet.
 - The baseline syntax is pretty solid.
-  - Once all the current set of proposals are integrated, we should be very close to a v0.1 syntax.
+  - The [proposal index](docs/proposals/README.md) tracks open proposals by release target.
 - The Rust interpreter *works* for the current spec of Dynamic Chirp. We'll try to keep them 1-to-1 aligned from now on.
 - Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
 - The stdlib is currently non-existent.
