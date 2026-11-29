@@ -131,6 +131,12 @@ A *nature* *implements* a *trait* when the trait is the intrinsic [sameness trai
 
 (For populating, sealing, and freezing an open *trait registry*, see [Open trait registry and staging](02_exec_model.md#open-trait-registry-and-staging).)
 
+### Trait dispatchers
+
+A *trait dispatcher* is an opaque *value* of a distinct built-in *nature*. Its components are a *trait* and a field label. Two *trait dispatchers* are the *same* if and only if their traits are the *same* and their field labels are equal under the lexical identifier rules.
+
+The dispatcher *nature* is permanently excluded from the *callable trait*. A *trait dispatcher* belongs to no *signature*. It can be stored and passed like any other *value* and invoked by [intrinsic call syntax](03_core_language.md#value-dispatched-trait-invocation).
+
 ### Built-in traits
 
 #### Sameness

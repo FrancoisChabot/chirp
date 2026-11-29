@@ -1421,6 +1421,7 @@ impl Evaluator {
 
     fn eval_member(&self, obj: &Value, field: &str, span: Span) -> Result<Value, Signal> {
         match obj {
+            Value::Trait(tr) => Ok(Value::TraitDispatcher(tr.clone(), Rc::from(field))),
             Value::Record(r) => r.0.get(field).cloned().ok_or_else(|| {
                 self.trap_error(format!("record has no field `{field}`"), Some(span))
             }),
@@ -1675,7 +1676,7 @@ impl Evaluator {
                 ResolvedCallArgs::Named(map)
             }
         };
-        let res = call::call_callable(self, &callee_val, resolved.clone(), Some(span))?;
+        let res = call::call_from_syntax(self, &callee_val, resolved.clone(), Some(span))?;
         if let (Some(sv), Completion::Value(br_val), ResolvedCallArgs::Named(arg_map)) =
             (set_impl_for_br, &res, &resolved)
         {
@@ -1731,7 +1732,7 @@ impl Evaluator {
             unnamed: unnamed_vals,
             named: map,
         };
-        call::call_callable(self, &callee_val, resolved, Some(span))
+        call::call_from_syntax(self, &callee_val, resolved, Some(span))
     }
 
     #[inline(never)]

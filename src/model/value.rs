@@ -760,6 +760,15 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
                 factory: f,
             }))
         }),
+        Value::TraitDispatcher(tr, field) => try_upgrade_computation(&tr.factory).map(|factory| {
+            Value::TraitDispatcher(
+                Rc::new(Trait {
+                    origin: tr.origin,
+                    factory,
+                }),
+                field.clone(),
+            )
+        }),
         Value::Computation(c) => try_upgrade_computation(c).map(Value::Computation),
         Value::EnumeratedSet(es) => {
             let mut changed = false;
@@ -916,6 +925,7 @@ pub enum Value {
     FiniteValue(Rc<FiniteValue>),
     Nature(Nature),
     Trait(Rc<Trait>),
+    TraitDispatcher(Rc<Trait>, Rc<str>),
     Computation(Rc<Computation>),
     Origin(OriginId),
     EnumeratedSet(Rc<EnumeratedSet>),
@@ -947,6 +957,7 @@ impl Value {
             Value::FiniteValue(f) => Nature::Finite(f.nature.clone()),
             Value::Nature(_) => Nature::Nature,
             Value::Trait(_) => Nature::Trait,
+            Value::TraitDispatcher(..) => Nature::TraitDispatcher,
             Value::Computation(_) => Nature::Computation,
             Value::Origin(_) => Nature::Origin,
             Value::EnumeratedSet(_) => Nature::EnumeratedSet,
@@ -1011,6 +1022,7 @@ impl fmt::Display for Value {
             Value::FiniteValue(fv) => write!(f, "finite#{}[{}]", fv.nature.id.0, fv.index),
             Value::Nature(n) => write!(f, "{n}"),
             Value::Trait(t) => write!(f, "trait@{}", t.origin),
+            Value::TraitDispatcher(t, field) => write!(f, "<trait@{}.{field}>", t.origin),
             Value::Computation(c) => match c.as_ref() {
                 Computation::Native { id, .. } => write!(f, "<native {}>", id.name()),
                 Computation::RecursiveKnot { key, .. } => {

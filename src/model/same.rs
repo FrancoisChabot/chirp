@@ -55,6 +55,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
             x.nature.id == y.nature.id && x.index == y.index
         }
         (Value::Trait(x), Value::Trait(y)) => same_trait(x, y),
+        (Value::TraitDispatcher(x, a), Value::TraitDispatcher(y, b)) => a == b && same_trait(x, y),
         (Value::Computation(x), Value::Computation(y)) => same_computation(x, y),
         (Value::Origin(x), Value::Origin(y)) => x == y,
         (Value::EnumeratedSet(x), Value::EnumeratedSet(y)) => {
@@ -105,6 +106,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::Record, Nature::Record)
         | (Nature::Nature, Nature::Nature)
         | (Nature::Trait, Nature::Trait)
+        | (Nature::TraitDispatcher, Nature::TraitDispatcher)
         | (Nature::Computation, Nature::Computation)
         | (Nature::Origin, Nature::Origin)
         | (Nature::Seq, Nature::Seq)
@@ -348,6 +350,12 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             t.origin.hash(state);
             hash_computation(&t.factory, state);
         }
+        Value::TraitDispatcher(t, field) => {
+            28u8.hash(state);
+            t.origin.hash(state);
+            hash_computation(&t.factory, state);
+            field.hash(state);
+        }
         Value::Computation(c) => {
             12u8.hash(state);
             hash_computation(c, state);
@@ -466,6 +474,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::Record => 4u8.hash(state),
         Nature::Nature => 5u8.hash(state),
         Nature::Trait => 6u8.hash(state),
+        Nature::TraitDispatcher => 27u8.hash(state),
         Nature::Computation => 7u8.hash(state),
         Nature::Origin => 24u8.hash(state),
         Nature::Seq => 8u8.hash(state),

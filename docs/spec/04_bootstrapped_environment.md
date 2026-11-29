@@ -54,6 +54,10 @@ Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div
 
 Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(fn(()))`). Expose `_panic` (`compute.panic`, `has { message: string }` with default `"explicit panic"`) as a *pure*, terminating *value producer* with empty *value-range* `{}` that raises a **panic** with the supplied message.
 
+## Trait dispatcher queries
+
+`_is_pure` and `_is_terminating` yield `false` for [*trait dispatchers*](01_data_model.md#trait-dispatchers) in every registry state.
+
 ## Predefined constraints and predicates
 
 Identify the scalar natures, signed and unsigned integer ranges, and callable purity and termination queries exposed by the bootstrap.

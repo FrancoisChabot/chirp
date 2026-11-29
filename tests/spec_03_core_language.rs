@@ -641,3 +641,29 @@ fn integer_proofs_compose_with_sequence_constraints_at_zero_budget() {
     result.unwrap();
     assert_eq!(output, "true\ntrue\n");
 }
+
+#[test]
+fn trait_dispatch_rejects_invalid_receivers_and_operations() {
+    let definitions = r#"
+        let T = trait(Self) { ordinary: _Callable, named: _Callable, data: int };
+        impl T for int {
+            ordinary(pos first: int, pos second: int = 0) => first + second,
+            named(n: int) => n,
+            data = 7,
+        }
+    "#;
+    for (call, message) in [
+        ("T.ordinary()", "positional receiver"),
+        ("T.ordinary(first=1)", "positional receiver"),
+        ("T.ordinary(...{first=1})", "positional receiver"),
+        ("T.ordinary(1, first=2)", "supplied by name"),
+        ("1 |> T.ordinary(first=2)", "supplied by name"),
+        ("T.ordinary(true)", "no implementation"),
+        ("T.missing(1)", "has no field"),
+        ("T.named(1)", "has no positional receiver parameter"),
+        ("T.data(1)", "does not implement `_Callable`"),
+    ] {
+        let trap = common::expect_error(&format!("{definitions}\n{call};"));
+        assert!(trap.message.contains(message), "{call}: {trap:?}");
+    }
+}

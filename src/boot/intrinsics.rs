@@ -277,6 +277,7 @@ pub fn init_intrinsic_traits(registry: &mut TraitRegistry) {
     });
     registry.set_trait = Some(set_trait.clone());
     registry.callable_trait = Some(callable_trait.clone());
+    registry.exclude_pair(&callable_trait, &Nature::TraitDispatcher);
 
     let mut set_natures = Nature::all_builtin_set_natures().to_vec();
     set_natures.push(Nature::Nature);

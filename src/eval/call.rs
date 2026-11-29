@@ -362,10 +362,56 @@ pub fn resolve_callable_param_order(
 }
 
 /// Calls `callee` with `args` (empty, named, or positional + named arguments).
+pub(super) fn call_from_syntax(
+    eval: &mut Evaluator,
+    callee: &Value,
+    args: ResolvedCallArgs,
+    span: Option<Span>,
+) -> EvalResult {
+    let Value::TraitDispatcher(tr, field) = callee else {
+        return call_callable(eval, callee, args, span);
+    };
+    let ResolvedCallArgs::Positional { unnamed, .. } = &args else {
+        return Err(eval.trap_error("trait dispatch requires a positional receiver", span));
+    };
+    let Some(receiver) = unnamed.first() else {
+        return Err(eval.trap_error("trait dispatch requires a positional receiver", span));
+    };
+    let nature = receiver.nature();
+    let implementation = eval
+        .get_trait_implementation(tr, &nature, span)?
+        .ok_or_else(|| {
+            eval.trap_error(
+                format!(
+                    "no implementation of trait@{} for receiver nature {nature}",
+                    tr.origin
+                ),
+                span,
+            )
+        })?;
+    let operation = implementation.members.get(field.as_ref()).ok_or_else(|| {
+        eval.trap_error(
+            format!("trait implementation for {nature} has no field `{field}`"),
+            span,
+        )
+    })?;
+    call_with_placement(eval, operation, args, true, span)
+}
+
 pub fn call_callable(
     eval: &mut Evaluator,
     callee: &Value,
     args: ResolvedCallArgs,
+    span: Option<Span>,
+) -> EvalResult {
+    call_with_placement(eval, callee, args, false, span)
+}
+
+fn call_with_placement(
+    eval: &mut Evaluator,
+    callee: &Value,
+    args: ResolvedCallArgs,
+    require_first_parameter: bool,
     span: Option<Span>,
 ) -> EvalResult {
     let (param_space, param_defaults) = resolve_callable_params(eval, callee, span)?;
@@ -384,6 +430,20 @@ pub fn call_callable(
             }
             if !unnamed.is_empty() {
                 let order = resolve_callable_param_order(eval, callee, &param_space, span)?;
+                if require_first_parameter {
+                    let Some(receiver) = order.first() else {
+                        return Err(eval.trap_error(
+                            "trait operation has no positional receiver parameter",
+                            span,
+                        ));
+                    };
+                    if named.contains_key(receiver) {
+                        return Err(eval.trap_error(
+                            format!("trait receiver parameter `{receiver}` was supplied by name"),
+                            span,
+                        ));
+                    }
+                }
                 let remaining: Vec<String> = order
                     .into_iter()
                     .filter(|label| !named.contains_key(label))

@@ -2183,6 +2183,11 @@ fn expr_range(
                                 ])));
                             }
                         }
+                        Value::Trait(tr) => {
+                            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                                Value::TraitDispatcher(tr.clone(), Rc::from(field.as_str())),
+                            ])));
+                        }
                         Value::Nature(Nature::Struct(sd)) => {
                             if let Some(sh) = sd.try_shape() {
                                 if let Some(fc) = sh.fields.get(field) {
@@ -2200,6 +2205,9 @@ fn expr_range(
                         return fc.clone();
                     }
                 }
+            }
+            if matches!(obj_r, Value::Nature(Nature::Trait)) {
+                return Value::Nature(Nature::TraitDispatcher);
             }
             if let Value::Shape(sh) = &obj_r {
                 if let Some(fc) = sh.fields.get(field) {

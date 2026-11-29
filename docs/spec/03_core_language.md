@@ -318,7 +318,7 @@ A call expression MUST NOT combine positional arguments with a record spread (`.
 Evaluation proceeds as follows:
 
 1. Evaluate `callee`, then `arg0`, ..., `arg_{m-1}`, then `v1`, ..., `vn` in source order (each in a value context).
-2. `callee` MUST be a *callable*. Resolve its `param_space` and `param_defaults` (see [Callable](01_data_model.md#callable)).
+2. `callee` MUST be a *callable* or a [*trait dispatcher*](#value-dispatched-trait-invocation). For an ordinary *callable*, resolve its `param_space` and `param_defaults` (see [Callable](01_data_model.md#callable)). A *trait dispatcher* selects a *callable* after argument evaluation and uses the receiver placement rule below.
 3. The named keys `K = {k1, ..., kn}` MUST be pairwise distinct, and every key in `K` MUST name a declared field of `param_space`. Reserve those fields for their supplied values.
 4. If `m > 0`, resolve `callee`'s `param_order` under strict registry stability. Filter `param_order` by skipping any label in `K`. If `m` exceeds the number of remaining positional labels, the call is an **error**. Otherwise, bind `arg0`, ..., `arg_{m-1}` to the first `m` remaining positional labels in order.
 5. Complete the resulting argument record from `param_defaults`, validate against `param_space`, and *invoke* `callee` under [Invocation](02_exec_model.md#invocation).
@@ -327,7 +327,7 @@ Static Chirp MUST establish a valid field mapping and satisfy argument completio
 
 #### Pipe operator
 
-The binary pipe operator `lhs |> rhs` prepends a *value* as the first positional argument of a *callable* on the right-hand side.
+The binary pipe operator `lhs |> rhs` prepends a *value* as the first positional argument of a *callable* or *trait dispatcher* on the right-hand side.
 
 - `|>` is **left-associative** and binds tighter than comparison operators (`==`, `!=`, `∈`, `∉`, `<`, `≤`, `>`, `≥`) and looser than set-algebra operators (`∪`, `\`, `∩`), ranges, and arithmetic.
 - The right-hand operand `rhs` (a `<union>` expression) is classified by its top-level syntactic form:
@@ -364,6 +364,27 @@ apply(square);            // 16: single-field signature permits unnamed `f(4)`
 sum2(5);                  // error: two parameters, zero non-default parameters
 sum3(1, c=2);             // error: two remaining required parameters (`a`, `b`)
 1 |> sum3(...{b=2, c=3}); // error: cannot combine pipe with record spread
+```
+
+### Value-dispatched trait invocation
+
+Projecting `T.op` from a *trait* `T` yields the [*trait dispatcher*](01_data_model.md#trait-dispatchers) for `T` and field label `op`. The projection is *pure* and terminating. It succeeds independently of the current implementations or the fields of any interface. Field access on *records* and *struct-values* and explicit implementation lookup `T[N]` follow their ordinary rules.
+
+To call a *trait dispatcher*:
+
+1. Evaluate the callee and supplied arguments once in ordinary call order. A pipe evaluates its left operand first and prepends that value as the first positional argument.
+2. The call MUST supply at least one positional argument and MUST NOT use a record spread. Let `v` be the first positional value. Look up the registered implementation `T[N]` where `N` is the intrinsic *nature* of `v`, using the registry state after argument evaluation. The implementation MUST exist. A *nature* supplied as `v` dispatches on the *nature-of-natures*.
+3. The implementation MUST have a field `op` whose value belongs to the *callable trait*. Its *positional order* MUST have a first parameter, and the caller MUST NOT supply that parameter by name. Thus `v` fills the first positional parameter. Place all arguments by the ordinary rule for named field reservation and positional placement.
+4. Complete the argument record with the selected *callable*'s defaults, validate it against that *callable*'s parameter space, and invoke the *callable* once. Its outcome and effects determine the outcome and effects of the call after argument evaluation.
+
+> [!Note]
+> `a |> _Orderable.le(b)` selects the implementation using `a` and passes both values to it. The selected operation requires `b` to share `a`'s *nature*. Explicit lookup permits named-only calls such as `_Orderable[_nature_of(a)].le(left=a, right=b)` and access to data fields. A lambda with explicit parameters and a result constraint can adapt a dispatcher call to a *signature*.
+
+```chirp
+let compare(pos a: int, pos b: int): bool {
+    return a |> _Orderable.le(b);
+}
+let callback: fn((pos a: int, pos b: int) -> bool) = compare;
 ```
 
 ## Conditional evaluation and iteration

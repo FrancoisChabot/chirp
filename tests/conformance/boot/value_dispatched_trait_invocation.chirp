@@ -1,0 +1,52 @@
+let describe = _make_trait(fn(N: _nature) =>
+    if (N == int) { struct { show: _Callable } }
+    else { struct { show: _Callable, tag: string } }
+);
+let show = describe.show;
+_expect(show == describe.show);
+_expect(show != describe.tag);
+_expect(show != _Orderable.show);
+_expect(show ∈ {describe.show});
+_expect(show ∉ _Callable);
+_expect(show ∉ fn((pos value: int) -> int));
+_expect(!_is_pure(show) && !_is_terminating(show));
+
+let install(pos n: int) {
+    impl describe for int {
+        show(pos value: int, pos adjustment: int = 1, pos scale: int = 2) =>
+            (value + adjustment) * scale,
+    }
+    n
+}
+
+// Lookup sees the registration performed by the receiver expression.
+_expect(show(install(10)) == 22);
+_expect(10 |> show(3, adjustment=5) == 45);
+_expect(10 |> show == 22);
+
+impl describe for _nature {
+    show(pos n: _nature) => n == int,
+    tag = "nature",
+}
+_expect(show(int));
+_expect(describe[_nature].tag == "nature");
+_expect(describe[int].show(value=10) == 22);
+_expect(2 |> _Orderable.le(3));
+let compare(pos a: int, pos b: int): bool {
+    return a |> _Orderable.le(b);
+}
+let callback: fn((pos a: int, pos b: int) -> bool) = compare;
+_expect(callback(2, 3));
+
+// Only the selected operation runs and completion without a value propagates.
+let action = trait(Self) { run: _Callable };
+impl action for int {
+    run(pos n: int) { _print(n); }
+}
+let emit(pos n: int) {
+    _print(n);
+    n
+}
+emit(1) |> do { emit(2); action.run };
+do { emit(3); action.run }(emit(4));
+_expect_stdout("1\n2\n1\n3\n4\n4\n");
