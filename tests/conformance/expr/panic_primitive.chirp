@@ -1,0 +1,28 @@
+// `_panic` has parameter space `has { message: string }` with default `"explicit panic"`,
+// empty value-range `{}`, and counts as a pure, terminating value producer.
+let callable = _Callable[_lambda];
+
+_expect(_is_pure(_panic));
+_expect(_is_terminating(_panic));
+_expect(callable.param_space(_panic) == has { message: string });
+_expect(callable.param_defaults(_panic) == { message = "explicit panic" });
+_expect(callable.result_space(self = _panic, params = has { message: string }) == {});
+
+// Empty value-range `{}` satisfies any result constraint
+_expect(_panic ∈ fn((message: string) -> {}));
+_expect(_panic ∈ fn(() -> {}));
+_expect(_panic ∈ fn((message: string) -> int));
+_expect(_panic ∈ fn(() -> string));
+
+// Usable in value-producing branches without widening surrounding constraints
+let choose(c: bool): int => if (c) { 12 } else { _panic("nope") };
+_expect(choose(true) == 12);
+
+let abort(): {} => _panic();
+let pick(c: bool): string => if (c) { "ok" } else { abort() };
+_expect(pick(true) == "ok");
+
+// Pure helpers may call `_panic`
+let non_neg(x: int): int => if (x >= 0) { x } else { _panic("negative") };
+_expect(_is_pure(non_neg));
+_expect(non_neg(5) == 5);

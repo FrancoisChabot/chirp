@@ -108,6 +108,7 @@ let pub final _lambda = _nature_of(fn(args) => true);
 // Invoke a lambda with an argument belonging to its parameter space, preserving its completion behavior.
 let pub _invoke = _import(key="compute.invoke", format="__chirp_boot");
 let pub _promise = _import(key="compute.promise", format="__chirp_boot");
+let pub final _panic = _import(key="compute.panic", format="__chirp_boot");
 
 // Interpreter-assisted verification that a callable has no side-effects 
 let pub _is_pure = _import(key="compute.is_pure", format="__chirp_boot");

@@ -45,6 +45,7 @@ pub enum NativeId {
     ComputeInvoke,
     ComputeParamSpace,
     ComputePromise,
+    ComputePanic,
     ComputeIsPure,
     ComputeIsTerminating,
     ComputeIsPredicate,
@@ -147,6 +148,7 @@ impl NativeId {
             | NativeId::TraitsImplementation
             | NativeId::ComputeParamSpace
             | NativeId::ComputePromise
+            | NativeId::ComputePanic
             | NativeId::ComputeIsPure
             | NativeId::ComputeIsTerminating
             | NativeId::ComputeIsPredicate
@@ -255,6 +257,7 @@ impl NativeId {
             NativeId::ComputeInvoke => "_invoke",
             NativeId::ComputeParamSpace => "compute.param_space",
             NativeId::ComputePromise => "_promise",
+            NativeId::ComputePanic => "_panic",
             NativeId::ComputeIsPure => "_is_pure",
             NativeId::ComputeIsTerminating => "_is_terminating",
             NativeId::ComputeIsPredicate => "compute.is_predicate",

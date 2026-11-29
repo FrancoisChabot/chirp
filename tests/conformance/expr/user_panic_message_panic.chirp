@@ -1,0 +1,2 @@
+// Direct user-triggered panic with an explicit message (valid in both Dynamic and Static Chirp).
+_panic("boom");

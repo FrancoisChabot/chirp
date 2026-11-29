@@ -1,0 +1,2 @@
+// `_panic` requires a `string` message; passing a non-string is an error, not a panic.
+_panic(42);

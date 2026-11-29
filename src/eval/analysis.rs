@@ -1484,6 +1484,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::TraitsSeal
         | NativeId::TraitsExclude
         | NativeId::ComputePromise
+        | NativeId::ComputePanic
         | NativeId::IoPrint
         | NativeId::IoWrite
         | NativeId::TestingExpect

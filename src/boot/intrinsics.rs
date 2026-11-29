@@ -565,6 +565,15 @@ pub fn resolve_boot_intrinsic(
             native_fn(NativeId::ComputeParamSpace, 25, &[("self", u.clone())], &[])
         }
         "compute.promise" => native_fn(NativeId::ComputePromise, 26, &[("cond", b.clone())], &[]),
+        "compute.panic" => native_fn(
+            NativeId::ComputePanic,
+            89,
+            &[("message", Value::Nature(Nature::String))],
+            &[(
+                "message",
+                Value::String(crate::model::ChirpString::from_str("explicit panic")),
+            )],
+        ),
         "compute.is_pure" => native_fn(NativeId::ComputeIsPure, 27, &[("v", u.clone())], &[]),
         "compute.is_terminating" => {
             native_fn(NativeId::ComputeIsTerminating, 28, &[("v", u.clone())], &[])

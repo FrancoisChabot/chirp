@@ -21,10 +21,11 @@ Use the frozen registry for refinements from branch tests, promises, and `belong
 
 For reachability and exhaustiveness, every `match` arm selector evaluates to a *set* `S` covering `S` (to match a single *value* `v`, use `{v}` or `==v`). When using `belongs_range`, use the selector *set* as the receiver and the remaining subject candidates as its argument. For a known selector *set* `S` and remainder `R`, a successful arm narrows the body to `R ∩ S` and a failed test leaves `R \ S` for subsequent arms; for a *label set* `.L` over a subset `R` of an *enum-definition* `E`, a successful arm retains `E.L` if declared (and none otherwise), while a failed test removes only `E.L`.
 
-## Promises
+## Promises and panics
 
 > [!Note]
 > - A successful `_promise(...)` establishes its condition for subsequent reasoning while the fact remains valid. If the condition yields `false`, the promise raises a **panic**.
+> - A reachable `_panic(...)` call is accepted by Static Chirp (unlike a provably false reachable `_promise(false)`, which is a compilation **error**), triggers abnormal termination at runtime, and contributes the empty *value-range* `{}` to surrounding expressions and branches.
 > - An implementation may omit the check if it proves that evaluating the condition completes normally with true and has no observable *side-effects*. An implementation that lacks that proof can run the check.
 > - When an implementation accepts a program using a proof beyond the [proof floor](02_exec_model.md#establishing-facts), we recommend emitting a warning if it cannot establish the same fact using the floor alone. The warning can suggest `_promise(...)` when the condition can be checked at runtime.
 

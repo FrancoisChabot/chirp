@@ -1,0 +1,2 @@
+// `_panic()` uses its default message and may appear in value contexts with empty value-range `{}`.
+let x: int = _panic();

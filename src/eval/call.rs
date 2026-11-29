@@ -1127,6 +1127,16 @@ fn invoke_native(
                 )),
             }
         }
+        NativeId::ComputePanic => {
+            let msg = rec.0.get("message").unwrap();
+            match msg {
+                Value::String(s) => Err(eval.trap_panic(s.to_string(), span)),
+                other => Err(eval.trap_error(
+                    format!("`_panic` requires a string, got {}", other.nature()),
+                    span,
+                )),
+            }
+        }
         NativeId::IoPrint => {
             let v = rec.0.values().next().unwrap();
             eval.io.borrow_mut().print(&v.to_string());
