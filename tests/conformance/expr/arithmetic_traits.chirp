@@ -1,0 +1,99 @@
+// Built-in arithmetic traits `_Mul`, `_Div`, `_Rem`, `_Neg` on `int`
+_expect(42 ∈ _Mul);
+_expect(42 ∈ _Div);
+_expect(42 ∈ _Rem);
+_expect(42 ∈ _Neg);
+_expect('a' ∉ _Mul && 'a' ∉ _Div && 'a' ∉ _Rem && 'a' ∉ _Neg);
+
+// Direct protocol invocations
+_expect(_Mul[int].mul(self=6, rhs=7) == 42);
+_expect(_Div[int].div(self=-7, rhs=3) == -2);
+_expect(_Rem[int].rem(self=-7, rhs=3) == -1);
+_expect(_Neg[int].neg(self=5) == -5);
+_expect(_Neg[int].neg(self=0) == 0);
+
+// `rhs_domain` on `int` excludes 0 for `_Div` and `_Rem`
+_expect(0 ∉ _Div[int].rhs_domain);
+_expect(1 ∈ _Div[int].rhs_domain);
+_expect(-1 ∈ _Div[int].rhs_domain);
+_expect(0 ∉ _Rem[int].rhs_domain);
+_expect(1 ∈ _Rem[int].rhs_domain);
+_expect(_coextensive(left=_Div[int].rhs_domain, right=int \ {0}));
+_expect(_coextensive(left=_Rem[int].rhs_domain, right=int \ {0}));
+
+// Truncation toward zero across all sign combinations
+_expect(-7 / 3 == -2 && -7 % 3 == -1);
+_expect(7 / -3 == -2 && 7 % -3 == 1);
+_expect(-7 / -3 == 2 && -7 % -3 == -1);
+_expect(7 / 3 == 2 && 7 % 3 == 1);
+_expect(-0 == 0);
+
+for (a ∈ {-7, -6, -1, 0, 1, 6, 7}) {
+    for (b ∈ {-3, -2, -1, 1, 2, 3}) {
+        _expect(a == (a / b) * b + (a % b));
+    }
+}
+
+// `safe_div` with `int \ {0}`
+let safe_div(num: int, den: int \ {0}) => num / den;
+_expect(safe_div(num=10, den=3) == 3);
+_expect(safe_div(num=-10, den=3) == -3);
+_expect(_is_pure(safe_div));
+
+// Precedence and literal interaction
+let x = 3;
+let y = 4;
+_expect(-x * y == (-x) * y);
+_expect(--x == x);
+_expect(-1 ∈ >=-1);
+_expect(0 ∈ >=-1);
+_expect(-2 ∉ >=-1);
+
+// Tight integer value-range propagation
+let neg_bounded(n: 1..=5) => -n;
+let mul_bounded(a: -2..=3, b: 1..=4) => a * b;
+let div_bounded(a: 10..=20, b: 2..=5) => a / b;
+let rem_nonneg(a: 0..=100, b: 1..=4) => a % b;
+let rem_nonpos(a: -100..=0, b: 1..=4) => a % b;
+
+_expect(neg_bounded ∈ sig(n: 1..=5 -> -5..=-1));
+_expect(mul_bounded ∈ sig(a: -2..=3, b: 1..=4 -> -8..=12));
+_expect(div_bounded ∈ sig(a: 10..=20, b: 2..=5 -> 2..=10));
+_expect(rem_nonneg ∈ sig(a: 0..=100, b: 1..=4 -> 0..=3));
+_expect(rem_nonpos ∈ sig(a: -100..=0, b: 1..=4 -> -3..=0));
+
+// Custom struct implementations of `_Mul`, `_Div`, `_Rem`, `_Neg`
+let Vec2 = struct { x: int, y: int };
+
+impl _Mul for Vec2 {
+    rhs_domain = int,
+    mul(self: Vec2, rhs: int) => Vec2(x = self.x * rhs, y = self.y * rhs),
+}
+
+impl _Div for Vec2 {
+    rhs_domain = int \ {0},
+    div(self: Vec2, rhs: int \ {0}) => Vec2(x = self.x / rhs, y = self.y / rhs),
+}
+
+impl _Rem for Vec2 {
+    rhs_domain = int \ {0},
+    rem(self: Vec2, rhs: int \ {0}) => Vec2(x = self.x % rhs, y = self.y % rhs),
+}
+
+impl _Neg for Vec2 {
+    neg(self: Vec2) => Vec2(x = -self.x, y = -self.y),
+}
+
+let mut v: Vec2 = Vec2(x = 6, y = -9);
+_expect(v ∈ _Mul && v ∈ _Div && v ∈ _Rem && v ∈ _Neg);
+_expect(-v == Vec2(x = -6, y = 9));
+_expect(v * 2 == Vec2(x = 12, y = -18));
+_expect(v / 3 == Vec2(x = 2, y = -3));
+_expect(v % 4 == Vec2(x = 2, y = -1));
+
+v *= 2;
+_expect(v == Vec2(x = 12, y = -18));
+v /= 3;
+_expect(v == Vec2(x = 4, y = -6));
+v %= 3;
+_expect(v == Vec2(x = 1, y = 0));

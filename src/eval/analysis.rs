@@ -1249,14 +1249,40 @@ pub fn lambda_result_space(
                     .unwrap_or(Value::Nature(Nature::Int));
                 let rhs_c = extract_field_constraint_from_set(params, "rhs")
                     .unwrap_or(Value::Nature(Nature::Int));
-                Ok(int_add_sub_range(true, &self_c, &rhs_c))
+                Ok(int_binary_arith_range(BinaryOp::Add, &self_c, &rhs_c))
             }
             NativeId::MathIntSub => {
                 let self_c = extract_field_constraint_from_set(params, "self")
                     .unwrap_or(Value::Nature(Nature::Int));
                 let rhs_c = extract_field_constraint_from_set(params, "rhs")
                     .unwrap_or(Value::Nature(Nature::Int));
-                Ok(int_add_sub_range(false, &self_c, &rhs_c))
+                Ok(int_binary_arith_range(BinaryOp::Sub, &self_c, &rhs_c))
+            }
+            NativeId::MathIntMul => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                let rhs_c = extract_field_constraint_from_set(params, "rhs")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_binary_arith_range(BinaryOp::Mul, &self_c, &rhs_c))
+            }
+            NativeId::MathIntDiv => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                let rhs_c = extract_field_constraint_from_set(params, "rhs")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_binary_arith_range(BinaryOp::Div, &self_c, &rhs_c))
+            }
+            NativeId::MathIntRem => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                let rhs_c = extract_field_constraint_from_set(params, "rhs")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_binary_arith_range(BinaryOp::Mod, &self_c, &rhs_c))
+            }
+            NativeId::MathIntNeg => {
+                let self_c = extract_field_constraint_from_set(params, "self")
+                    .unwrap_or(Value::Nature(Nature::Int));
+                Ok(int_neg_range(&self_c))
             }
             _ => Ok(native_result_space(eval, *id)),
         },
@@ -1399,7 +1425,12 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::ComputeIsRangeProducer
         | NativeId::BuiltinSetBelongs
         | NativeId::IntrinsicCallableInvokePred => Value::Nature(Nature::Bool),
-        NativeId::MathIntAdd | NativeId::MathIntSub => Value::Nature(Nature::Int),
+        NativeId::MathIntAdd
+        | NativeId::MathIntSub
+        | NativeId::MathIntMul
+        | NativeId::MathIntDiv
+        | NativeId::MathIntRem
+        | NativeId::MathIntNeg => Value::Nature(Nature::Int),
         NativeId::StrLen => Value::RangeSet(Rc::new(RangeSet::two_bounded(
             Value::Int(ChirpInt::from_i64(0)),
             Value::Int(
@@ -1783,19 +1814,7 @@ fn expr_range(
                 .unwrap_or(Value::UniversalSet)
         }
         ExprKind::Unary { op, expr: inner } => match op {
-            UnaryOp::Neg => {
-                let r = expr_range(eval, inner, env, depth - 1);
-                if let Value::EnumeratedSet(es) = &r {
-                    if es.0.len() == 1 {
-                        if let Value::Int(i) = &es.0[0] {
-                            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(
-                                i.neg(),
-                            )])));
-                        }
-                    }
-                }
-                Value::Nature(Nature::Int)
-            }
+            UnaryOp::Neg => unary_neg_expr_range(eval, inner, env, depth - 1),
             UnaryOp::Not => Value::Nature(Nature::Bool),
             UnaryOp::Complement => Value::Nature(Nature::ComposedSet),
             UnaryOp::DerefSet => {
@@ -1834,9 +1853,11 @@ fn expr_range(
             }
         },
         ExprKind::Binary { op, left, right } => match op {
-            BinaryOp::Add => add_sub_expr_range(eval, true, left, right, env, depth - 1),
-            BinaryOp::Sub => add_sub_expr_range(eval, false, left, right, env, depth - 1),
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => Value::Nature(Nature::Int),
+            BinaryOp::Add
+            | BinaryOp::Sub
+            | BinaryOp::Mul
+            | BinaryOp::Div
+            | BinaryOp::Mod => binary_arith_expr_range(eval, *op, left, right, env, depth - 1),
             BinaryOp::In | BinaryOp::NotIn => {
                 belonging_expr_range(eval, *op == BinaryOp::In, left, right, env, depth - 1)
             }
@@ -2366,42 +2387,177 @@ fn belonging_expr_range(
     Value::Nature(Nature::Bool)
 }
 
-fn int_add_sub_range(is_add: bool, self_c: &Value, rhs_c: &Value) -> Value {
-    match (extract_int_bounds(self_c), extract_int_bounds(rhs_c)) {
-        (IntBounds::Empty, _) | (_, IntBounds::Empty) => {
-            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
-        }
-        (IntBounds::Interval { lo: l1, hi: u1 }, IntBounds::Interval { lo: l2, hi: u2 }) => {
-            let (lo, hi) = if is_add {
-                let lo = match (l1, l2) {
-                    (Some(a), Some(b)) => Some(a.add(&b)),
-                    _ => None,
-                };
-                let hi = match (u1, u2) {
-                    (Some(a), Some(b)) => Some(a.add(&b)),
-                    _ => None,
-                };
-                (lo, hi)
-            } else {
-                let lo = match (l1, u2) {
-                    (Some(a), Some(b)) => Some(a.sub(&b)),
-                    _ => None,
-                };
-                let hi = match (u1, l2) {
-                    (Some(a), Some(b)) => Some(a.sub(&b)),
-                    _ => None,
-                };
-                (lo, hi)
-            };
-            bounds_to_int_set(lo, hi)
+fn int_neg_range(self_c: &Value) -> Value {
+    match extract_int_bounds(self_c) {
+        IntBounds::Empty => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
+        IntBounds::Interval { lo, hi } => {
+            bounds_to_int_set(hi.map(|u| u.neg()), lo.map(|l| l.neg()))
         }
         _ => Value::Nature(Nature::Int),
     }
 }
 
-fn add_sub_expr_range(
+fn int_binary_arith_range(op: BinaryOp, self_c: &Value, rhs_c: &Value) -> Value {
+    match (extract_int_bounds(self_c), extract_int_bounds(rhs_c)) {
+        (IntBounds::Empty, _) | (_, IntBounds::Empty) => {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        }
+        (IntBounds::Interval { lo: l1, hi: u1 }, IntBounds::Interval { lo: l2, hi: u2 }) => {
+            match op {
+                BinaryOp::Add => {
+                    let lo = match (l1, l2) {
+                        (Some(a), Some(b)) => Some(a.add(&b)),
+                        _ => None,
+                    };
+                    let hi = match (u1, u2) {
+                        (Some(a), Some(b)) => Some(a.add(&b)),
+                        _ => None,
+                    };
+                    bounds_to_int_set(lo, hi)
+                }
+                BinaryOp::Sub => {
+                    let lo = match (l1, u2) {
+                        (Some(a), Some(b)) => Some(a.sub(&b)),
+                        _ => None,
+                    };
+                    let hi = match (u1, l2) {
+                        (Some(a), Some(b)) => Some(a.sub(&b)),
+                        _ => None,
+                    };
+                    bounds_to_int_set(lo, hi)
+                }
+                BinaryOp::Mul => match (l1, u1, l2, u2) {
+                    (Some(a), Some(b), Some(c), Some(d)) => {
+                        let p1 = a.mul(&c);
+                        let p2 = a.mul(&d);
+                        let p3 = b.mul(&c);
+                        let p4 = b.mul(&d);
+                        let lo = p1.clone().min(p2.clone()).min(p3.clone()).min(p4.clone());
+                        let hi = p1.max(p2).max(p3).max(p4);
+                        bounds_to_int_set(Some(lo), Some(hi))
+                    }
+                    _ => Value::Nature(Nature::Int),
+                },
+                BinaryOp::Div => match (l1, u1, l2, u2) {
+                    (Some(a), Some(b), Some(c), Some(d)) => {
+                        let zero = ChirpInt::from_i64(0);
+                        if c > zero || d < zero {
+                            let q1 = a.div(&c).expect("divisor interval excludes zero");
+                            let q2 = a.div(&d).expect("divisor interval excludes zero");
+                            let q3 = b.div(&c).expect("divisor interval excludes zero");
+                            let q4 = b.div(&d).expect("divisor interval excludes zero");
+                            let lo = q1.clone().min(q2.clone()).min(q3.clone()).min(q4.clone());
+                            let hi = q1.max(q2).max(q3).max(q4);
+                            bounds_to_int_set(Some(lo), Some(hi))
+                        } else {
+                            Value::Nature(Nature::Int)
+                        }
+                    }
+                    _ => Value::Nature(Nature::Int),
+                },
+                BinaryOp::Mod => {
+                    let zero = ChirpInt::from_i64(0);
+                    if let (Some(a), Some(b), Some(c), Some(d)) = (&l1, &u1, &l2, &u2) {
+                        if a == b && c == d && !c.is_zero() {
+                            let r = a.rem(c).expect("non-zero divisor");
+                            return bounds_to_int_set(Some(r.clone()), Some(r));
+                        }
+                    }
+                    if let (Some(c), Some(d)) = (l2, u2) {
+                        if c > zero || d < zero {
+                            let abs_c = if c < zero { c.neg() } else { c };
+                            let abs_d = if d < zero { d.neg() } else { d };
+                            let max_abs = abs_c.max(abs_d);
+                            let m = max_abs.sub(&ChirpInt::from_i64(1));
+                            let (lo, hi) = if l1.as_ref().is_some_and(|a| *a >= zero) {
+                                (zero, m)
+                            } else if u1.as_ref().is_some_and(|b| *b <= zero) {
+                                (m.neg(), zero)
+                            } else {
+                                (m.neg(), m)
+                            };
+                            return bounds_to_int_set(Some(lo), Some(hi));
+                        }
+                    }
+                    Value::Nature(Nature::Int)
+                }
+                _ => Value::Nature(Nature::Int),
+            }
+        }
+        _ => Value::Nature(Nature::Int),
+    }
+}
+
+fn unary_neg_expr_range(
     eval: &mut Evaluator,
-    is_add: bool,
+    inner: &Expr,
+    env: &mut HashMap<String, Value>,
+    depth: usize,
+) -> Value {
+    if depth == 0 {
+        return Value::UniversalSet;
+    }
+    let r_range = expr_range(eval, inner, env, depth);
+    if r_range.is_empty_enumerated_set() {
+        return r_range;
+    }
+
+    let Some(tr) = eval.registry.neg_trait.clone() else {
+        return int_neg_range(&r_range);
+    };
+
+    let Ok(ns_val) = sets::natures_in_set(eval, &r_range, eval.config.proof_budget, None) else {
+        return Value::UniversalSet;
+    };
+    let Value::EnumeratedSet(ns) = ns_val else {
+        return Value::UniversalSet;
+    };
+    if ns.0.is_empty() {
+        return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
+    }
+
+    let mut acc: Option<Value> = None;
+    for nat_val in &ns.0 {
+        let Value::Nature(nat) = nat_val else {
+            return Value::UniversalSet;
+        };
+        let part = if matches!(nat, Nature::Int) && eval.registry.implements(&tr, &Nature::Int) {
+            int_neg_range(&r_range)
+        } else if let Some(impl_sv) = eval.registry.get_implementation(&tr, nat) {
+            let Some(op_fn) = impl_sv.members.get("neg").cloned() else {
+                return Value::UniversalSet;
+            };
+            let self_narrowed = if ns.0.len() == 1 {
+                r_range.clone()
+            } else {
+                Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                    r_range.clone(),
+                    Value::Nature(nat.clone()),
+                )))
+            };
+            let mut fields = BTreeMap::new();
+            fields.insert("self".to_string(), self_narrowed);
+            let arg_shape = Value::Shape(Rc::new(Shape {
+                fields,
+                predicate: None,
+            }));
+            callable_value_result_space(eval, &op_fn, &arg_shape, depth)
+        } else if eval.registry.is_pair_absence_permanent(&tr, nat) {
+            Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
+        } else {
+            return Value::UniversalSet;
+        };
+        acc = Some(match acc {
+            None => part,
+            Some(prev) => union_ranges(prev, part),
+        });
+    }
+    acc.unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))
+}
+
+fn binary_arith_expr_range(
+    eval: &mut Evaluator,
+    op: BinaryOp,
     left: &Expr,
     right: &Expr,
     env: &mut HashMap<String, Value>,
@@ -2416,13 +2572,16 @@ fn add_sub_expr_range(
         return l_range;
     }
 
-    let trait_opt = if is_add {
-        eval.registry.add_trait.clone()
-    } else {
-        eval.registry.sub_trait.clone()
+    let (trait_opt, method_name) = match op {
+        BinaryOp::Add => (eval.registry.add_trait.clone(), "add"),
+        BinaryOp::Sub => (eval.registry.sub_trait.clone(), "sub"),
+        BinaryOp::Mul => (eval.registry.mul_trait.clone(), "mul"),
+        BinaryOp::Div => (eval.registry.div_trait.clone(), "div"),
+        BinaryOp::Mod => (eval.registry.rem_trait.clone(), "rem"),
+        _ => return Value::UniversalSet,
     };
     let Some(tr) = trait_opt else {
-        return int_add_sub_range(is_add, &l_range, &r_range);
+        return int_binary_arith_range(op, &l_range, &r_range);
     };
 
     let Ok(ns_val) = sets::natures_in_set(eval, &l_range, eval.config.proof_budget, None) else {
@@ -2435,14 +2594,13 @@ fn add_sub_expr_range(
         return Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()));
     }
 
-    let method_name = if is_add { "add" } else { "sub" };
     let mut acc: Option<Value> = None;
     for nat_val in &ns.0 {
         let Value::Nature(nat) = nat_val else {
             return Value::UniversalSet;
         };
         let part = if matches!(nat, Nature::Int) && eval.registry.implements(&tr, &Nature::Int) {
-            int_add_sub_range(is_add, &l_range, &r_range)
+            int_binary_arith_range(op, &l_range, &r_range)
         } else if let Some(impl_sv) = eval.registry.get_implementation(&tr, nat) {
             let Some(op_fn) = impl_sv.members.get(method_name).cloned() else {
                 return Value::UniversalSet;

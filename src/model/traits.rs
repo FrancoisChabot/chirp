@@ -22,6 +22,10 @@ pub struct TraitRegistry {
     pub enumerable_trait: Option<Rc<Trait>>,
     pub add_trait: Option<Rc<Trait>>,
     pub sub_trait: Option<Rc<Trait>>,
+    pub mul_trait: Option<Rc<Trait>>,
+    pub div_trait: Option<Rc<Trait>>,
+    pub rem_trait: Option<Rc<Trait>>,
+    pub neg_trait: Option<Rc<Trait>>,
     pub dereferenceable_trait: Option<Rc<Trait>>,
     pub indexable_trait: Option<Rc<Trait>>,
 }

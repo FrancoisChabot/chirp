@@ -22,7 +22,7 @@ Expose `_Dereferenceable` (`traits.dereferenceable`) and `_Indexable` (`traits.i
 
 ## Arithmetic protocols
 
-Cover `_Add` (`traits.add`) and `_Sub` (`traits.sub`), their `rhs_domain` and pure callable invariants, and the standard exact-integer implementations registered for `int` (whose `result_space` preserves tight range bounds).
+Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div` (`traits.div`), `_Rem` (`traits.rem`), and `_Neg` (`traits.neg`), their `rhs_domain` and pure callable invariants, and the standard exact-integer implementations registered for `int` (with `rhs_domain = int \ {0}` and truncation toward zero for `_Div` and `_Rem`, and `result_space` preserving tight range bounds).
 
 ## Callables, signatures, and constructors
 

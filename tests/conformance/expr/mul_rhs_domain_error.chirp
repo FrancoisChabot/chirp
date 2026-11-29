@@ -1,0 +1,9 @@
+let Vec2 = struct { x: int, y: int };
+
+impl _Mul for Vec2 {
+    rhs_domain = int,
+    mul(self: Vec2, rhs: int) => Vec2(x = self.x * rhs, y = self.y * rhs),
+}
+
+let v = Vec2(x = 1, y = 2);
+v * "bad";

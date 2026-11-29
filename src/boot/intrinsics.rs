@@ -6,9 +6,9 @@ use std::rc::Rc;
 use crate::diag::Span;
 use crate::eval::{analysis, call, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, ChirpInt, ChirpString, Computation, EnumeratedSet, NativeId, Nature, PredicateSet,
-    RangeKind, RangeSet, Record, Shape, Signature, StructDef, StructValue, Trait, TraitRegistry,
-    Value,
+    same, ChirpInt, ChirpString, ComposedSet, Computation, EnumeratedSet, NativeId, Nature,
+    PredicateSet, RangeKind, RangeSet, Record, Shape, Signature, StructDef, StructValue, Trait,
+    TraitRegistry, Value,
 };
 use crate::syntax::{lex, parse, OriginId};
 
@@ -675,9 +675,46 @@ pub fn resolve_boot_intrinsic(
         "math.int_sub" => native_fn(
             NativeId::MathIntSub,
             45,
-            &[("self", i.clone()), ("rhs", i)],
+            &[("self", i.clone()), ("rhs", i.clone())],
             &[],
         ),
+        "math.int_mul" => native_fn(
+            NativeId::MathIntMul,
+            85,
+            &[("self", i.clone()), ("rhs", i.clone())],
+            &[],
+        ),
+        "math.int_div" => {
+            let zero_set = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(
+                ChirpInt::from_i64(0),
+            )])));
+            let nonzero_int = Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                i.clone(),
+                Value::ComposedSet(Rc::new(ComposedSet::Complement(zero_set))),
+            )));
+            native_fn(
+                NativeId::MathIntDiv,
+                86,
+                &[("self", i.clone()), ("rhs", nonzero_int)],
+                &[],
+            )
+        }
+        "math.int_rem" => {
+            let zero_set = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Int(
+                ChirpInt::from_i64(0),
+            )])));
+            let nonzero_int = Value::ComposedSet(Rc::new(ComposedSet::Intersection(
+                i.clone(),
+                Value::ComposedSet(Rc::new(ComposedSet::Complement(zero_set))),
+            )));
+            native_fn(
+                NativeId::MathIntRem,
+                87,
+                &[("self", i.clone()), ("rhs", nonzero_int)],
+                &[],
+            )
+        }
+        "math.int_neg" => native_fn(NativeId::MathIntNeg, 88, &[("self", i)], &[]),
         "str.len" => native_fn(
             NativeId::StrLen,
             71,
@@ -925,6 +962,46 @@ pub fn exec_system_register(
                 ));
             };
             eval.registry.sub_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.mul" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.mul` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.mul_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.div" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.div` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.div_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.rem" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.rem` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.rem_trait = Some(tr);
+            Ok(Completion::NoValue)
+        }
+        "traits.neg" => {
+            let Value::Trait(tr) = value else {
+                return Err(eval.trap_error(
+                    format!("`traits.neg` must be a trait, got {}", value.nature()),
+                    span,
+                ));
+            };
+            eval.registry.neg_trait = Some(tr);
             Ok(Completion::NoValue)
         }
         "traits.dereferenceable" => {

@@ -611,13 +611,7 @@ impl Evaluator {
             ExprKind::Unary { op, expr: inner } => {
                 let val = self.eval_value(inner)?;
                 match op {
-                    UnaryOp::Neg => match val {
-                        Value::Int(i) => Ok(Completion::Value(Value::Int(i.neg()))),
-                        other => Err(self.trap_error(
-                            format!("unary `-` requires an `int`, got {}", other.nature()),
-                            Some(expr.span),
-                        )),
-                    },
+                    UnaryOp::Neg => self.eval_unary_neg(val, expr.span),
                     UnaryOp::Not => {
                         let b = sets::check_is_bool(self, &val, Some(inner.span))?;
                         Ok(Completion::Value(Value::Bool(!b)))
@@ -1132,31 +1126,11 @@ impl Evaluator {
                     RangeSet::two_bounded(lv, rv, kind),
                 ))))
             }
-            BinaryOp::Add => self.eval_add_sub(true, lv, rv, span),
-            BinaryOp::Sub => self.eval_add_sub(false, lv, rv, span),
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => match (&lv, &rv) {
-                (Value::Int(a), Value::Int(b)) => {
-                    let out = match op {
-                        BinaryOp::Mul => a.mul(b),
-                        BinaryOp::Div => a.div(b).ok_or_else(|| {
-                            self.trap_error("integer division by zero", Some(span))
-                        })?,
-                        BinaryOp::Mod => a
-                            .rem(b)
-                            .ok_or_else(|| self.trap_error("integer modulo by zero", Some(span)))?,
-                        _ => unreachable!(),
-                    };
-                    Ok(Completion::Value(Value::Int(out)))
-                }
-                _ => Err(self.trap_error(
-                    format!(
-                        "arithmetic operator requires `int` operands, got {} and {}",
-                        lv.nature(),
-                        rv.nature()
-                    ),
-                    Some(span),
-                )),
-            },
+            BinaryOp::Add
+            | BinaryOp::Sub
+            | BinaryOp::Mul
+            | BinaryOp::Div
+            | BinaryOp::Mod => self.eval_binary_arith(op, lv, rv, span),
             BinaryOp::And | BinaryOp::Or => unreachable!(),
         }
     }
@@ -1169,45 +1143,29 @@ impl Evaluator {
         span: Span,
     ) -> EvalResult {
         match op {
-            BinaryOp::Add => self.eval_add_sub(true, lv, rv, span),
-            BinaryOp::Sub => self.eval_add_sub(false, lv, rv, span),
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => match (&lv, &rv) {
-                (Value::Int(a), Value::Int(b)) => {
-                    let out = match op {
-                        BinaryOp::Mul => a.mul(b),
-                        BinaryOp::Div => a.div(b).ok_or_else(|| {
-                            self.trap_error("integer division by zero", Some(span))
-                        })?,
-                        BinaryOp::Mod => a
-                            .rem(b)
-                            .ok_or_else(|| self.trap_error("integer modulo by zero", Some(span)))?,
-                        _ => unreachable!(),
-                    };
-                    Ok(Completion::Value(Value::Int(out)))
-                }
-                _ => Err(self.trap_error(
-                    format!(
-                        "arithmetic operator requires `int` operands, got {} and {}",
-                        lv.nature(),
-                        rv.nature()
-                    ),
-                    Some(span),
-                )),
-            },
+            BinaryOp::Add
+            | BinaryOp::Sub
+            | BinaryOp::Mul
+            | BinaryOp::Div
+            | BinaryOp::Mod => self.eval_binary_arith(op, lv, rv, span),
             _ => unreachable!("invalid compound assignment operator"),
         }
     }
 
-    fn eval_add_sub(&mut self, is_add: bool, lv: Value, rv: Value, span: Span) -> EvalResult {
-        let trait_opt = if is_add {
-            self.registry.add_trait.clone()
-        } else {
-            self.registry.sub_trait.clone()
-        };
-        let (trait_name, method_name) = if is_add {
-            ("_Add", "add")
-        } else {
-            ("_Sub", "sub")
+    fn eval_binary_arith(
+        &mut self,
+        op: BinaryOp,
+        lv: Value,
+        rv: Value,
+        span: Span,
+    ) -> EvalResult {
+        let (trait_opt, trait_name, method_name) = match op {
+            BinaryOp::Add => (self.registry.add_trait.clone(), "_Add", "add"),
+            BinaryOp::Sub => (self.registry.sub_trait.clone(), "_Sub", "sub"),
+            BinaryOp::Mul => (self.registry.mul_trait.clone(), "_Mul", "mul"),
+            BinaryOp::Div => (self.registry.div_trait.clone(), "_Div", "div"),
+            BinaryOp::Mod => (self.registry.rem_trait.clone(), "_Rem", "rem"),
+            _ => unreachable!("non-arithmetic binary operator"),
         };
 
         // Pre-bootstrap or built-in `int` fast path when `int` implements the registered trait.
@@ -1218,12 +1176,27 @@ impl Evaluator {
             };
             if int_enabled {
                 if let Value::Int(b) = &rv {
-                    let out = if is_add { a.add(b) } else { a.sub(b) };
+                    let out = match op {
+                        BinaryOp::Add => a.add(b),
+                        BinaryOp::Sub => a.sub(b),
+                        BinaryOp::Mul => a.mul(b),
+                        BinaryOp::Div => a.div(b).ok_or_else(|| {
+                            self.trap_error("integer division by zero", Some(span))
+                        })?,
+                        BinaryOp::Mod => a.rem(b).ok_or_else(|| {
+                            self.trap_error("integer remainder by zero", Some(span))
+                        })?,
+                        _ => unreachable!(),
+                    };
                     return Ok(Completion::Value(Value::Int(out)));
                 }
+                let expected = match op {
+                    BinaryOp::Div | BinaryOp::Mod => "`int \\ {0}`",
+                    _ => "`int`",
+                };
                 return Err(self.trap_error(
                     format!(
-                        "`int` {trait_name} right-hand operand must belong to `int`, got {}",
+                        "`int` {trait_name} right-hand operand must belong to {expected}, got {}",
                         rv.nature()
                     ),
                     Some(span),
@@ -1269,6 +1242,55 @@ impl Evaluator {
             Completion::Value(v) => Ok(Completion::Value(v)),
             Completion::NoValue => Err(self.trap_error(
                 format!("`{trait_name}.{method_name}` completed without yielding a value"),
+                Some(span),
+            )),
+        }
+    }
+
+    fn eval_unary_neg(&mut self, val: Value, span: Span) -> EvalResult {
+        let trait_opt = self.registry.neg_trait.clone();
+
+        // Pre-bootstrap or built-in `int` fast path when `int` implements `_Neg`.
+        if let Value::Int(a) = &val {
+            let int_enabled = match &trait_opt {
+                Some(tr) => self.registry.implements(tr, &Nature::Int),
+                None => true,
+            };
+            if int_enabled {
+                return Ok(Completion::Value(Value::Int(a.neg())));
+            }
+        }
+
+        let Some(tr) = trait_opt else {
+            return Err(self.trap_error(
+                format!("unary `-` requires an `int`, got {}", val.nature()),
+                Some(span),
+            ));
+        };
+
+        let nat = val.nature();
+        let Some(impl_sv) = self.registry.get_implementation(&tr, &nat) else {
+            return Err(self.trap_error(
+                format!("nature {nat} does not implement `_Neg`"),
+                Some(span),
+            ));
+        };
+        let op_fn = impl_sv
+            .members
+            .get("neg")
+            .ok_or_else(|| {
+                self.trap_error("`_Neg` implementation missing `neg`", Some(span))
+            })?
+            .clone();
+
+        let mut args = BTreeMap::new();
+        args.insert("self".to_string(), val);
+        let arg_rec = Value::Record(Rc::new(Record(args)));
+
+        match call::invoke_value_direct(self, &op_fn, arg_rec, Some(span))? {
+            Completion::Value(v) => Ok(Completion::Value(v)),
+            Completion::NoValue => Err(self.trap_error(
+                "`_Neg.neg` completed without yielding a value",
                 Some(span),
             )),
         }

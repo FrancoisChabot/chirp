@@ -72,6 +72,10 @@ pub enum NativeId {
     MathStringLe,
     MathIntAdd,
     MathIntSub,
+    MathIntMul,
+    MathIntDiv,
+    MathIntRem,
+    MathIntNeg,
 
     StrLen,
     StrCanIndex,
@@ -167,6 +171,10 @@ impl NativeId {
             | NativeId::MathStringLe
             | NativeId::MathIntAdd
             | NativeId::MathIntSub
+            | NativeId::MathIntMul
+            | NativeId::MathIntDiv
+            | NativeId::MathIntRem
+            | NativeId::MathIntNeg
             | NativeId::StrLen
             | NativeId::StrCanIndex
             | NativeId::StrIndex
@@ -271,6 +279,10 @@ impl NativeId {
             NativeId::MathStringLe => "math.string_le",
             NativeId::MathIntAdd => "math.int_add",
             NativeId::MathIntSub => "math.int_sub",
+            NativeId::MathIntMul => "math.int_mul",
+            NativeId::MathIntDiv => "math.int_div",
+            NativeId::MathIntRem => "math.int_rem",
+            NativeId::MathIntNeg => "math.int_neg",
             NativeId::StrLen => "str.len",
             NativeId::StrCanIndex => "str.can_index",
             NativeId::StrIndex => "str.index",

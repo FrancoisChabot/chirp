@@ -183,6 +183,10 @@ register(key="traits.orderable", value=_Orderable);
 
 let int_add = _import(key="math.int_add", format="__chirp_boot");
 let int_sub = _import(key="math.int_sub", format="__chirp_boot");
+let int_mul = _import(key="math.int_mul", format="__chirp_boot");
+let int_div = _import(key="math.int_div", format="__chirp_boot");
+let int_rem = _import(key="math.int_rem", format="__chirp_boot");
+let int_neg = _import(key="math.int_neg", format="__chirp_boot");
 
 let pub _Add = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
@@ -194,6 +198,29 @@ let pub _Sub = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     sub:        _pure_fn ∩ _Callable,
     | sub ∈ sig(self: Self, rhs: rhs_domain -> _any)
+});
+
+let pub _Mul = _make_trait(fn(Self: _nature) => struct {
+    rhs_domain: _Set,
+    mul:        _pure_fn ∩ _Callable,
+    | mul ∈ sig(self: Self, rhs: rhs_domain -> _any)
+});
+
+let pub _Div = _make_trait(fn(Self: _nature) => struct {
+    rhs_domain: _Set,
+    div:        _pure_fn ∩ _Callable,
+    | div ∈ sig(self: Self, rhs: rhs_domain -> _any)
+});
+
+let pub _Rem = _make_trait(fn(Self: _nature) => struct {
+    rhs_domain: _Set,
+    rem:        _pure_fn ∩ _Callable,
+    | rem ∈ sig(self: Self, rhs: rhs_domain -> _any)
+});
+
+let pub _Neg = _make_trait(fn(Self: _nature) => struct {
+    neg: _pure_fn ∩ _Callable,
+    | neg ∈ sig(self: Self -> _any)
 });
 
 _implement(
@@ -214,8 +241,47 @@ _implement(
     )
 );
 
+_implement(
+    trait=_Mul,
+    on=int,
+    impl=_interface_of(_Mul)(int)(
+        rhs_domain = int,
+        mul = int_mul,
+    )
+);
+
+_implement(
+    trait=_Div,
+    on=int,
+    impl=_interface_of(_Div)(int)(
+        rhs_domain = int \ {0},
+        div = int_div,
+    )
+);
+
+_implement(
+    trait=_Rem,
+    on=int,
+    impl=_interface_of(_Rem)(int)(
+        rhs_domain = int \ {0},
+        rem = int_rem,
+    )
+);
+
+_implement(
+    trait=_Neg,
+    on=int,
+    impl=_interface_of(_Neg)(int)(
+        neg = int_neg,
+    )
+);
+
 register(key="traits.add", value=_Add);
 register(key="traits.sub", value=_Sub);
+register(key="traits.mul", value=_Mul);
+register(key="traits.div", value=_Div);
+register(key="traits.rem", value=_Rem);
+register(key="traits.neg", value=_Neg);
 
 // ------------------ Dereference and indexing protocols ------------------ //
 

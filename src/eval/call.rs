@@ -876,6 +876,39 @@ fn invoke_native(
             };
             Ok(Completion::Value(Value::Int(l.sub(r))))
         }
+        NativeId::MathIntMul => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) = (rec.0.get("self"), rec.0.get("rhs"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_mul`", span));
+            };
+            Ok(Completion::Value(Value::Int(l.mul(r))))
+        }
+        NativeId::MathIntDiv => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) = (rec.0.get("self"), rec.0.get("rhs"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_div`", span));
+            };
+            let q = l
+                .div(r)
+                .ok_or_else(|| eval.trap_error("integer division by zero", span))?;
+            Ok(Completion::Value(Value::Int(q)))
+        }
+        NativeId::MathIntRem => {
+            let (Some(Value::Int(l)), Some(Value::Int(r))) = (rec.0.get("self"), rec.0.get("rhs"))
+            else {
+                return Err(eval.trap_error("expected `int` arguments for `math.int_rem`", span));
+            };
+            let rem = l
+                .rem(r)
+                .ok_or_else(|| eval.trap_error("integer remainder by zero", span))?;
+            Ok(Completion::Value(Value::Int(rem)))
+        }
+        NativeId::MathIntNeg => {
+            let Some(Value::Int(v)) = rec.0.get("self") else {
+                return Err(eval.trap_error("expected `int` argument for `math.int_neg`", span));
+            };
+            Ok(Completion::Value(Value::Int(v.neg())))
+        }
         NativeId::StrLen => {
             let Some(Value::String(s)) = rec.0.get("src") else {
                 return Err(eval.trap_error("expected `string` argument for `str.len`", span));

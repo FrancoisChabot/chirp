@@ -46,25 +46,46 @@ Cover operator precedence, statement terminators, and how the final expression o
   2. If `lhs` yields `true`, yield `true` immediately without evaluating `rhs`.
   3. If `lhs` yields `false`, evaluate `rhs` in a value context; the yielded *value* MUST *belong* to the boolean *nature*, and its *value* is the result of `lhs || rhs`.
 
-#### Addition and subtraction
+#### Addition, subtraction, multiplication, division, and remainder
 
-The *add trait* and *subtract trait* equip an implementing *nature* `Self` with binary `+` and `-` operations that support homogeneous or heterogeneous right-hand operands.
+The *add trait*, *subtract trait*, *multiply trait*, *divide trait*, and *remainder trait* equip an implementing *nature* `Self` with binary `+`, `-`, `*`, `/`, and `%` operations that support homogeneous or heterogeneous right-hand operands.
 
-- An *implementation* of the *add trait* supplies:
+- An *implementation* of the *add trait* (`_Add`), *subtract trait* (`_Sub`), *multiply trait* (`_Mul`), *divide trait* (`_Div`), or *remainder trait* (`_Rem`) supplies:
   - `rhs_domain`, which MUST be a *set*.
-  - `add`, which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self, rhs: rhs_domain -> _any)`.
-- Symmetrically, an *implementation* of the *subtract trait* supplies `rhs_domain` (a *set*) and `sub` (a *pure* *callable* *belonging* to `sig(self: Self, rhs: rhs_domain -> _any)`).
-- An *implementation* of the *add trait* or *subtract trait* has the **obligation** that `add` (respectively `sub`) respects *sameness* in both `self` and `rhs`.
-- Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`):
+  - `add` (respectively `sub`, `mul`, `div`, `rem`), which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self, rhs: rhs_domain -> _any)`.
+- Each *implementation* has the **obligation** that its operation (`add`, `sub`, `mul`, `div`, or `rem`) respects *sameness* in both `self` and `rhs`.
+- Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`, `lhs * rhs`, `lhs / rhs`, `lhs % rhs`):
   1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
-  2. Let `N` be `a`'s intrinsic *nature*. `N` MUST *implement* the *add trait* (respectively *subtract trait*).
+  2. Let `N` be `a`'s intrinsic *nature*. `N` MUST *implement* the corresponding *trait*.
   3. Let `impl` be `N`'s *implementation* of that *trait*.
-  4. *Invoke* `impl.add` (respectively `impl.sub`) with `{self = a, rhs = b}` (which MUST *belong* to its *parameter space*), and yield its resulting *value*.
+  4. *Invoke* `impl.add` (respectively `impl.sub`, `impl.mul`, `impl.div`, `impl.rem`) with `{self = a, rhs = b}` (which MUST *belong* to its *parameter space*), and yield its resulting *value*.
+- Compound assignments `target += rhs`, `target -= rhs`, `target *= rhs`, `target /= rhs`, and `target %= rhs` dispatch the corresponding binary operation through the same *trait* protocol and reassign `target` under ordinary assignment *constraint* checking.
 
-Integers *implement* both traits with `rhs_domain` equal to the integer *nature* and exact mathematical addition and subtraction.
+#### Unary negation
+
+The *negate trait* (`_Neg`) equips an implementing *nature* `Self` with unary `-`.
+
+- An *implementation* of the *negate trait* supplies:
+  - `neg`, which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self -> _any)`.
+- An *implementation* of `_Neg` has the **obligation** that `neg` respects *sameness* in `self`.
+- Evaluating `-expr`:
+  1. Evaluate `expr` in a value context, yielding `a`.
+  2. Let `N` be `a`'s intrinsic *nature*. `N` MUST *implement* the *negate trait*.
+  3. Let `impl` be `N`'s *implementation* of the *negate trait*.
+  4. *Invoke* `impl.neg` with `{self = a}` (which MUST *belong* to its *parameter space*), and yield its resulting *value*.
+
+Unary `-` binds tighter than `*`, `/`, and `%` (for example, `-x * y` groups as `(-x) * y`, `--x` groups as `-(-x)`, and prefix comparison *sets* such as `>=-1` and `< -x` group as `>= (-1)` and `< (-x)`).
+
+#### Integer arithmetic
+
+Integers *implement* all six arithmetic *traits*:
+
+- `_Add`, `_Sub`, and `_Mul` with `rhs_domain` equal to the integer *nature* and exact mathematical addition, subtraction, and multiplication.
+- `_Div` and `_Rem` with `rhs_domain` equal to `int \ {0}` and exact integer division and remainder **truncating toward zero**: for any `a ∈ int` and `b ∈ int \ {0}`, `a == (a / b) * b + (a % b)`, `0 ≤ |a % b| < |b|`, and `a % b` is `0` or has the same sign as `a`. Dividing or taking remainder by `0` fails argument admission against `rhs_domain` and is therefore an **error** (requiring Static Chirp to establish `0 ∉ rhs`).
+- `_Neg` with exact mathematical negation (`-0 == 0`).
 
 > [!Note]
-> Dispatching through the left operand's *nature* while allowing `add`'s *parameter space* to constrain `rhs` (and attach an optional *whole-record predicate*) supports both homogeneous arithmetic (`int + int -> int`) and heterogeneous stepping (`Iter + u64 -> Iter`).
+> Dispatching through the left operand's *nature* while allowing the method's *parameter space* to constrain `rhs` (and attach an optional *whole-record predicate*) supports homogeneous arithmetic (`int + int -> int`), domain-restricted arithmetic (`int / (int \ {0}) -> int`), and heterogeneous operations (`Iter + u64 -> Iter`, `Vec2 * int -> Vec2`).
 
 ### Unary dereference and indexing
 
