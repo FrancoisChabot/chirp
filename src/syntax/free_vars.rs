@@ -70,8 +70,18 @@ impl FreeVarCollector {
                     self.declare(&item.local);
                 }
             }
-            StmtKind::Assign { target, value, .. } => {
+            StmtKind::Assign {
+                target,
+                path,
+                value,
+                ..
+            } => {
                 self.record_ref(target);
+                for seg in path {
+                    if let crate::syntax::ast::PathSegment::Index(idx) = seg {
+                        self.visit_expr(idx);
+                    }
+                }
                 self.visit_expr(value);
             }
             StmtKind::Expr(e) => self.visit_expr(e),

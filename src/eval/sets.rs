@@ -129,6 +129,7 @@ fn belongs_inner(
         Value::EnumeratedSet(es) => Ok(es.contains(candidate)),
         Value::Shape(sh) => belongs_shape(eval, candidate, sh, span),
         Value::TupleShape(ts) => belongs_tuple_shape(eval, candidate, ts, span),
+        Value::SeqOfSet(sos) => belongs_seq_of(eval, candidate, &sos.0, span),
         Value::PredicateSet(ps) => {
             let mut fields = BTreeMap::new();
             fields.insert(ps.field_name().to_string(), candidate.clone());
@@ -400,7 +401,7 @@ fn belongs_tuple_shape(
     ts: &TupleShape,
     span: Option<Span>,
 ) -> Result<bool, Signal> {
-    let Value::Tuple(items) = candidate else {
+    let Value::Seq(items) = candidate else {
         return Ok(false);
     };
     if items.len() != ts.0.len() {
@@ -408,6 +409,23 @@ fn belongs_tuple_shape(
     }
     for (item, constraint) in items.iter().zip(ts.0.iter()) {
         if !belongs(eval, item, constraint, span)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn belongs_seq_of(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    elem_constraint: &Value,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
+    let Value::Seq(items) = candidate else {
+        return Ok(false);
+    };
+    for item in items.iter() {
+        if !belongs(eval, item, elem_constraint, span)? {
             return Ok(false);
         }
     }
@@ -648,9 +666,9 @@ fn natures_in_set_inner(
         Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(rs.bound_nature()),
         ])))),
-        Value::TupleShape(ts) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-            Value::Nature(Nature::Tuple(ts.0.len())),
-        ])))),
+        Value::TupleShape(_) | Value::SeqOfSet(_) => Ok(Value::EnumeratedSet(Rc::new(
+            EnumeratedSet(vec![Value::Nature(Nature::Seq)]),
+        ))),
         Value::PredicateSet(ps) => {
             natures_in_set_inner(eval, ps.domain(), budget - 1, span, visited)
         }
@@ -1080,6 +1098,57 @@ pub fn belongs_range(
             Ok(BelongsRange::Unknown)
         }
         Value::DerefSet(ds) => belongs_range_deref_set(eval, set, &ds.0, candidates, budget, span),
+        Value::SeqOfSet(sos) => {
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            if let Value::EnumeratedSet(es) = &ns {
+                if !es.contains(&Value::Nature(Nature::Seq)) {
+                    return Ok(BelongsRange::AlwaysFalse);
+                }
+            }
+            match candidates {
+                Value::TupleShape(ts) => {
+                    let mut all_true = true;
+                    for c in &ts.0 {
+                        match belongs_range(eval, &sos.0, c, budget - 1, span)? {
+                            BelongsRange::AlwaysFalse => return Ok(BelongsRange::AlwaysFalse),
+                            BelongsRange::AlwaysTrue => {}
+                            BelongsRange::Unknown => all_true = false,
+                        }
+                    }
+                    Ok(if all_true {
+                        BelongsRange::AlwaysTrue
+                    } else {
+                        BelongsRange::Unknown
+                    })
+                }
+                Value::SeqOfSet(other) => {
+                    if try_subset(eval, &other.0, &sos.0, budget - 1, span)? == Some(true) {
+                        Ok(BelongsRange::AlwaysTrue)
+                    } else {
+                        Ok(BelongsRange::Unknown)
+                    }
+                }
+                Value::Nature(Nature::Seq) => {
+                    if try_subset(eval, &Value::UniversalSet, &sos.0, budget - 1, span)?
+                        == Some(true)
+                    {
+                        Ok(BelongsRange::AlwaysTrue)
+                    } else {
+                        Ok(BelongsRange::Unknown)
+                    }
+                }
+                _ => Ok(BelongsRange::Unknown),
+            }
+        }
+        Value::TupleShape(_) => {
+            let ns = natures_in_set(eval, candidates, budget - 1, span)?;
+            if let Value::EnumeratedSet(es) = &ns {
+                if !es.contains(&Value::Nature(Nature::Seq)) {
+                    return Ok(BelongsRange::AlwaysFalse);
+                }
+            }
+            Ok(BelongsRange::Unknown)
+        }
         _ => Ok(BelongsRange::Unknown),
     }
 }
@@ -1280,6 +1349,8 @@ pub fn is_enumerable(eval: &Evaluator, set: &Value) -> bool {
         | Value::Nature(Nature::Finite(_)) => true,
         Value::RangeSet(rs) => matches!(rs.bound_nature(), Nature::Int | Nature::Char),
         Value::PredicateSet(ps) => is_enumerable(eval, ps.domain()),
+        Value::TupleShape(ts) => ts.0.is_empty(),
+        Value::SeqOfSet(sos) => sos.0.is_empty_enumerated_set(),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_enumerable(eval, a) && is_enumerable(eval, b),
             ComposedSet::Intersection(a, b) => {
@@ -1305,6 +1376,8 @@ pub fn is_finite(eval: &Evaluator, set: &Value) -> bool {
             _ => false,
         },
         Value::PredicateSet(ps) => is_finite(eval, ps.domain()),
+        Value::TupleShape(ts) => ts.0.is_empty(),
+        Value::SeqOfSet(sos) => sos.0.is_empty_enumerated_set(),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Union(a, b) => is_finite(eval, a) && is_finite(eval, b),
             ComposedSet::Intersection(a, b) => is_finite(eval, a) || is_finite(eval, b),
@@ -1443,6 +1516,14 @@ pub fn make_set_iter(
         }
         Value::Nature(Nature::Bool) => Ok(SetIter::Vec {
             items: vec![Value::Bool(false), Value::Bool(true)],
+            idx: 0,
+        }),
+        Value::TupleShape(ts) if ts.0.is_empty() => Ok(SetIter::Vec {
+            items: vec![Value::Seq(Rc::from(Vec::new()))],
+            idx: 0,
+        }),
+        Value::SeqOfSet(sos) if sos.0.is_empty_enumerated_set() => Ok(SetIter::Vec {
+            items: vec![Value::Seq(Rc::from(Vec::new()))],
             idx: 0,
         }),
         Value::Nature(Nature::Enum(def)) => {
@@ -1622,7 +1703,7 @@ fn try_subset_tuple_shape(
     span: Option<Span>,
 ) -> Result<Option<bool>, Signal> {
     if ta.0.is_empty() {
-        let empty = Value::Tuple(Rc::from(Vec::new()));
+        let empty = Value::Seq(Rc::from(Vec::new()));
         return Ok(Some(belongs(eval, &empty, b, span)?));
     }
     match b {
@@ -1634,7 +1715,15 @@ fn try_subset_tuple_shape(
             }
             Ok(Some(true))
         }
-        Value::Nature(Nature::Tuple(n)) if ta.0.len() == *n => Ok(Some(true)),
+        Value::Nature(Nature::Seq) => Ok(Some(true)),
+        Value::SeqOfSet(db) => {
+            for ca in &ta.0 {
+                if try_subset(eval, ca, &db.0, budget, span)? != Some(true) {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(true))
+        }
         _ => Ok(None),
     }
 }
@@ -1814,10 +1903,33 @@ pub fn try_subset(
         }
     }
 
-    // TupleShape `a` vs TupleShape `b` or Tuple(n)
+    // TupleShape `a` vs TupleShape `b`, `_seq`, or `_seq_of(D)`
     if let Value::TupleShape(ta) = a {
         if let Some(ans) = try_subset_tuple_shape(eval, ta, b, budget - 1, span)? {
             return Ok(Some(ans));
+        }
+    }
+
+    // `_seq_of(A)` vs `_seq`, `_seq_of(B)`, or `{[]}`/`has []` when `A` is empty
+    if let Value::SeqOfSet(sa) = a {
+        if matches!(b, Value::Nature(Nature::Seq)) {
+            return Ok(Some(true));
+        }
+        if let Value::SeqOfSet(sb) = b {
+            if try_subset(eval, &sa.0, &sb.0, budget - 1, span)? == Some(true) {
+                return Ok(Some(true));
+            }
+        }
+        if sa.0.is_empty_enumerated_set() {
+            let empty = Value::Seq(Rc::from(Vec::new()));
+            return Ok(Some(belongs(eval, &empty, b, span)?));
+        }
+    }
+
+    // `_seq` vs `_seq_of(D)` whenever `_any ⊆ D`
+    if let (Value::Nature(Nature::Seq), Value::SeqOfSet(db)) = (a, b) {
+        if try_subset(eval, &Value::UniversalSet, &db.0, budget - 1, span)? == Some(true) {
+            return Ok(Some(true));
         }
     }
 

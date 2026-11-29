@@ -37,7 +37,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::Char(x), Value::Char(y)) => x == y,
         (Value::String(x), Value::String(y)) => x == y,
         (Value::Record(x), Value::Record(y)) => same_record(x, y),
-        (Value::List(x), Value::List(y)) | (Value::Tuple(x), Value::Tuple(y)) => {
+        (Value::Seq(x), Value::Seq(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(va, vb)| same(va, vb))
         }
         (Value::StructValue(x), Value::StructValue(y)) => {
@@ -65,6 +65,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
         (Value::TupleShape(x), Value::TupleShape(y)) => {
             x.0.len() == y.0.len() && x.0.iter().zip(y.0.iter()).all(|(ca, cb)| same(ca, cb))
         }
+        (Value::SeqOfSet(x), Value::SeqOfSet(y)) => same(&x.0, &y.0),
         (Value::Signature(x), Value::Signature(y)) => {
             same_shape(&x.input, &y.input)
                 && match (&x.result, &y.result) {
@@ -105,10 +106,11 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::Trait, Nature::Trait)
         | (Nature::Computation, Nature::Computation)
         | (Nature::Origin, Nature::Origin)
-        | (Nature::List, Nature::List)
+        | (Nature::Seq, Nature::Seq)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
         | (Nature::TupleShape, Nature::TupleShape)
+        | (Nature::SeqOfSet, Nature::SeqOfSet)
         | (Nature::Signature, Nature::Signature)
         | (Nature::PredicateSet, Nature::PredicateSet)
         | (Nature::ComposedSet, Nature::ComposedSet)
@@ -118,7 +120,6 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::LabelSet, Nature::LabelSet)
         | (Nature::RecursiveSet, Nature::RecursiveSet)
         | (Nature::UniversalSet, Nature::UniversalSet) => true,
-        (Nature::Tuple(na), Nature::Tuple(nb)) => na == nb,
         (Nature::Struct(sa), Nature::Struct(sb)) => same_struct_def(sa, sb),
         (Nature::Enum(ea), Nature::Enum(eb)) => same_enum_def(ea, eb),
         (Nature::Finite(fa), Nature::Finite(fb)) => fa.id == fb.id,
@@ -303,7 +304,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             5u8.hash(state);
             hash_record(r, state);
         }
-        Value::List(items) => {
+        Value::Seq(items) => {
             6u8.hash(state);
             items.len().hash(state);
             for item in items.iter() {
@@ -432,19 +433,16 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             hash_recursive_key(&rs.key, state);
         }
         Value::UniversalSet => 21u8.hash(state),
-        Value::Tuple(items) => {
-            23u8.hash(state);
-            items.len().hash(state);
-            for item in items.iter() {
-                same_hash(item, state);
-            }
-        }
         Value::TupleShape(ts) => {
             24u8.hash(state);
             ts.0.len().hash(state);
             for c in &ts.0 {
                 same_hash(c, state);
             }
+        }
+        Value::SeqOfSet(sos) => {
+            27u8.hash(state);
+            same_hash(&sos.0, state);
         }
     }
 }
@@ -460,7 +458,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::Trait => 6u8.hash(state),
         Nature::Computation => 7u8.hash(state),
         Nature::Origin => 24u8.hash(state),
-        Nature::List => 8u8.hash(state),
+        Nature::Seq => 8u8.hash(state),
         Nature::EnumeratedSet => 9u8.hash(state),
         Nature::Shape => 10u8.hash(state),
         Nature::Signature => 11u8.hash(state),
@@ -472,11 +470,8 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::LabelSet => 21u8.hash(state),
         Nature::RecursiveSet => 25u8.hash(state),
         Nature::UniversalSet => 20u8.hash(state),
-        Nature::Tuple(n) => {
-            22u8.hash(state);
-            n.hash(state);
-        }
         Nature::TupleShape => 23u8.hash(state),
+        Nature::SeqOfSet => 26u8.hash(state),
         Nature::Struct(s) => {
             17u8.hash(state);
             hash_struct_def(s, state);

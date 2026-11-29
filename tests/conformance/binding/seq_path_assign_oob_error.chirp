@@ -1,0 +1,3 @@
+// Out-of-bounds indexed path assignment traps with an error.
+let mut xs: _seq_of(int) = [1, 2];
+xs[2] = 99;

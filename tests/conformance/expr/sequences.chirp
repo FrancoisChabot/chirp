@@ -1,0 +1,78 @@
+// Unified single-nature sequences: `_seq`, `_seq_len`, `_seq_of`, proof floor, and indexed path updates.
+
+// 1. Unified `_seq` nature and `_seq_len`
+_expect(_nature_of([]) == _seq);
+_expect(_nature_of([1, "a", true]) == _seq);
+_expect([] ∈ _seq);
+_expect([1, 2] ∈ _seq);
+_expect(_seq_len([]) == 0);
+_expect(_seq_len([10, 20, 30]) == 3);
+_expect(_is_pure(_seq_len));
+
+// `_mint_finite` yields `_seq` for `values`
+let mf = _mint_finite(2);
+_expect(_nature_of(mf.values) == _seq);
+_expect(_seq_len(mf.values) == 2);
+
+// 2. `_seq_of(C)` belonging, sameness, short-circuit, and introspection
+_expect(_seq_of(int) ∈ _Set);
+_expect(_seq_of(int) == _seq_of(int));
+_expect(_seq_of(int) != _seq_of(string));
+_expect([] ∈ _seq_of(int));
+_expect([] ∈ _seq_of({}));
+_expect([1, 2, 3] ∈ _seq_of(int));
+_expect([1, "two", 3] ∉ _seq_of(int));
+_expect("not a seq" ∉ _seq_of(int));
+_expect([1] ∉ _seq_of({}));
+
+_expect(_natures_in_set(_seq_of(int)) == {_seq});
+_expect(_natures_in_set(_seq_of({})) == {_seq});
+_expect(_is_finite(_seq_of({})));
+_expect(_is_enumerable(_seq_of({})));
+_expect(!_is_finite(_seq_of(int)));
+_expect(!_is_enumerable(_seq_of(int)));
+
+let mut empty_count: int = 0;
+for (e ∈ _seq_of({})) {
+    _expect(e == []);
+    empty_count += 1;
+}
+_expect(empty_count == 1);
+
+// 3. `belongs_range` on `_seq_of`
+let seq_of_impl = _implementation(trait=_Set, nature=_nature_of(_seq_of(int)));
+_expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=string) == {false});
+_expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has [u8, int]) == {true});
+_expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has [int, string]) == {false});
+_expect(seq_of_impl.belongs_range(self=_seq_of(u8), candidates=has [int, u8]) == {true, false});
+_expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has []) == {true});
+
+// 4. Internal proof floor (via signature belonging)
+_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: has [u8, int]) -> int));
+_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: has []) -> int));
+_expect((fn(xs: _seq_of(_any)) => 0) ∈ fn((xs: _seq) -> int));
+_expect((fn(xs: _seq) => 0) ∈ fn((xs: _seq_of(int)) -> int));
+_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: _seq_of(u8)) -> int));
+_expect((fn(xs: {[]}) => 0) ∈ fn((xs: _seq_of({})) -> int));
+
+// Indexing into `_seq_of(C)` propagates element constraint `C`
+let first_u8(xs: _seq_of(u8)): u8 => xs[0];
+_expect(first_u8([7, 8, 9]) == 7);
+
+// 5. Indexed path updates `xs[i] = v`, compound updates, and value semantics (no aliasing)
+let mut xs: _seq_of(int) = [10, 20, 30];
+let snapshot = xs;
+xs[1] = 200;
+xs[2] += 5;
+_expect(xs == [10, 200, 35]);
+_expect(snapshot == [10, 20, 30]);
+
+// Nested mixed field and index path updates
+let Cell = struct { count: u8 };
+let mut state: has { rows: _seq_of(_seq_of(Cell)) } = {
+    rows = [[Cell(count = 1), Cell(count = 2)], [Cell(count = 3)]],
+};
+state.rows[0][1].count += 10;
+_expect(state.rows[0][1].count == 12);
+_expect(state.rows[0][0].count == 1);
+_expect(state.rows[1][0].count == 3);

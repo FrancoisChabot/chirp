@@ -310,6 +310,14 @@ Distinct built-in *natures* are never the *same*. Higher language layers may int
 - *Sameness* on *origins* is *pure*, always terminates, and never depends on the *trait registry*.
 - *Origins* have no surface literal syntax and are created only as implicit definition-site tokens or via `_mint_origin`.
 
+#### Sequences (`_seq`)
+
+- A *sequence* (`[v0, ..., v_{n-1}]`, including `[]`) is a finite, ordered list of arbitrary *values* of the single built-in *nature* `_seq`.
+- Two *sequences* are the *same* if and only if they have the same length and their elements at each index are pairwise the *same*.
+- `_seq` implements `_Indexable`: `can_index(self, index)` holds if and only if `index ∈ int && 0 <= index && index < _seq_len(self)`.
+- Fixed-arity positional constraints `has [C0, ..., C_{k-1}]` test that a *value* has *nature* `_seq`, has length `k`, and satisfies `v[i] ∈ Ci` left-to-right.
+- Homogeneous sequence sets `_seq_of(C)` (of a dedicated built-in set *nature* implementing `_Set`) test that a *value* has *nature* `_seq` and every element *belongs* to `C` left-to-right (short-circuiting on `false`, so `[] ∈ _seq_of(C)` is `true` for every *set* `C`, including `{}`). `_seq_of(A) == _seq_of(B)` if and only if `A == B`. Internally, `has [C0, ..., Ck] ⊆ _seq`, `has [C0, ..., Ck] ⊆ _seq_of(D)` whenever every `Ci ⊆ D` (and `has [] ⊆ _seq_of(D)` unconditionally), `_seq ⊆ _seq_of(D)` whenever `_any ⊆ D`, `_seq_of(C) ⊆ _seq`, and `_seq_of(A) ⊆ _seq_of(B)` whenever `A ⊆ B`.
+
 ### Set natures
 
 Enumerated sets, shapes, signatures, dereference sets, and recursive sets each have a distinct built-in *nature* implementing the *set trait* (with higher language layers adding *predicate sets*, *composed sets*, *range sets*, and *label sets*).

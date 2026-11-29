@@ -72,8 +72,18 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
             }
             collect_assigned_vars_expr_deep(init, out);
         }
-        StmtKind::Assign { target, value, .. } => {
+        StmtKind::Assign {
+            target,
+            path,
+            value,
+            ..
+        } => {
             out.push(target.clone());
+            for seg in path {
+                if let crate::syntax::ast::PathSegment::Index(idx) = seg {
+                    collect_assigned_vars_expr_deep(idx, out);
+                }
+            }
             collect_assigned_vars_expr_deep(value, out);
         }
         StmtKind::Expr(e) => collect_assigned_vars_expr_deep(e, out),
@@ -651,7 +661,17 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             }
             is_empty_range(eval, &init_range)
         }
-        StmtKind::Assign { target, value, .. } => {
+        StmtKind::Assign {
+            target,
+            path,
+            value,
+            ..
+        } => {
+            for seg in path {
+                if let crate::syntax::ast::PathSegment::Index(idx) = seg {
+                    let _ = analyze_expr(eval, idx, env, depth - 1);
+                }
+            }
             let _ = analyze_expr(eval, value, env, depth - 1);
             invalidate_vars(eval, env, std::slice::from_ref(target));
             false
@@ -1167,7 +1187,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             for item in items {
                 let _ = analyze_expr(eval, item, env, depth - 1);
             }
-            Value::Nature(Nature::Tuple(items.len()))
+            Value::Nature(Nature::Seq)
         }
         ExprKind::TupleShapeExpr(items) => {
             for item in items {

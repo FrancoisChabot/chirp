@@ -486,7 +486,7 @@ impl Evaluator {
         }
         let mut fields = std::collections::BTreeMap::new();
         fields.insert("nature".to_string(), Value::Nature(Nature::Nature));
-        fields.insert("values".to_string(), Value::Nature(Nature::List));
+        fields.insert("values".to_string(), Value::Nature(Nature::Seq));
         let shape = Rc::new(Shape {
             fields,
             predicate: None,
@@ -853,50 +853,9 @@ impl Evaluator {
         &mut self,
         tr: &Rc<Trait>,
         nat: &Nature,
-        span: Option<Span>,
+        _span: Option<Span>,
     ) -> Result<Option<Rc<crate::model::StructValue>>, Signal> {
-        if let Some(existing) = self.registry.get_implementation(tr, nat) {
-            return Ok(Some(existing));
-        }
-        if matches!(nat, Nature::Tuple(_))
-            && self
-                .registry
-                .indexable_trait
-                .as_ref()
-                .is_some_and(|idx_tr| {
-                    crate::model::same::same_computation(&tr.factory, &idx_tr.factory)
-                })
-        {
-            let iface = self.resolve_interface(tr, nat, span)?;
-            let can_fn = crate::boot::intrinsics::native_fn(
-                crate::model::NativeId::TupleCanIndex,
-                77,
-                &[
-                    ("self", Value::Nature(nat.clone())),
-                    ("index", Value::UniversalSet),
-                ],
-                &[],
-            );
-            let index_fn = crate::boot::intrinsics::native_fn(
-                crate::model::NativeId::TupleIndex,
-                78,
-                &[
-                    ("self", Value::Nature(nat.clone())),
-                    ("index", Value::UniversalSet),
-                ],
-                &[],
-            );
-            let mut members = std::collections::BTreeMap::new();
-            members.insert("can_index".to_string(), can_fn);
-            members.insert("index".to_string(), index_fn);
-            let sv = Rc::new(crate::model::StructValue {
-                def: iface,
-                members,
-            });
-            self.registry.insert_implementation(tr, nat, sv.clone());
-            return Ok(Some(sv));
-        }
-        Ok(None)
+        Ok(self.registry.get_implementation(tr, nat))
     }
 
     pub fn exclude_trait(

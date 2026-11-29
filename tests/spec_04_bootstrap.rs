@@ -622,7 +622,7 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
 fn dereference_sets_indexing_and_registry_stability() {
     let out = run_stdout(
         r#"
-        // Built-in `_Indexable` for `string` and `_list`
+        // Built-in `_Indexable` for `string` and `_seq`
         _print("chirp" ∈ _Indexable);
         _print("chirp"[0]);
         _print("chirp"[4]);

@@ -7,8 +7,10 @@ let row: has [int, string, bool] = [1, "yo", true];
 let boxed = [row];
 
 _expect(one == trailing);
+_expect(_nature_of([1]) == _seq);
+_expect(_nature_of([]) == _seq);
 _expect(_nature_of([1]) == _nature_of(["yo"]));
-_expect(_nature_of([]) != _nature_of([1]));
+_expect(_nature_of([]) == _nature_of([1]));
 _expect([1, 2] != [2, 1]);
 _expect([1, 2] == [1, 2]);
 _expect([] == []);

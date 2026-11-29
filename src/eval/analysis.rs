@@ -114,9 +114,12 @@ fn stmt_is_pure(
                     .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
             }) && expr_is_pure(eval, init, caps, params, visited)
         }
-        StmtKind::Assign { value, .. } => {
+        StmtKind::Assign { path, value, .. } => {
             // In Chirp, captures are by-value so any reassignable binding is local to this invocation!
-            expr_is_pure(eval, value, caps, params, visited)
+            path.iter().all(|seg| match seg {
+                ast::PathSegment::Field(_) => true,
+                ast::PathSegment::Index(idx) => expr_is_pure(eval, idx, caps, params, visited),
+            }) && expr_is_pure(eval, value, caps, params, visited)
         }
         StmtKind::Expr(e) => expr_is_pure(eval, e, caps, params, visited),
         StmtKind::Block { entries, .. } => entries
@@ -477,7 +480,12 @@ fn stmt_is_terminating(
                     .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
             }) && expr_is_terminating(eval, init, caps, params)
         }
-        StmtKind::Assign { value, .. } => expr_is_terminating(eval, value, caps, params),
+        StmtKind::Assign { path, value, .. } => {
+            path.iter().all(|seg| match seg {
+                ast::PathSegment::Field(_) => true,
+                ast::PathSegment::Index(idx) => expr_is_terminating(eval, idx, caps, params),
+            }) && expr_is_terminating(eval, value, caps, params)
+        }
         StmtKind::Expr(e) => expr_is_terminating(eval, e, caps, params),
         StmtKind::Block { entries, .. } => entries
             .iter()
@@ -890,7 +898,13 @@ fn stmt_contains_bare_return(stmt: &Stmt) -> bool {
                 .any(|i| i.constraint.as_ref().is_some_and(expr_contains_bare_return))
                 || expr_contains_bare_return(init)
         }
-        StmtKind::Assign { value, .. } | StmtKind::Expr(value) => expr_contains_bare_return(value),
+        StmtKind::Assign { path, value, .. } => {
+            path.iter().any(|seg| match seg {
+                ast::PathSegment::Field(_) => false,
+                ast::PathSegment::Index(idx) => expr_contains_bare_return(idx),
+            }) || expr_contains_bare_return(value)
+        }
+        StmtKind::Expr(value) => expr_contains_bare_return(value),
         StmtKind::Block { entries, .. } => entries.iter().any(stmt_contains_bare_return),
         StmtKind::While { cond, body, .. } => {
             expr_contains_bare_return(cond) || stmt_contains_bare_return(body)
@@ -1059,7 +1073,17 @@ fn stmt_return_flow(stmt: &Stmt) -> ReturnFlow {
             }
             expr_return_flow(init)
         }
-        StmtKind::Assign { value, .. } => expr_return_flow(value),
+        StmtKind::Assign { path, value, .. } => {
+            for seg in path {
+                if let ast::PathSegment::Index(idx) = seg {
+                    match expr_return_flow(idx) {
+                        ReturnFlow::MayFallThrough => {}
+                        other => return other,
+                    }
+                }
+            }
+            expr_return_flow(value)
+        }
         StmtKind::Block { entries, .. } => {
             for s in entries {
                 match stmt_return_flow(s) {
@@ -1485,8 +1509,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::MathCharLe
         | NativeId::MathStringLe
         | NativeId::StrCanIndex
-        | NativeId::ListCanIndex
-        | NativeId::TupleCanIndex
+        | NativeId::SeqCanIndex
         | NativeId::TraitCanIndex
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
@@ -1498,7 +1521,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::MathIntDiv
         | NativeId::MathIntRem
         | NativeId::MathIntNeg => Value::Nature(Nature::Int),
-        NativeId::StrLen => Value::RangeSet(Rc::new(RangeSet::two_bounded(
+        NativeId::StrLen | NativeId::SeqLen => Value::RangeSet(Rc::new(RangeSet::two_bounded(
             Value::Int(ChirpInt::from_i64(0)),
             Value::Int(
                 ChirpInt::from_decimal_str("18446744073709551615")
@@ -1506,6 +1529,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
             ),
             RangeKind::Closed,
         ))),
+        NativeId::SeqOf => Value::Nature(Nature::SeqOfSet),
         NativeId::StrIndex => Value::Nature(Nature::Char),
         NativeId::StrSlice => Value::Nature(Nature::String),
         NativeId::SetsRangeBounds => Value::Nature(Nature::Record),
@@ -2756,7 +2780,14 @@ impl ControlFlowValidator {
                 }
                 self.validate_expr(init)
             }
-            StmtKind::Assign { value, .. } => self.validate_expr(value),
+            StmtKind::Assign { path, value, .. } => {
+                for seg in path {
+                    if let ast::PathSegment::Index(idx) = seg {
+                        self.validate_expr(idx)?;
+                    }
+                }
+                self.validate_expr(value)
+            }
             StmtKind::Expr(e) => self.validate_expr(e),
             StmtKind::Block { label, entries } => {
                 self.check_label_reserved(label, stmt.span)?;
@@ -4420,6 +4451,9 @@ fn index_expr_range(
     let idx_r = expr_range(eval, index, env, depth);
     if obj_r.is_empty_enumerated_set() {
         return obj_r;
+    }
+    if let Value::SeqOfSet(sos) = &obj_r {
+        return sos.0.clone();
     }
     if let Value::TupleShape(ts) = &obj_r {
         if ts.0.is_empty() {

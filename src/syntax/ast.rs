@@ -65,6 +65,12 @@ pub struct DestructureItem {
 }
 
 #[derive(Debug, Clone)]
+pub enum PathSegment {
+    Field(String),
+    Index(Expr),
+}
+
+#[derive(Debug, Clone)]
 pub enum StmtKind {
     Let {
         modifiers: Modifiers,
@@ -79,7 +85,7 @@ pub enum StmtKind {
     },
     Assign {
         target: String,
-        path: Vec<String>,
+        path: Vec<PathSegment>,
         op: Option<BinaryOp>,
         value: Expr,
     },
@@ -427,15 +433,25 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             op,
             value,
         } => {
-            let full = if path.is_empty() {
-                target.clone()
-            } else {
-                format!("{target}.{}", path.join("."))
-            };
+            let mut full = target.clone();
+            for seg in path {
+                match seg {
+                    PathSegment::Field(f) => {
+                        full.push('.');
+                        full.push_str(f);
+                    }
+                    PathSegment::Index(_) => full.push_str("[...]"),
+                }
+            }
             if let Some(bin) = op {
                 out.push_str(&format!("CompoundAssign({full}, {bin:?})\n"));
             } else {
                 out.push_str(&format!("Assign({full})\n"));
+            }
+            for seg in path {
+                if let PathSegment::Index(idx) = seg {
+                    dump_expr(idx, depth + 1, out);
+                }
             }
             dump_expr(value, depth + 1, out);
         }

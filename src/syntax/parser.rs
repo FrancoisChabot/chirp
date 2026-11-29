@@ -190,9 +190,17 @@ impl<'a> Parser<'a> {
                 let op = self.peek_assign_lvalue().unwrap();
                 let (target, start_sp) = self.expect_ident()?;
                 let mut path = Vec::new();
-                while self.eat(&TokenKind::Dot) {
-                    let (field, _) = self.expect_ident()?;
-                    path.push(field);
+                loop {
+                    if self.eat(&TokenKind::Dot) {
+                        let (field, _) = self.expect_ident()?;
+                        path.push(PathSegment::Field(field));
+                    } else if self.eat(&TokenKind::LBracket) {
+                        let idx = self.parse_expression()?;
+                        self.expect(&TokenKind::RBracket)?;
+                        path.push(PathSegment::Index(idx));
+                    } else {
+                        break;
+                    }
                 }
                 self.bump(); // `=`, `+=`, `-=`, `*=`, `/=`, or `%=`
                 let value = self.parse_expression()?;
@@ -240,10 +248,31 @@ impl<'a> Parser<'a> {
             return None;
         }
         let mut offset = 1;
-        while matches!(self.peek_n(offset).kind, TokenKind::Dot)
-            && matches!(self.peek_n(offset + 1).kind, TokenKind::Ident(_))
-        {
-            offset += 2;
+        loop {
+            match self.peek_n(offset).kind {
+                TokenKind::Dot if matches!(self.peek_n(offset + 1).kind, TokenKind::Ident(_)) => {
+                    offset += 2;
+                }
+                TokenKind::LBracket => {
+                    offset += 1;
+                    let mut depth = 1usize;
+                    while depth > 0 {
+                        match self.peek_n(offset).kind {
+                            TokenKind::LBracket => {
+                                depth += 1;
+                                offset += 1;
+                            }
+                            TokenKind::RBracket => {
+                                depth -= 1;
+                                offset += 1;
+                            }
+                            TokenKind::Eof => return None,
+                            _ => offset += 1,
+                        }
+                    }
+                }
+                _ => break,
+            }
         }
         let op = match self.peek_n(offset).kind {
             TokenKind::Eq => None,
@@ -2058,7 +2087,12 @@ fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
                 .any(|i| i.constraint.as_ref().is_some_and(|c| expr_has_targeted_value_break(c, label)))
                 || expr_has_targeted_value_break(init, label)
         }
-        StmtKind::Assign { value, .. } => expr_has_targeted_value_break(value, label),
+        StmtKind::Assign { path, value, .. } => {
+            path.iter().any(|seg| match seg {
+                PathSegment::Field(_) => false,
+                PathSegment::Index(idx) => expr_has_targeted_value_break(idx, label),
+            }) || expr_has_targeted_value_break(value, label)
+        }
         StmtKind::Expr(e) => expr_has_targeted_value_break(e, label),
         StmtKind::Block {
             label: inner_lbl,

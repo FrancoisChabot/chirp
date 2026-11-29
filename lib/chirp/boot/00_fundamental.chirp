@@ -309,18 +309,21 @@ _implement(
     )
 );
 
-let list_nat = _import(key="natures.list", format="__chirp_boot");
-let list_can_index = _import(key="list.can_index", format="__chirp_boot");
-let list_index = _import(key="list.index", format="__chirp_boot");
+let pub final _seq = _import(key="natures.seq", format="__chirp_boot");
+let seq_can_index = _import(key="seq.can_index", format="__chirp_boot");
+let seq_index = _import(key="seq.index", format="__chirp_boot");
 
 _implement(
     trait=_Indexable,
-    on=list_nat,
-    impl=_interface_of(_Indexable)(list_nat)(
-        can_index = list_can_index,
-        index = list_index,
+    on=_seq,
+    impl=_interface_of(_Indexable)(_seq)(
+        can_index = seq_can_index,
+        index = seq_index,
     )
 );
+
+let pub _seq_len = _import(key="seq.len", format="__chirp_boot");
+let pub _seq_of = _import(key="seq.of", format="__chirp_boot");
 
 let pub _str_len = _import(key="str.len", format="__chirp_boot");
 let pub _str_slice = _import(key="str.slice", format="__chirp_boot");

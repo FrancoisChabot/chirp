@@ -450,7 +450,7 @@ pub fn resolve_boot_intrinsic(
             &[("v", nat.clone())],
             &[],
         ),
-        "natures.list" => Value::Nature(Nature::List),
+        "natures.seq" => Value::Nature(Nature::Seq),
         "natures.origin" => Value::Nature(Nature::Origin),
         "origins.mint" => native_fn(NativeId::OriginsMint, 81, &[], &[]),
         "shapes.make" => native_fn(
@@ -752,16 +752,28 @@ pub fn resolve_boot_intrinsic(
             ],
             &[],
         ),
-        "list.can_index" => native_fn(
-            NativeId::ListCanIndex,
+        "seq.can_index" => native_fn(
+            NativeId::SeqCanIndex,
             75,
-            &[("self", Value::Nature(Nature::List)), ("index", u.clone())],
+            &[("self", Value::Nature(Nature::Seq)), ("index", u.clone())],
             &[],
         ),
-        "list.index" => native_fn(
-            NativeId::ListIndex,
+        "seq.index" => native_fn(
+            NativeId::SeqIndex,
             76,
-            &[("self", Value::Nature(Nature::List)), ("index", u.clone())],
+            &[("self", Value::Nature(Nature::Seq)), ("index", u.clone())],
+            &[],
+        ),
+        "seq.len" => native_fn(
+            NativeId::SeqLen,
+            89,
+            &[("s", Value::Nature(Nature::Seq))],
+            &[],
+        ),
+        "seq.of" => native_fn(
+            NativeId::SeqOf,
+            90,
+            &[("elem", set_c)],
             &[],
         ),
         "io.print" => native_fn(NativeId::IoPrint, 39, &[("v", u.clone())], &[]),
@@ -1084,7 +1096,7 @@ pub fn exec_mint_finite(eval: &mut Evaluator, count_val: &Value, span: Option<Sp
     let def = eval.get_mint_finite_result_def();
     let mut members = BTreeMap::new();
     members.insert("nature".to_string(), Value::Nature(Nature::Finite(nat)));
-    members.insert("values".to_string(), Value::List(Rc::from(vals)));
+    members.insert("values".to_string(), Value::Seq(Rc::from(vals)));
     Ok(Completion::Value(Value::StructValue(Rc::new(
         StructValue { def, members },
     ))))

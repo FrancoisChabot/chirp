@@ -63,9 +63,13 @@ impl Shape {
     }
 }
 
-/// Positional tuple constraint `has [C0, C1, ...]`.
+/// Positional sequence constraint `has [C0, C1, ...]`.
 #[derive(Debug, Clone)]
 pub struct TupleShape(pub Vec<Value>);
+
+/// Homogeneous sequence constraint `_seq_of(C)`.
+#[derive(Debug, Clone)]
+pub struct SeqOfSet(pub Value);
 
 /// Signature set `fn((params) [-> result])`.
 #[derive(Debug, Clone)]

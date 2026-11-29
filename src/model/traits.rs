@@ -88,14 +88,6 @@ impl TraitRegistry {
     }
 
     pub fn implements(&self, t: &Rc<Trait>, n: &Nature) -> bool {
-        if matches!(n, Nature::Tuple(_))
-            && self
-                .indexable_trait
-                .as_ref()
-                .is_some_and(|idx_tr| crate::model::same::same_trait(t, idx_tr))
-        {
-            return true;
-        }
         self.implementations.contains_key(&Self::pair_key(t, n))
     }
 

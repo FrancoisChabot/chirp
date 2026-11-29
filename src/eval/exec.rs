@@ -228,38 +228,86 @@ impl Evaluator {
                     let root_val = self.env.get(target).map(|b| b.value.clone()).ok_or_else(|| {
                         self.trap_error(format!("undefined binding `{target}`"), Some(stmt.span))
                     })?;
+                    enum ResolvedStep<'a> {
+                        Field(Value, &'a str),
+                        Index(Value, usize),
+                    }
                     let mut intermediates = Vec::with_capacity(path.len());
                     let mut cur = root_val;
-                    for field in path {
-                        let next = match &cur {
-                            Value::Record(rec) => rec.0.get(field).cloned().ok_or_else(|| {
-                                self.trap_error(
-                                    format!("record has no field `{field}` in path assignment"),
-                                    Some(stmt.span),
-                                )
-                            })?,
-                            Value::StructValue(sv) => {
-                                sv.members.get(field).cloned().ok_or_else(|| {
-                                    self.trap_error(
+                    for seg in path {
+                        match seg {
+                            ast::PathSegment::Field(field) => {
+                                let next = match &cur {
+                                    Value::Record(rec) => rec.0.get(field).cloned().ok_or_else(|| {
+                                        self.trap_error(
+                                            format!(
+                                                "record has no field `{field}` in path assignment"
+                                            ),
+                                            Some(stmt.span),
+                                        )
+                                    })?,
+                                    Value::StructValue(sv) => {
+                                        sv.members.get(field).cloned().ok_or_else(|| {
+                                            self.trap_error(
+                                                format!(
+                                                    "struct has no member `{field}` in path assignment"
+                                                ),
+                                                Some(stmt.span),
+                                            )
+                                        })?
+                                    }
+                                    other => {
+                                        return Err(self.trap_error(
+                                            format!(
+                                                "cannot assign member `.{field}` on value of nature {}",
+                                                other.nature()
+                                            ),
+                                            Some(stmt.span),
+                                        ));
+                                    }
+                                };
+                                intermediates.push(ResolvedStep::Field(cur, field.as_str()));
+                                cur = next;
+                            }
+                            ast::PathSegment::Index(idx_expr) => {
+                                let idx_val = self.eval_value(idx_expr)?;
+                                let Value::Seq(items) = &cur else {
+                                    return Err(self.trap_error(
                                         format!(
-                                            "struct has no member `{field}` in path assignment"
+                                            "indexed path assignment requires `_seq`, got {}",
+                                            cur.nature()
                                         ),
-                                        Some(stmt.span),
-                                    )
-                                })?
+                                        Some(idx_expr.span),
+                                    ));
+                                };
+                                let Value::Int(idx_int) = &idx_val else {
+                                    return Err(self.trap_error(
+                                        format!(
+                                            "sequence index must be an `int`, got {}",
+                                            idx_val.nature()
+                                        ),
+                                        Some(idx_expr.span),
+                                    ));
+                                };
+                                let Some(idx) = idx_int.to_usize_checked() else {
+                                    return Err(self.trap_error(
+                                        format!("index {idx_int} out of bounds"),
+                                        Some(idx_expr.span),
+                                    ));
+                                };
+                                let Some(next) = items.get(idx).cloned() else {
+                                    return Err(self.trap_error(
+                                        format!(
+                                            "index {idx} out of bounds for sequence of length {}",
+                                            items.len()
+                                        ),
+                                        Some(idx_expr.span),
+                                    ));
+                                };
+                                intermediates.push(ResolvedStep::Index(cur, idx));
+                                cur = next;
                             }
-                            other => {
-                                return Err(self.trap_error(
-                                    format!(
-                                        "cannot assign member `.{field}` on value of nature {}",
-                                        other.nature()
-                                    ),
-                                    Some(stmt.span),
-                                ));
-                            }
-                        };
-                        intermediates.push(cur);
-                        cur = next;
+                        }
                     }
                     let rhs_val = self.eval_value(value)?;
                     let mut rebuilt = if let Some(bin_op) = op {
@@ -275,16 +323,16 @@ impl Evaluator {
                     } else {
                         rhs_val
                     };
-                    for (parent, field) in intermediates.into_iter().zip(path.iter()).rev() {
-                        rebuilt = match parent {
-                            Value::Record(rec) => {
+                    for step in intermediates.into_iter().rev() {
+                        rebuilt = match step {
+                            ResolvedStep::Field(Value::Record(rec), field) => {
                                 let mut map = rec.0.clone();
-                                map.insert(field.clone(), rebuilt);
+                                map.insert(field.to_string(), rebuilt);
                                 Value::Record(Rc::new(Record(map)))
                             }
-                            Value::StructValue(sv) => {
+                            ResolvedStep::Field(Value::StructValue(sv), field) => {
                                 let mut members = sv.members.clone();
-                                members.insert(field.clone(), rebuilt);
+                                members.insert(field.to_string(), rebuilt);
                                 let new_sv = call::construct_struct_from_fields(
                                     self,
                                     &sv.def,
@@ -292,6 +340,11 @@ impl Evaluator {
                                     Some(stmt.span),
                                 )?;
                                 Value::StructValue(new_sv)
+                            }
+                            ResolvedStep::Index(Value::Seq(items), idx) => {
+                                let mut vec = items.to_vec();
+                                vec[idx] = rebuilt;
+                                Value::Seq(Rc::from(vec))
                             }
                             _ => unreachable!(),
                         };
@@ -757,7 +810,7 @@ impl Evaluator {
                     );
                 };
                 match &obj {
-                    Value::List(items) | Value::Tuple(items) => items
+                    Value::Seq(items) => items
                         .get(idx)
                         .cloned()
                         .map(Completion::Value)
@@ -1628,7 +1681,7 @@ impl Evaluator {
         for item in items {
             vals.push(self.eval_value(item)?);
         }
-        Ok(Completion::Value(Value::Tuple(vals.into())))
+        Ok(Completion::Value(Value::Seq(vals.into())))
     }
 
     #[inline(never)]

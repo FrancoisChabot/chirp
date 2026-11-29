@@ -3,7 +3,7 @@
 <entry> ::= <statement> ";" | <brace-ended-statement>
 
 <statement> ::= <expression> | <action>
-<lvalue> ::= IDENT | <lvalue> "." IDENT
+<lvalue> ::= IDENT | <lvalue> "." IDENT | <lvalue> "[" <expression> "]"
 <compound-op> ::= "+=" | "-=" | "*=" | "/=" | "%="
 <action> ::= <declaration> | <impl-statement> | <lvalue> "=" <expression> | <lvalue> <compound-op> <expression>
            | "break" | "continue"

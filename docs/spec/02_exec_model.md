@@ -38,12 +38,14 @@ Static analysis uses the frozen registry. For a given trait and nature, both the
 
 ### Path assignment and compound assignment
 
-For a path assignment `x.f1...fk = rhs` (`k ≥ 1`) rooted at a *binding* `x`:
+For a path assignment `x<seg_1>...<seg_k> = rhs` (`k ≥ 1`) rooted at a *binding* `x`, where each segment `<seg_i>` is either a field/member access `.f_i` or a sequence index `[idx_i]`:
 
 1. `x` MUST be an in-scope *mutable* *binding*.
-2. Let `v_0` be the *value* currently held by `x`. For each `i` from `1` to `k`, `v_{i-1}` MUST be a *record* or *struct-value* having field or member `f_i`, with `v_i = v_{i-1}.f_i`.
+2. Let `v_0` be the *value* currently held by `x`. For each `i` from `1` to `k`:
+   - If `<seg_i>` is `.f_i`, `v_{i-1}` MUST be a *record* or *struct-value* having field or member `f_i`, with `v_i = v_{i-1}.f_i`.
+   - If `<seg_i>` is `[idx_i]`, evaluate `idx_i` in a value context; `v_{i-1}` MUST be a `_seq` *value* and `idx_i` MUST satisfy `_Indexable`'s `can_index` (`idx_i ∈ int && 0 <= idx_i && idx_i < _seq_len(v_{i-1})`), with `v_i = v_{i-1}[idx_i]`.
 3. Evaluate `rhs` in a value context, yielding `new_k`.
-4. Reconstruct bottom-up from `i = k` down to `1`, forming `new_{i-1}` from `v_{i-1}` with `f_i` replaced by `new_i` (as a *record* with the same keys if `v_{i-1}` is a *record*, or via `S`'s [construction rules](01_data_model.md#construction) if `v_{i-1}` is a *struct-value* of `S`, including slot *constraints*, *whole-record predicate*, and registry stability).
+4. Reconstruct bottom-up from `i = k` down to `1`, forming `new_{i-1}` from `v_{i-1}` with `.f_i` or `[idx_i]` replaced by `new_i` (as a *record* with the same keys if `v_{i-1}` is a *record*, via `S`'s [construction rules](01_data_model.md#construction) if `v_{i-1}` is a *struct-value* of `S`, or as a new `_seq` with element `idx_i` replaced if `v_{i-1}` is a `_seq`).
 5. Reassign `x` to `new_0` under the ordinary reassignment rules. If any step fails with an **error**, **panic**, or divergence, `x` MUST NOT be observed with a partially updated *value*.
 
 For a compound assignment `<lvalue> <op>= <rhs>` (`<op>` in `{+, -, *, /, %}`):

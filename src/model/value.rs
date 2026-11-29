@@ -9,7 +9,7 @@ use crate::model::nature::{
 };
 use crate::model::set::{
     ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeSet, Record,
-    RecursiveSet, Shape, Signature, StructInputSet, TupleShape,
+    RecursiveSet, SeqOfSet, Shape, Signature, StructInputSet, TupleShape,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -81,10 +81,10 @@ pub enum NativeId {
     StrCanIndex,
     StrIndex,
     StrSlice,
-    ListCanIndex,
-    ListIndex,
-    TupleCanIndex,
-    TupleIndex,
+    SeqCanIndex,
+    SeqIndex,
+    SeqLen,
+    SeqOf,
     TraitCanIndex,
     TraitIndex,
     SetsRangeBounds,
@@ -179,10 +179,10 @@ impl NativeId {
             | NativeId::StrCanIndex
             | NativeId::StrIndex
             | NativeId::StrSlice
-            | NativeId::ListCanIndex
-            | NativeId::ListIndex
-            | NativeId::TupleCanIndex
-            | NativeId::TupleIndex
+            | NativeId::SeqCanIndex
+            | NativeId::SeqIndex
+            | NativeId::SeqLen
+            | NativeId::SeqOf
             | NativeId::TraitCanIndex
             | NativeId::TraitIndex
             | NativeId::SetsRangeBounds
@@ -286,10 +286,10 @@ impl NativeId {
             NativeId::StrCanIndex => "str.can_index",
             NativeId::StrIndex => "str.index",
             NativeId::StrSlice => "str.slice",
-            NativeId::ListCanIndex => "list.can_index",
-            NativeId::ListIndex => "list.index",
-            NativeId::TupleCanIndex => "tuple.can_index",
-            NativeId::TupleIndex => "tuple.index",
+            NativeId::SeqCanIndex => "seq.can_index",
+            NativeId::SeqIndex => "seq.index",
+            NativeId::SeqLen => "_seq_len",
+            NativeId::SeqOf => "_seq_of",
             NativeId::TraitCanIndex => "trait.can_index",
             NativeId::TraitIndex => "trait.index",
             NativeId::SetsRangeBounds => "sets.range_bounds",
@@ -706,8 +706,7 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
         }
         Value::Nature(_) => None,
         Value::Record(r) => try_upgrade_record(r).map(Value::Record),
-        Value::List(items) => try_upgrade_slice(items).map(Value::List),
-        Value::Tuple(items) => try_upgrade_slice(items).map(Value::Tuple),
+        Value::Seq(items) => try_upgrade_slice(items).map(Value::Seq),
         Value::StructValue(sv) => {
             let udef = try_upgrade_struct_def(&sv.def);
             let mut changed = udef.is_some();
@@ -761,6 +760,7 @@ fn try_upgrade_value(val: &Value) -> Option<Value> {
             }
             changed.then(|| Value::TupleShape(Rc::new(TupleShape(out))))
         }
+        Value::SeqOfSet(sos) => try_upgrade_value(&sos.0).map(|u| Value::SeqOfSet(Rc::new(SeqOfSet(u)))),
         Value::Signature(sig) => {
             let ui = try_upgrade_shape(&sig.input);
             let ur = sig.result.as_ref().and_then(try_upgrade_value);
@@ -881,8 +881,7 @@ pub enum Value {
     Char(CodePoint),
     String(ChirpString),
     Record(Rc<Record>),
-    List(Rc<[Value]>),
-    Tuple(Rc<[Value]>),
+    Seq(Rc<[Value]>),
     StructValue(Rc<StructValue>),
     EnumValue(Rc<EnumValue>),
     FiniteValue(Rc<FiniteValue>),
@@ -893,6 +892,7 @@ pub enum Value {
     EnumeratedSet(Rc<EnumeratedSet>),
     Shape(Rc<Shape>),
     TupleShape(Rc<TupleShape>),
+    SeqOfSet(Rc<SeqOfSet>),
     Signature(Rc<Signature>),
     PredicateSet(Rc<PredicateSet>),
     ComposedSet(Rc<ComposedSet>),
@@ -912,8 +912,7 @@ impl Value {
             Value::Char(_) => Nature::Char,
             Value::String(_) => Nature::String,
             Value::Record(_) => Nature::Record,
-            Value::List(_) => Nature::List,
-            Value::Tuple(items) => Nature::Tuple(items.len()),
+            Value::Seq(_) => Nature::Seq,
             Value::StructValue(s) => Nature::Struct(s.def.clone()),
             Value::EnumValue(e) => Nature::Enum(e.def.clone()),
             Value::FiniteValue(f) => Nature::Finite(f.nature.clone()),
@@ -924,6 +923,7 @@ impl Value {
             Value::EnumeratedSet(_) => Nature::EnumeratedSet,
             Value::Shape(_) => Nature::Shape,
             Value::TupleShape(_) => Nature::TupleShape,
+            Value::SeqOfSet(_) => Nature::SeqOfSet,
             Value::Signature(_) => Nature::Signature,
             Value::PredicateSet(_) => Nature::PredicateSet,
             Value::ComposedSet(_) => Nature::ComposedSet,
@@ -958,7 +958,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
-            Value::List(items) | Value::Tuple(items) => {
+            Value::Seq(items) => {
                 write!(f, "[")?;
                 for (idx, v) in items.iter().enumerate() {
                     if idx > 0 {
@@ -1023,6 +1023,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "]")
             }
+            Value::SeqOfSet(sos) => write!(f, "_seq_of({})", sos.0),
             Value::Signature(sig) => {
                 write!(f, "fn((")?;
                 for (idx, (k, v)) in sig.input.fields.iter().enumerate() {

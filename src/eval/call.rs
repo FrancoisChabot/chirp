@@ -1005,10 +1005,10 @@ fn invoke_native(
                 crate::model::ChirpString::from_codepoints(s.as_slice()[start..end].to_vec());
             Ok(Completion::Value(Value::String(sliced)))
         }
-        NativeId::ListCanIndex => {
-            let (Some(Value::List(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
+        NativeId::SeqCanIndex => {
+            let (Some(Value::Seq(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
             else {
-                return Err(eval.trap_error("invalid arguments for `list.can_index`", span));
+                return Err(eval.trap_error("invalid arguments for `seq.can_index`", span));
             };
             let ok = matches!(
                 idx,
@@ -1016,14 +1016,14 @@ fn invoke_native(
             );
             Ok(Completion::Value(Value::Bool(ok)))
         }
-        NativeId::ListIndex => {
-            let (Some(Value::List(items)), Some(idx_val)) = (rec.0.get("self"), rec.0.get("index"))
+        NativeId::SeqIndex => {
+            let (Some(Value::Seq(items)), Some(idx_val)) = (rec.0.get("self"), rec.0.get("index"))
             else {
-                return Err(eval.trap_error("invalid arguments for `list.index`", span));
+                return Err(eval.trap_error("invalid arguments for `seq.index`", span));
             };
             let Value::Int(idx_int) = idx_val else {
                 return Err(eval.trap_error(
-                    format!("list index must be an `int`, got {}", idx_val.nature()),
+                    format!("sequence index must be an `int`, got {}", idx_val.nature()),
                     span,
                 ));
             };
@@ -1033,7 +1033,7 @@ fn invoke_native(
             let Some(item) = items.get(idx) else {
                 return Err(eval.trap_error(
                     format!(
-                        "index {idx} out of bounds for list of length {}",
+                        "index {idx} out of bounds for sequence of length {}",
                         items.len()
                     ),
                     span,
@@ -1041,42 +1041,22 @@ fn invoke_native(
             };
             Ok(Completion::Value(item.clone()))
         }
-        NativeId::TupleCanIndex => {
-            let (Some(Value::Tuple(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
-            else {
-                return Err(eval.trap_error("invalid arguments for `tuple.can_index`", span));
+        NativeId::SeqLen => {
+            let Some(Value::Seq(items)) = rec.0.get("s") else {
+                return Err(eval.trap_error("invalid argument for `_seq_len`", span));
             };
-            let ok = matches!(
-                idx,
-                Value::Int(i) if i.to_usize_checked().is_some_and(|n| n < items.len())
-            );
-            Ok(Completion::Value(Value::Bool(ok)))
+            Ok(Completion::Value(Value::Int(
+                crate::model::ChirpInt::from_i64(items.len() as i64),
+            )))
         }
-        NativeId::TupleIndex => {
-            let (Some(Value::Tuple(items)), Some(idx_val)) =
-                (rec.0.get("self"), rec.0.get("index"))
-            else {
-                return Err(eval.trap_error("invalid arguments for `tuple.index`", span));
+        NativeId::SeqOf => {
+            let Some(elem) = rec.0.get("elem") else {
+                return Err(eval.trap_error("invalid argument for `_seq_of`", span));
             };
-            let Value::Int(idx_int) = idx_val else {
-                return Err(eval.trap_error(
-                    format!("tuple index must be an `int`, got {}", idx_val.nature()),
-                    span,
-                ));
-            };
-            let Some(idx) = idx_int.to_usize_checked() else {
-                return Err(eval.trap_error(format!("index {idx_int} out of bounds"), span));
-            };
-            let Some(item) = items.get(idx) else {
-                return Err(eval.trap_error(
-                    format!(
-                        "index {idx} out of bounds for tuple of arity {}",
-                        items.len()
-                    ),
-                    span,
-                ));
-            };
-            Ok(Completion::Value(item.clone()))
+            sets::require_set(eval, elem, span)?;
+            Ok(Completion::Value(Value::SeqOfSet(Rc::new(
+                crate::model::SeqOfSet(elem.clone()),
+            ))))
         }
         NativeId::TraitCanIndex => {
             let (Some(Value::Trait(tr)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
