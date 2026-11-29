@@ -316,6 +316,12 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        if modifiers.is_mut && constraint.is_none() {
+            return Err(Trap::error(
+                format!("mutable binding `{name}` requires an explicit constraint annotation `: C`"),
+                Some(name_sp),
+            ));
+        }
         self.expect(&TokenKind::Eq)?;
         let init = self.parse_expression()?;
         let span = start.merge(init.span);
@@ -374,6 +380,14 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
+            if is_mut && constraint.is_none() {
+                return Err(Trap::error(
+                    format!(
+                        "mutable destructuring binding `{local}` requires an explicit constraint annotation `: C`"
+                    ),
+                    Some(item_start.merge(item_end)),
+                ));
+            }
             items.push(DestructureItem {
                 span: item_start.merge(item_end),
                 src,

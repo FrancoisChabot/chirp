@@ -861,7 +861,7 @@ fn early_exits_labels_and_constrained_do_blocks() {
         let f(x: int): int => do #out : int {
             if (x < 0) { return 0; }
             if (x == 0) { break #out 1; }
-            let mut s = 0;
+            let mut s: int = 0;
             for #outer (i ∈ 1..=3) {
                 while #inner (s < 10) {
                     if (i == 2) { continue #outer; }

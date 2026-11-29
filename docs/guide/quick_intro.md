@@ -255,12 +255,13 @@ let bar = do {
 
 # Bindings
 
-`let [mut] var_name [: init_constraint] = expr;`
+`let var_name [: init_constraint] = expr;`
+`let mut var_name : init_constraint = expr;`
 
-You can bind the result of an expression to an identifier using a `let` statement, with an optional `mut` to denote that the value in the binding is subject to change. The constraint can be inferred from `expr`'s constraint.
+You can bind the result of an expression to an identifier using a `let` statement, with `mut` to denote that the value in the binding is subject to change. Immutable bindings may omit their constraint (which is inferred from `expr`'s constraint). Mutable bindings—including `mut` items in destructuring declarations—must always declare an explicit `: init_constraint`.
 
-- `let var_name = expr;` init_constraint is implicitly expr's constraint
-- `let mut x = 12;` This is valid, if a bit silly. The *constraint* of `12` as an expression is `{12}`, so `x` can never be anything else but 12. It's allowed to maintain consistently simple rules. In practice, this will lead to a warning.
+- `let var_name = expr;` — `init_constraint` is implicitly `expr`'s constraint.
+- `let mut x: int = 12;` — `x` may hold any `int` across reassignments. Explicit singleton constraints (such as `let mut x: {12} = 12;`) and `_any` are also valid. Omitting `: C` on a `mut` binding (e.g. `let mut x = 12;`) is a syntax error.
 
 ## Constraints
 

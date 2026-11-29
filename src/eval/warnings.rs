@@ -21,7 +21,7 @@ struct LexBinding {
 
 type LexEnv = HashMap<String, LexBinding>;
 
-/// Runs the lexical warning pass (`disjoint-natures` and `singleton-mut-constraint`)
+/// Runs the lexical warning pass (`disjoint-natures`)
 /// on a reachable top-level statement.
 pub fn check_stmt_warnings(eval: &mut Evaluator, stmt: &Stmt) {
     let mut env = LexEnv::new();
@@ -601,205 +601,6 @@ fn check_disjoint_natures(
     }
 }
 
-fn pure_builtin_belongs(eval: &Evaluator, v: &Value, set: &Value, depth: usize) -> Option<bool> {
-    if depth == 0 || analysis::constraint_depends_on_open_trait(eval, set) {
-        return None;
-    }
-    match set {
-        Value::UniversalSet => Some(true),
-        Value::Nature(n) => Some(same_nature(&v.nature(), n)),
-        Value::EnumeratedSet(es) => Some(es.contains(v)),
-        Value::LabelSet(ls) => Some(matches!(v, Value::EnumValue(ev) if ev.symbol == ls.0)),
-        Value::Trait(t) => Some(eval.registry.get_implementation(t, &v.nature()).is_some()),
-        Value::RangeSet(rs) => {
-            if let Some(lo) = &rs.lower {
-                if !same_nature(&v.nature(), &lo.value.nature()) {
-                    return Some(false);
-                }
-                let cmp = match (v, &lo.value) {
-                    (Value::Int(a), Value::Int(b)) => a.cmp(b),
-                    (Value::Char(a), Value::Char(b)) => a.0.cmp(&b.0),
-                    (Value::String(a), Value::String(b)) => a.0.cmp(&b.0),
-                    _ => return None,
-                };
-                if lo.inclusive {
-                    if cmp == std::cmp::Ordering::Less {
-                        return Some(false);
-                    }
-                } else if cmp != std::cmp::Ordering::Greater {
-                    return Some(false);
-                }
-            }
-            if let Some(hi) = &rs.upper {
-                if !same_nature(&v.nature(), &hi.value.nature()) {
-                    return Some(false);
-                }
-                let cmp = match (v, &hi.value) {
-                    (Value::Int(a), Value::Int(b)) => a.cmp(b),
-                    (Value::Char(a), Value::Char(b)) => a.0.cmp(&b.0),
-                    (Value::String(a), Value::String(b)) => a.0.cmp(&b.0),
-                    _ => return None,
-                };
-                if hi.inclusive {
-                    if cmp == std::cmp::Ordering::Greater {
-                        return Some(false);
-                    }
-                } else if cmp != std::cmp::Ordering::Less {
-                    return Some(false);
-                }
-            }
-            Some(true)
-        }
-        Value::ComposedSet(cs) => match cs.as_ref() {
-            ComposedSet::Complement(inner) => {
-                pure_builtin_belongs(eval, v, inner, depth - 1).map(|b| !b)
-            }
-            ComposedSet::Intersection(a, b) => match pure_builtin_belongs(eval, v, a, depth - 1) {
-                Some(false) => Some(false),
-                Some(true) => pure_builtin_belongs(eval, v, b, depth - 1),
-                None => match pure_builtin_belongs(eval, v, b, depth - 1) {
-                    Some(false) => Some(false),
-                    _ => None,
-                },
-            },
-            ComposedSet::Union(a, b) => match pure_builtin_belongs(eval, v, a, depth - 1) {
-                Some(true) => Some(true),
-                Some(false) => pure_builtin_belongs(eval, v, b, depth - 1),
-                None => match pure_builtin_belongs(eval, v, b, depth - 1) {
-                    Some(true) => Some(true),
-                    _ => None,
-                },
-            },
-        },
-        _ => None,
-    }
-}
-
-/// If `set` is provably non-empty and coextensive with `{v}` across every permitted extension
-/// of the trait registry, returns `Some(v)`.
-fn extract_singleton_value(eval: &mut Evaluator, set: &Value, depth: usize) -> Option<Value> {
-    if depth == 0 || analysis::constraint_depends_on_open_trait(eval, set) {
-        return None;
-    }
-    match set {
-        Value::EnumeratedSet(es) => (es.0.len() == 1).then(|| es.0[0].clone()),
-        Value::Nature(Nature::Enum(ed)) if ed.symbols.len() == 1 => {
-            let sym = ed.symbols.iter().next()?.clone();
-            Some(Value::EnumValue(Rc::new(EnumValue {
-                def: ed.clone(),
-                symbol: sym,
-            })))
-        }
-        Value::RangeSet(rs) => {
-            let (Some(lo), Some(hi)) = (&rs.lower, &rs.upper) else {
-                return None;
-            };
-            match (&lo.value, &hi.value) {
-                (Value::Int(l), Value::Int(h)) => {
-                    let one = ChirpInt::from_i64(1);
-                    let eff_lo = if lo.inclusive { l.clone() } else { l.add(&one) };
-                    let eff_hi = if hi.inclusive { h.clone() } else { h.sub(&one) };
-                    (eff_lo == eff_hi).then(|| Value::Int(eff_lo))
-                }
-                (Value::Char(l), Value::Char(h)) => {
-                    let eff_lo = if lo.inclusive {
-                        l.0
-                    } else {
-                        l.0.checked_add(1)?
-                    };
-                    let eff_hi = if hi.inclusive {
-                        h.0
-                    } else {
-                        h.0.checked_sub(1)?
-                    };
-                    (eff_lo == eff_hi)
-                        .then(|| char::from_u32(eff_lo).map(crate::model::CodePoint::from_char))
-                        .flatten()
-                        .map(Value::Char)
-                }
-                _ => None,
-            }
-        }
-        Value::ComposedSet(cs) => match cs.as_ref() {
-            ComposedSet::Intersection(a, b) => {
-                if let Some(va) = extract_singleton_value(eval, a, depth - 1) {
-                    if pure_builtin_belongs(eval, &va, b, depth - 1) == Some(true) {
-                        return Some(va);
-                    }
-                }
-                if let Some(vb) = extract_singleton_value(eval, b, depth - 1) {
-                    if pure_builtin_belongs(eval, &vb, a, depth - 1) == Some(true) {
-                        return Some(vb);
-                    }
-                }
-                if let Value::EnumeratedSet(es) = a {
-                    let mut kept = Vec::new();
-                    for elem in &es.0 {
-                        match pure_builtin_belongs(eval, elem, b, depth - 1) {
-                            Some(true) => kept.push(elem.clone()),
-                            Some(false) => {}
-                            None => return None,
-                        }
-                    }
-                    if kept.len() == 1 {
-                        return Some(kept.remove(0));
-                    }
-                }
-                if let Value::EnumeratedSet(es) = b {
-                    let mut kept = Vec::new();
-                    for elem in &es.0 {
-                        match pure_builtin_belongs(eval, elem, a, depth - 1) {
-                            Some(true) => kept.push(elem.clone()),
-                            Some(false) => {}
-                            None => return None,
-                        }
-                    }
-                    if kept.len() == 1 {
-                        return Some(kept.remove(0));
-                    }
-                }
-                None
-            }
-            ComposedSet::Union(a, b) => {
-                if is_empty_range(eval, a) {
-                    return extract_singleton_value(eval, b, depth - 1);
-                }
-                if is_empty_range(eval, b) {
-                    return extract_singleton_value(eval, a, depth - 1);
-                }
-                if let (Some(va), Some(vb)) = (
-                    extract_singleton_value(eval, a, depth - 1),
-                    extract_singleton_value(eval, b, depth - 1),
-                ) {
-                    if same(&va, &vb) {
-                        return Some(va);
-                    }
-                }
-                None
-            }
-            ComposedSet::Complement(_) => None,
-        },
-        _ => None,
-    }
-}
-
-fn check_singleton_mut_constraint(
-    eval: &mut Evaluator,
-    name: &str,
-    init_range: &Value,
-    span: Span,
-) {
-    if is_empty_range(eval, init_range) {
-        return;
-    }
-    if let Some(val) = extract_singleton_value(eval, init_range, 16) {
-        let msg = format!(
-            "mutable binding `{name}` infers singleton constraint `{{{val}}}` and cannot be reassigned to any other value; add an explicit constraint annotation"
-        );
-        eval.emit_warning("analysis", "singleton-mut-constraint", msg, Some(span));
-    }
-}
-
 /// Analyzes `stmt` in `env` for diagnostic warnings and returns `true` if the statement
 /// is established to diverge (making following statements in the same block unreachable).
 fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usize) -> bool {
@@ -812,19 +613,16 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             analysis::stmt_always_diverges(stmt) || is_empty_range(eval, &r)
         }
         StmtKind::Let {
-            modifiers,
             name,
             constraint,
             init,
+            ..
         } => {
             let c_val = constraint.as_ref().and_then(|c_expr| {
                 let _ = analyze_expr(eval, c_expr, env, depth - 1);
                 eval_lex_const(eval, c_expr, env).filter(|v| sets::is_set(eval, v))
             });
             let init_range = analyze_expr(eval, init, env, depth - 1);
-            if modifiers.is_mut && constraint.is_none() {
-                check_singleton_mut_constraint(eval, name, &init_range, stmt.span);
-            }
             let declared = c_val.unwrap_or_else(|| init_range.clone());
             env.insert(
                 name.clone(),

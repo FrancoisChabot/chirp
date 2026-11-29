@@ -96,11 +96,13 @@ Integers *implement* all six arithmetic *traits*:
 
 Cover `let`, constraint annotations, assignment, and how `mut`, `final`, and `pub` affect a binding.
 
+- Every `let` that introduces a *mutable binding* MUST explicitly declare its *constraint* with `: C`. The same requirement applies to each `mut` item in a destructuring declaration, including renamed items. Omitting `: C` on a mutable binding is a syntax **error**, diagnosed before evaluation. Immutable bindings MAY omit `: C`.
+
 ### Record, struct, and enum destructuring
 
 A destructuring declaration `let <destructure-modifiers> { item_1, ..., item_n } = expr;` binds named fields, members, or enum symbols into local *bindings*:
 
-- Each item has either shorthand form `[mut] name [: C]` (`src = name`, `local = name`) or renamed form `src = [mut] local [: C]`.
+- Each item has either shorthand form `name [: C]` or `mut name : C` (`src = name`, `local = name`), or renamed form `src = local [: C]` or `src = mut local : C`.
 - All `local` identifiers MUST be pairwise distinct within the declaration.
 - Evaluate each present *constraint* expression `C` once in source order in the surrounding scope; each MUST yield a *set*.
 - Evaluate `expr` in a value context, yielding `v`. `v` MUST be either a *record* or *struct-value* possessing every `src_i`, or an *enum-definition* declaring every symbol `src_i`. Unmentioned fields, members, or symbols are ignored.

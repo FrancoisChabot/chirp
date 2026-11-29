@@ -1,0 +1,20 @@
+// Mandatory explicit constraints on mutable bindings (including `_any`, singleton sets, and destructuring).
+let mut i: int = 0;
+i += 1;
+_expect(i == 1);
+
+let mut any_box: _any = 0;
+any_box = "now a string";
+_expect(any_box == "now a string");
+
+let mut exact: {42} = 42;
+exact = 42;
+_expect(exact == 42);
+
+let { count = mut total: int, label } = { count = 0, label = "items" };
+total += 1;
+_expect(total == 1 && label == "items");
+
+let { mut n: u8 } = { n = 10 };
+n += 5;
+_expect(n == 15);

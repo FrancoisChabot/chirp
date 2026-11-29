@@ -42,16 +42,18 @@
 <if-head> ::= "if" "(" <expression> ")"
 <loop-head> ::= "while" "(" <expression> ")" | "for" "(" IDENT "∈" <expression> ")"
 
-<declaration> ::= "let" <modifiers> IDENT <constraint> "=" <expression>
+<declaration> ::= "let" <immut-modifiers> IDENT <constraint> "=" <expression>
+                | "let" "mut" IDENT ":" <expression> "=" <expression>
                 | "let" <destructure-modifiers> "{" <destructure-items> <trailing-comma> "}" "=" <expression>
                 | <named-function>
 <destructure-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <destructure-items> ::= <destructure-item> | <destructure-item> "," <destructure-items>
-<destructure-item> ::= <item-mut> IDENT <constraint>
-                     | IDENT "=" <item-mut> IDENT <constraint>
-<item-mut> ::= ε | "mut"
+<destructure-item> ::= IDENT <constraint>
+                     | "mut" IDENT ":" <expression>
+                     | IDENT "=" IDENT <constraint>
+                     | IDENT "=" "mut" IDENT ":" <expression>
 <named-function> ::= "let" <fn-modifiers> IDENT <parameter-list> <opt-result-constraint> <fn-body>
-<modifiers> ::= ε | "mut" | "pub" | "final" | "pub" "final"
+<immut-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <fn-modifiers> ::= ε | "pub" | "final" | "pub" "final"
 <constraint> ::= ε | ":" <expression>
 <default> ::= ε | "=" <expression>

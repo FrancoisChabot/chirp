@@ -1,0 +1,2 @@
+// Omitting `: C` on `let mut` is a syntax error before evaluation.
+let mut i = 0;

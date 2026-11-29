@@ -86,7 +86,7 @@ _expect(classify_delim(')') == "close");
 let refine_test(v: int): int {
     match (v) {
         7 -> do {
-            let mut narrowed = v;
+            let mut narrowed: {7} = v;
             narrowed = 7;
             narrowed
         },

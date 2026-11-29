@@ -1,0 +1,2 @@
+// Omitting `: C` on a renamed `mut` destructuring item is a syntax error before evaluation.
+let { count = mut total, label } = { count = 0, label = "items" };
