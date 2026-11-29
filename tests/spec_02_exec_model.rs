@@ -106,6 +106,7 @@ fn cyclic_interface_resolution_api_trap() {
         param_order: vec![],
         param_names: vec!["Self".to_string()],
         captures: vec![],
+        lexical_finals: Rc::default(),
         result_constraint: None,
         body,
     });

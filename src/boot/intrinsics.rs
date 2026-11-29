@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::diag::Span;
@@ -10,7 +8,7 @@ use crate::model::{
     PredicateSet, RangeKind, RangeSet, Record, Shape, Signature, StructDef, StructValue, Trait,
     TraitRegistry, Value,
 };
-use crate::syntax::{lex, parse, OriginId};
+use crate::syntax::OriginId;
 
 fn shape_fields(fields: &[(&str, Value)]) -> Rc<Shape> {
     let mut map = BTreeMap::new();
@@ -1020,7 +1018,7 @@ pub fn exec_import(
 ) -> EvalResult {
     match format {
         "__chirp_boot" => {
-            if !eval.in_boot_mode {
+            if !eval.modules.is_boot_site(span) {
                 return Err(eval.trap_error(
                     "`_import` with format `\"__chirp_boot\"` is restricted to bootstrap files",
                     span,
@@ -1028,98 +1026,9 @@ pub fn exec_import(
             }
             resolve_boot_intrinsic(eval, key, span).map(Completion::Value)
         }
-        "chirp" => import_chirp_module(eval, key, span).map(Completion::Value),
+        "chirp" => eval.import_chirp_module(key, span).map(Completion::Value),
         other => Err(eval.trap_error(format!("unsupported `_import` format `{other}`"), span)),
     }
-}
-
-fn resolve_module_path(eval: &Evaluator, key: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    let mut push_dir = |dir: &PathBuf| {
-        candidates.push(dir.join(key));
-        if !key.ends_with(".chirp") {
-            candidates.push(dir.join(format!("{key}.chirp")));
-        }
-    };
-
-    if let Some(cur) = eval.current_dir.last() {
-        push_dir(cur);
-    }
-    for sp in &eval.config.search_paths {
-        push_dir(sp);
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        push_dir(&cwd);
-    }
-
-    for cand in candidates {
-        if cand.is_file() {
-            if let Ok(canon) = fs::canonicalize(&cand) {
-                return Some(canon);
-            }
-            return Some(cand);
-        }
-    }
-    None
-}
-
-fn import_chirp_module(
-    eval: &mut Evaluator,
-    key: &str,
-    span: Option<Span>,
-) -> Result<Value, Signal> {
-    let Some(path) = resolve_module_path(eval, key) else {
-        return Err(eval.trap_error(format!("could not locate Chirp module `{key}`"), span));
-    };
-
-    if let Some(cached) = eval.loaded_modules.get(&path) {
-        return Ok(cached.clone());
-    }
-    if eval.loading_modules.contains(&path) {
-        return Err(eval.trap_error(
-            format!("cyclic module import detected for `{}`", path.display()),
-            span,
-        ));
-    }
-
-    let src = fs::read_to_string(&path).map_err(|e| {
-        eval.trap_error(
-            format!("failed to read module `{}`: {e}", path.display()),
-            span,
-        )
-    })?;
-
-    let fid = eval
-        .sources
-        .add_file(path.display().to_string(), Some(path.clone()), &src);
-    let tokens = lex(fid, &src)?;
-    let mod_id = eval.alloc_module_id();
-    let module = parse(mod_id, &tokens)?;
-
-    eval.loading_modules.insert(path.clone());
-    if let Some(parent) = path.parent() {
-        eval.current_dir.push(parent.to_path_buf());
-    }
-    eval.env.push_frame();
-
-    let eval_res = eval.eval_module(&module);
-    let pubs = eval.env.current_module_pub_bindings();
-
-    eval.env.pop_frame();
-    if path.parent().is_some() {
-        eval.current_dir.pop();
-    }
-    eval.loading_modules.remove(&path);
-
-    let _ = eval_res?;
-
-    let mut rec_map = BTreeMap::new();
-    for (k, b) in pubs {
-        rec_map.insert(k, b.value);
-    }
-    let mod_record = Value::Record(Rc::new(Record(rec_map)));
-    eval.loaded_modules.insert(path, mod_record.clone());
-    Ok(mod_record)
 }
 
 /// Handles `system.register(key=..., value=...)`.
@@ -1129,6 +1038,9 @@ pub fn exec_system_register(
     value: Value,
     span: Option<Span>,
 ) -> EvalResult {
+    if !eval.modules.is_boot_site(span) {
+        return Err(eval.trap_error("system registration requires a bootstrap site", span));
+    }
     match key {
         "traits.orderable" => {
             let Value::Trait(tr) = value else {
@@ -1275,7 +1187,7 @@ pub fn exec_mint_finite(eval: &mut Evaluator, count_val: &Value, span: Option<Sp
             span,
         ));
     };
-    let (nat, vals) = eval.mint_finite(count);
+    let (nat, vals) = eval.mint_finite(count, span);
     let def = eval.get_mint_finite_result_def();
     let mut members = BTreeMap::new();
     members.insert("nature".to_string(), Value::Nature(Nature::Finite(nat)));

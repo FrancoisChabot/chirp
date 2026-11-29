@@ -267,6 +267,12 @@ You can bind the result of an expression to an identifier using a `let` statemen
 - `let var_name = expr;` — `init_constraint` is implicitly `expr`'s constraint.
 - `let mut x: int = 12;` — `x` may hold any `int` across reassignments. Explicit singleton constraints (such as `let mut x: {12} = 12;`) and `_any` are also valid. Omitting `: C` on a `mut` binding (e.g. `let mut x = 12;`) is a syntax error.
 
+## Modules
+
+`_import("./math")` loads `math` or `math.chirp` relative to the file containing the call and returns a record of its visible `pub` bindings. `_import("std/string")` loads the string module from the configured standard library. Imports of the same canonical path share one successful initialization.
+
+Use `let pub` for a module export. Adding `final` protects the name within its lexical scope. An importer can still use the same name for a local binding. Register or exclude a trait implementation from the module that defined the trait or the implementing nature.
+
 ## Constraints
 
 - Identifiers may be *constrained* to a *set* of values that they can hold. 

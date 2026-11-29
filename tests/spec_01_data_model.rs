@@ -232,6 +232,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_order: vec![],
         param_names: vec![],
         captures: vec![("delta".into(), int_val(5))],
+        lexical_finals: Rc::default(),
         result_constraint: None,
         body: body.clone(),
     }));
@@ -242,6 +243,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_order: vec![],
         param_names: vec![],
         captures: vec![("delta".into(), int_val(5))],
+        lexical_finals: Rc::default(),
         result_constraint: None,
         body: body.clone(),
     }));
@@ -252,6 +254,7 @@ fn origin_and_components_sameness_for_structs_enums_and_lambdas() {
         param_order: vec![],
         param_names: vec![],
         captures: vec![("delta".into(), int_val(6))],
+        lexical_finals: Rc::default(),
         result_constraint: None,
         body,
     }));

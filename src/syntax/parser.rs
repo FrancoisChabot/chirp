@@ -138,7 +138,11 @@ impl<'a> Parser<'a> {
     fn parse_module(&mut self) -> Result<Module, Trap> {
         let mut entries = Vec::new();
         while !self.at_eof() {
-            let parsed = self.parse_statement()?;
+            let parsed = if self.at(&TokenKind::Let) {
+                self.parse_let(true)?
+            } else {
+                self.parse_statement()?
+            };
             match parsed {
                 ParsedStmt::Action {
                     stmt,
@@ -164,7 +168,7 @@ impl<'a> Parser<'a> {
 
     fn parse_statement(&mut self) -> Result<ParsedStmt, Trap> {
         match self.peek_kind() {
-            TokenKind::Let => self.parse_let(),
+            TokenKind::Let => self.parse_let(false),
             TokenKind::While => self.parse_while(),
             TokenKind::For => self.parse_for(),
             TokenKind::Impl => self.parse_impl_statement(),
@@ -286,9 +290,15 @@ impl<'a> Parser<'a> {
         Some(op)
     }
 
-    fn parse_let(&mut self) -> Result<ParsedStmt, Trap> {
+    fn parse_let(&mut self, top_level: bool) -> Result<ParsedStmt, Trap> {
         let start = self.expect(&TokenKind::Let)?;
         let modifiers = self.parse_modifiers()?;
+        if modifiers.is_pub && !top_level {
+            return Err(Trap::error(
+                "`pub` declarations require module top level",
+                Some(start),
+            ));
+        }
         if self.at(&TokenKind::LBrace) {
             if modifiers.is_mut {
                 return Err(Trap::error(
@@ -396,9 +406,9 @@ impl<'a> Parser<'a> {
                     (first.clone(), false, first, first_sp)
                 }
             };
-            if is_mut && (modifiers.is_pub || modifiers.is_final) {
+            if is_mut && modifiers.is_pub {
                 return Err(Trap::error(
-                    "`mut` cannot be combined with `pub` or `final` in destructuring `let`",
+                    "`mut` cannot be combined with `pub` in destructuring `let`",
                     Some(item_start.merge(item_end)),
                 ));
             }
@@ -1648,7 +1658,7 @@ impl<'a> Parser<'a> {
             let mut overrides = Vec::new();
             if self.eat(&TokenKind::Comma) {
                 while !self.at(&TokenKind::RBrace) {
-                    let (name, name_sp) = self.expect_ident()?;
+                    let (name, name_sp) = self.expect_argument_label()?;
                     self.expect(&TokenKind::Eq)?;
                     let value = self.parse_expression()?;
                     let span = name_sp.merge(value.span);
@@ -1895,11 +1905,11 @@ impl<'a> Parser<'a> {
     }
 
     fn starts_record_entry(&self) -> bool {
+        if Self::is_argument_label(self.peek_kind()) && self.peek_n(1).kind == TokenKind::Eq {
+            return true;
+        }
         if !matches!(self.peek_kind(), TokenKind::Ident(_)) {
             return false;
-        }
-        if self.peek_n(1).kind == TokenKind::Eq {
-            return true;
         }
         if self.peek_n(1).kind != TokenKind::LParen {
             return false;
@@ -1931,7 +1941,11 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_record_entry(&mut self) -> Result<FieldAssign, Trap> {
-        let (name, name_sp) = self.expect_ident()?;
+        let (name, name_sp) = if self.peek_n(1).kind == TokenKind::Eq {
+            self.expect_argument_label()?
+        } else {
+            self.expect_ident()?
+        };
         let value = if self.at(&TokenKind::LParen) {
             let (params, param_predicate, params_sp) = self.parse_parameter_list()?;
             let result_constraint = self.parse_opt_result_constraint()?;

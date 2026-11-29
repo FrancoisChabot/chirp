@@ -596,6 +596,7 @@ fn invoke_user_lambda(
     origin: crate::syntax::OriginId,
     param_space: &Shape,
     captures: &[(String, Value)],
+    lexical_finals: &Rc<std::collections::BTreeSet<String>>,
     result_constraint: Option<&Value>,
     body: &crate::syntax::ast::Stmt,
     arg_record: Value,
@@ -608,7 +609,7 @@ fn invoke_user_lambda(
         name: format!("lambda@{origin}"),
         span,
     });
-    eval.env.push_frame();
+    eval.env.push_lexical_frame(lexical_finals.clone());
     for (cname, cval) in captures {
         let upgraded = crate::model::upgrade_value_knots(cval);
         let constraint = eval
@@ -725,6 +726,7 @@ pub fn invoke_computation_raw(
             origin,
             param_space,
             captures,
+            lexical_finals,
             result_constraint,
             body,
             ..
@@ -733,6 +735,7 @@ pub fn invoke_computation_raw(
             *origin,
             param_space,
             captures,
+            lexical_finals,
             result_constraint.as_deref(),
             body,
             arg_record,
@@ -742,8 +745,18 @@ pub fn invoke_computation_raw(
             origin,
             param_space,
             captures,
+            lexical_finals,
             expr,
-        } => invoke_predicate_lambda(eval, *origin, param_space, captures, expr, arg_record, span),
+        } => invoke_predicate_lambda(
+            eval,
+            *origin,
+            param_space,
+            captures,
+            lexical_finals,
+            expr,
+            arg_record,
+            span,
+        ),
         Computation::Native { id, captures, .. } => {
             eval.call_stack.push(StackFrame {
                 name: id.name().to_string(),
@@ -758,11 +771,13 @@ pub fn invoke_computation_raw(
 }
 
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 fn invoke_predicate_lambda(
     eval: &mut Evaluator,
     origin: crate::syntax::OriginId,
     param_space: &Shape,
     captures: &[(String, Value)],
+    lexical_finals: &Rc<std::collections::BTreeSet<String>>,
     expr: &crate::syntax::ast::Expr,
     arg_record: Value,
     span: Option<Span>,
@@ -774,7 +789,7 @@ fn invoke_predicate_lambda(
         name: format!("predicate@{origin}"),
         span,
     });
-    eval.env.push_frame();
+    eval.env.push_lexical_frame(lexical_finals.clone());
     for (cname, cval) in captures {
         let upgraded = crate::model::upgrade_value_knots(cval);
         eval.env.declare_internal(
@@ -1318,7 +1333,7 @@ fn invoke_native(
             eval.io.borrow_mut().write(&v.to_string());
             Ok(Completion::NoValue)
         }
-        NativeId::OriginsMint => Ok(Completion::Value(Value::Origin(eval.mint_origin()))),
+        NativeId::OriginsMint => Ok(Completion::Value(Value::Origin(eval.mint_origin(span)))),
         NativeId::ShapesMake => {
             let fields = rec.0.get("fields").unwrap().clone();
             let inv_raw = rec.0.get("invariant").unwrap().clone();
@@ -1425,7 +1440,7 @@ fn invoke_native(
                     span,
                 ));
             };
-            eval.registry.seal_trait(tr);
+            eval.seal_trait(tr, span)?;
             Ok(Completion::NoValue)
         }
         NativeId::TraitsExclude => {

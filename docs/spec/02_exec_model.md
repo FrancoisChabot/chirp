@@ -183,6 +183,14 @@ _implement(
 );
 ```
 
+### Registry authority
+
+Each definition site belongs to its defining module. A minted origin or minted finite nature belongs to the [lexical module](03_core_language.md#modules-and-the-initial-environment) of the mint operation. A definition constructed with an explicit origin inherits its owner. Intrinsic definitions belong to the privileged bootstrap. Calling a factory, importing, or re-exporting a value preserves ownership.
+
+For registration or exclusion, the lexical module performing the operation MUST own either the trait or the implementing nature. This applies to intrinsic calls and implementation declarations. For sealing, the lexical module MUST own the trait or be the designated entry module. Apply these checks even to idempotent requests.
+
+A module can implement its own trait for an imported nature. It can also call a helper whose body performs an authorized registration in its defining module. Calling a bare native exported by another module uses the caller's lexical site, including when forwarded through `_invoke`.
+
 ### Exclusion
 
 - Excluding a `(trait, nature)` pair is a *side-effect* on the execution environment. It never alters any existing *value*, its *nature*, or its *sameness*.

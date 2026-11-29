@@ -94,7 +94,11 @@ Integers *implement* all six arithmetic *traits*:
 
 ## Declarations and scope
 
-Cover `let`, constraint annotations, assignment, and how `mut`, `final`, and `pub` affect a binding.
+A module starts with the public bootstrap bindings in scope. The module top level and each nested block introduce lexical scopes. Evaluate declarations in source order. Resolve names in an ordinary initializer and its constraint before introducing the new binding. Redeclaring a non-final name in the same block introduces a fresh binding from that point onward, including when it shadows a parameter. Existing closures retain their original captures. The [recursive group rules](#recursive-groups) govern formation of recursive groups. A binding goes out of scope at the end of its block. Captured values survive it.
+
+An immutable binding MUST NOT be reassigned. A visible final binding forbids introduction of the same name, including by a parameter, loop variable, or destructuring target. Public bootstrap final bindings have this protection in every module. A final export from an ordinary module conveys its value to importers with no restriction on their local names.
+
+Only module-level declarations MAY use `pub`. Public bindings MUST be immutable.
 
 - Every `let` that introduces a *mutable binding* MUST explicitly declare its *constraint* with `: C`. The same requirement applies to each `mut` item in a destructuring declaration, including renamed items. Omitting `: C` on a mutable binding is a syntax **error**, diagnosed before evaluation. Immutable bindings MAY omit `: C`.
 
@@ -106,7 +110,8 @@ A destructuring declaration `let <destructure-modifiers> { item_1, ..., item_n }
 - All `local` identifiers MUST be pairwise distinct within the declaration.
 - Evaluate each present *constraint* expression `C` once in source order in the surrounding scope; each MUST yield a *set*.
 - Evaluate `expr` in a value context, yielding `v`. `v` MUST be either a *record* or *struct-value* possessing every `src_i`, or an *enum-definition* declaring every symbol `src_i`. Unmentioned fields, members, or symbols are ignored.
-- For each item in source order, initialize `local_i` with `v.src_i` under the ordinary `let` *binding* rules, applying any `pub`/`final` modifiers to every introduced *binding* and per-item `mut` to that item.
+- The declaration-wide modifiers are empty, `final`, `pub`, or `pub final`. Both forms containing `pub` MUST use exclusively immutable items, including renamed items.
+- Check every target and its initial value against the ordinary `let` *binding* rules before introducing any binding. Apply the declaration-wide modifiers to each binding and per-item `mut` to that item.
 
 ### Callable entries in record literals
 
@@ -402,7 +407,22 @@ Cover `if` expressions and statements, `for` and `while` loops, and the targets 
 
 ## Modules and the initial environment
 
-Describe module-level evaluation, public bindings, and the interpreter-provided `_import`. Identify the syntax and operations available before protocol registration.
+A successful ordinary module initialization exports a plain record keyed by the names of the visible top-level public bindings. A private declaration that shadows a public binding removes that name from the export record. With no exports the result is the empty record. Export records use ordinary record sameness. Private mutable bindings MAY be used during staging.
+
+The bootstrap provides `_import(pos key: string, format: string = "chirp")`. With format `"chirp"`, the key MUST be a nonempty slash-separated path. At each location, try the exact path and then, unless the key already ends in `.chirp`, try appending `.chirp`. Select the first regular file.
+
+- Look up an absolute key directly.
+- Resolve keys with a first component of `.` or `..` only against the directory of the lexical import site. For an in-memory entry use its configured base directory, which defaults to the working directory at entry.
+- Resolve keys beginning with `std/` only against the configured library root containing the standard library directory.
+- For other keys, try the directory of the lexical import site, the environment's ordered search roots, then the entry working directory.
+
+Missing files, unreadable selected files, and unknown formats are **errors**. Only a lexical import site in privileged bootstrap code MAY use format `"__chirp_boot"`. Ordinary modules MAY use reserved identifiers and MUST NOT define them.
+
+The lexical site of a native operation is the call expression or source construct invoking it. Native forwarding, including `_invoke`, preserves that site until execution enters a source body. Calls from that body use their own lexical sites. This governs import resolution, bootstrap privilege, origin minting, and registry authority. A stored native value carries no invocation site.
+
+An environment keys modules by canonical file path, resolving dot components and symbolic links, including for the entry file. Modules initialize in their own lexical scopes and share the environment's trait registry. Importing a module already active on the same initialization chain is an **error**. A successful initialization is cached and later imports return its export record without executing the module again.
+
+If initialization fails, discard the failed module's scope and publish no exports. Completed effects and successfully initialized dependencies persist. A subsequent import retries from the beginning. Definition sites retain their canonical module and site identity on retry. Each mint operation still creates a fresh origin, so retries MAY encounter ordinary registration conflicts.
 
 ## Recursive groups
 

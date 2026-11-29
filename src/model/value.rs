@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -328,6 +328,7 @@ pub enum Computation {
         param_order: Vec<String>,
         param_names: Vec<String>,
         captures: Vec<(String, Value)>,
+        lexical_finals: Rc<BTreeSet<String>>,
         result_constraint: Option<Box<Value>>,
         body: Rc<ast::Stmt>,
     },
@@ -335,6 +336,7 @@ pub enum Computation {
         origin: OriginId,
         param_space: Rc<Shape>,
         captures: Vec<(String, Value)>,
+        lexical_finals: Rc<BTreeSet<String>>,
         expr: Rc<ast::Expr>,
     },
     Native {
@@ -630,6 +632,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
             param_order,
             param_names,
             captures,
+            lexical_finals,
             result_constraint,
             body,
         } => {
@@ -647,6 +650,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 param_order: param_order.clone(),
                 param_names: param_names.clone(),
                 captures: ucaps.unwrap_or_else(|| captures.clone()),
+                lexical_finals: lexical_finals.clone(),
                 result_constraint: urc.map(Box::new).or_else(|| result_constraint.clone()),
                 body: body.clone(),
             }))
@@ -655,6 +659,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
             origin,
             param_space,
             captures,
+            lexical_finals,
             expr,
         } => {
             let ups = try_upgrade_shape(param_space);
@@ -666,6 +671,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 origin: *origin,
                 param_space: ups.unwrap_or_else(|| param_space.clone()),
                 captures: ucaps.unwrap_or_else(|| captures.clone()),
+                lexical_finals: lexical_finals.clone(),
                 expr: expr.clone(),
             }))
         }

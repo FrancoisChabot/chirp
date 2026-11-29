@@ -51,9 +51,7 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
         },
     );
 
-    eval.in_boot_mode = true;
-    eval.current_dir.push(boot_dir.to_path_buf());
-
+    eval.modules.bootstrapping = true;
     let run_res: Result<(), Trap> = (|| {
         for path in &files {
             let src = fs::read_to_string(path).map_err(|e| {
@@ -62,11 +60,14 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
                     None,
                 )
             })?;
-            let fid = eval
-                .sources
-                .add_file(path.display().to_string(), Some(path.clone()), &src);
+            let fid = eval.sources.add_file(
+                path.display().to_string(),
+                Some(fs::canonicalize(path).unwrap_or_else(|_| path.clone())),
+                &src,
+            );
             let tokens = lex(fid, &src)?;
             let mod_id = eval.alloc_module_id();
+            eval.modules.register_boot_source(fid, mod_id);
             let module = parse(mod_id, &tokens)?;
             eval.eval_module(&module)
                 .map_err(|sig| eval.finish_trap(sig))?;
@@ -74,8 +75,7 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
         Ok(())
     })();
 
-    eval.current_dir.pop();
-    eval.in_boot_mode = false;
+    eval.modules.bootstrapping = false;
     run_res?;
 
     // Promote `pub` top-level bindings to `globals` and replace the boot frame

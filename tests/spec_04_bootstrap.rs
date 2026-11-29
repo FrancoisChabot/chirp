@@ -866,3 +866,183 @@ fn std_string_iterators_and_worked_lexer_example() {
         "#,
     );
 }
+
+#[test]
+fn module_resolution_uses_lexical_sites_and_canonical_cache_keys() {
+    let dir = std::env::temp_dir().join(format!("chirp_mod_paths_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let write = |path: &str, source: &str| {
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    };
+    write(
+        "pkg/helper.chirp",
+        r#"
+        _print("initialize");
+        let pub final n = 7;
+        let pub hidden = 0;
+        let hidden = 1;
+        let pub open() => _invoke(self=_import, params={key="./local", format="chirp"});
+        let pub load = _import;
+        "#,
+    );
+    write("pkg/local.chirp", "let pub n = 11;");
+    write("local.chirp", "let pub n = 12;");
+    write("lib/std/probe.chirp", "let pub n = 13;");
+    write("std/probe.chirp", "let pub n = 99;");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("pkg/helper.chirp", dir.join("alias.chirp")).unwrap();
+
+    let io = Rc::new(RefCell::new(CapturedIo::new()));
+    let mut engine = Engine::new(
+        EngineConfig {
+            entry_base_dir: Some(dir.clone()),
+            library_root: dir.join("lib"),
+            search_paths: vec![dir.join("pkg")],
+            ..EngineConfig::default()
+        },
+        io.clone(),
+    )
+    .unwrap();
+    engine
+        .eval_source(
+            "<entry>",
+            r#"
+            let h = _import("./pkg/helper");
+            let same_module = _import("pkg/../pkg/helper.chirp");
+            _print(h == same_module);
+            _print(h.open().n);
+            _print(h.load("./local").n);
+            _print(_import("std/probe").n);
+            let n = 1;
+            _print(n + h.n);
+            "#,
+        )
+        .unwrap();
+    assert_eq!(io.borrow().stdout, "initialize\ntrue\n11\n12\n13\n8\n");
+    #[cfg(unix)]
+    engine
+        .eval_source("<alias>", "_promise(_import(\"./alias\") == h);")
+        .unwrap();
+    let hidden = engine.eval_source("<hidden>", "h.hidden;").unwrap_err();
+    assert!(hidden.message.contains("hidden"));
+    let relative = engine
+        .eval_source("<relative>", "_import(\"./helper\");")
+        .unwrap_err();
+    assert!(relative.message.contains("could not locate"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn module_failure_retries_with_stable_sites_and_registry_authority() {
+    let dir = std::env::temp_dir().join(format!("chirp_mod_retry_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("dep.chirp"),
+        r#"
+        _print("dependency");
+        let pub N = struct {};
+        let pub allow(pos tr) => _implement(trait=tr, on=N, impl=_interface_of(tr)(N)());
+        let pub register = _implement;
+        "#,
+    )
+    .unwrap();
+    fs::write(dir.join("cycle.chirp"), r#"_import("./cycle");"#).unwrap();
+    let staging = r#"
+        let dep = _import("./dep");
+        let pub T = trait(Self) {};
+        impl T for int {}
+        let pub installed = _implements(trait=T, nature=int);
+    "#;
+    let stage = dir.join("stage.chirp");
+    fs::write(&stage, format!("{staging}\n_panic(\"retry\");")).unwrap();
+    let io = Rc::new(RefCell::new(CapturedIo::new()));
+    let mut engine = Engine::new(
+        EngineConfig {
+            entry_base_dir: Some(dir.clone()),
+            ..EngineConfig::default()
+        },
+        io.clone(),
+    )
+    .unwrap();
+    let cycle = engine.run_file(&dir.join("cycle.chirp")).unwrap_err();
+    assert!(cycle.message.contains("cyclic"));
+    // This is a separate environment whose designated entry is the in-memory staging module.
+    let mut engine = Engine::new(engine.evaluator.config.clone(), io.clone()).unwrap();
+    let failed = engine
+        .eval_source("<first>", "_import(\"./stage\");")
+        .unwrap_err();
+    assert_eq!(failed.kind, TrapKind::Panic);
+    fs::write(&stage, staging).unwrap();
+    engine
+        .eval_source(
+            "<retry>",
+            r#"
+            let module = _import("./stage");
+            let dep = _import("./dep");
+            _promise(module.installed);
+            dep.allow(module.T);
+            _promise(_implements(trait=module.T, nature=dep.N));
+            "#,
+        )
+        .unwrap();
+    assert_eq!(io.borrow().stdout, "dependency\n");
+    for src in [
+        "impl module.T for dep.N {}",
+        "_exclude(trait=module.T, on=string);",
+        "dep.register(trait=module.T, on=dep.N, impl=_interface_of(module.T)(dep.N)());",
+        "_invoke(self=dep.register, params={trait=module.T, on=dep.N, impl=_interface_of(module.T)(dep.N)()});",
+    ] {
+        let error = engine.eval_source("<foreign>", src).unwrap_err();
+        assert!(error.message.contains("requires ownership"), "{error:?}");
+    }
+    fs::write(
+        dir.join("foreign.chirp"),
+        r#"let t = _import("./stage").T; _seal_trait(t);"#,
+    )
+    .unwrap();
+    let error = engine
+        .eval_source("<foreign seal>", "_import(\"./foreign\");")
+        .unwrap_err();
+    assert!(error.message.contains("trait owner or entry module"));
+    engine
+        .eval_source("<entry seal>", "_seal_trait(module.T);")
+        .unwrap();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn declaration_modifiers_validate_targets_before_binding() {
+    let io = Rc::new(RefCell::new(CapturedIo::new()));
+    let mut engine = Engine::new(EngineConfig::default(), io.clone()).unwrap();
+    engine
+        .eval_source(
+            "<entry>",
+            r#"
+            let final reserved = 1;
+            let a = 7;
+            let preserve() => a;
+            let a = a + 1;
+            let final {n = mut count: int} = {n=0};
+            count = 2;
+            _print([preserve(), a, count]);
+            "#,
+        )
+        .unwrap();
+    let error = engine
+        .eval_source("<destructure>", "let {a, b = reserved} = {a=99, b=0};")
+        .unwrap_err();
+    assert!(error.message.contains("final"));
+    engine.eval_source("<after>", "_print(a);").unwrap();
+    assert_eq!(io.borrow().stdout, "[7, 8, 2]\n8\n");
+    for src in [
+        "let f(reserved) => reserved;",
+        "let f() { let reserved = 42; } f();",
+        "let f() { let pub local = 1; }",
+        "let pub {a = mut n: int} = {a=1};",
+    ] {
+        engine.eval_source("<invalid>", src).unwrap_err();
+    }
+}

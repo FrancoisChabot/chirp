@@ -113,7 +113,8 @@
 <spread-tail> ::= <trailing-comma> | "," <fields> <trailing-comma>
 <expressions> ::= <expression> | <expression> "," <expressions>
 <fields> ::= <field> | <field> "," <fields>
-<field> ::= IDENT "=" <expression>
+<field> ::= <argument-label> "=" <expression>
+<argument-label> ::= IDENT | "trait" | "impl"
 <trailing-comma> ::= ε | ","
 
 <braced-literal> ::= "{" "}" | "{" <expressions> <trailing-comma> "}"
@@ -133,7 +134,7 @@
 <impl-statement> ::= "impl" <disjunction> "for" <disjunction> "{" <opt-impl-entries> "}"
 <opt-impl-entries> ::= ε | <impl-entries> <trailing-comma>
 <impl-entries> ::= <impl-entry> | <impl-entry> "," <impl-entries>
-<impl-entry> ::= IDENT "=" <expression>
+<impl-entry> ::= <field>
                | IDENT <parameter-list> <opt-result-constraint> <fn-body>
 <shape-expression> ::= "has" "{" "}" | "has" "{" <shape-fields> <record-tail> "}"
 <tuple-literal>          ::= "[" <tuple-items> "]"

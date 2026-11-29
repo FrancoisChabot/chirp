@@ -2,13 +2,14 @@ pub mod analysis;
 pub mod call;
 pub mod env;
 pub mod exec;
+pub(crate) mod modules;
 pub mod sets;
 pub mod stability;
 pub mod warnings;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::HashSet;
+
 use std::rc::Rc;
 
 use crate::diag::{Span, StackFrame, Trap};
@@ -77,10 +78,7 @@ pub struct Evaluator {
     pub next_mint_id: u64,
     pub next_origin_id: u64,
     pub next_module_id: u32,
-    pub in_boot_mode: bool,
-    pub loaded_modules: HashMap<PathBuf, Value>,
-    pub loading_modules: HashSet<PathBuf>,
-    pub current_dir: Vec<PathBuf>,
+    pub(crate) modules: modules::Modules,
 
     /// Cached struct-definition returned by `_mint_finite(n)` (`{ nature: _nature, values: _list }`).
     pub mint_finite_result_def: Option<Rc<StructDef>>,
@@ -118,10 +116,7 @@ impl Evaluator {
             next_mint_id: 1,
             next_origin_id: 1,
             next_module_id: 0,
-            in_boot_mode: false,
-            loaded_modules: HashMap::new(),
-            loading_modules: HashSet::new(),
-            current_dir: Vec::new(),
+            modules: modules::Modules::default(),
             mint_finite_result_def: None,
             belongs_depth: 0,
             pure_eval_depth: 0,
@@ -505,9 +500,16 @@ impl Evaluator {
         }
     }
 
-    pub fn mint_finite(&mut self, count: usize) -> (Rc<FiniteNature>, Vec<Value>) {
+    pub fn mint_finite(
+        &mut self,
+        count: usize,
+        span: Option<Span>,
+    ) -> (Rc<FiniteNature>, Vec<Value>) {
         let id = MintId(self.next_mint_id);
         self.next_mint_id += 1;
+        self.modules
+            .finite_owners
+            .insert(id, self.modules.owner_at(span));
         let nat = Rc::new(FiniteNature { id, count });
         let values = (0..count)
             .map(|index| {
@@ -541,7 +543,8 @@ impl Evaluator {
     }
 
     pub fn eval_module(&mut self, module: &ast::Module) -> EvalResult {
-        analysis::validate_module_control_flow(module, self.in_boot_mode).map_err(Signal::Trap)?;
+        analysis::validate_module_control_flow(module, self.modules.is_boot_module(module.id))
+            .map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
         for stmt in &module.entries {
             warnings::check_stmt_warnings(self, stmt);
@@ -550,9 +553,12 @@ impl Evaluator {
         Ok(last)
     }
 
-    pub fn mint_origin(&mut self) -> OriginId {
+    pub fn mint_origin(&mut self, span: Option<Span>) -> OriginId {
         let id = OriginId::Minted(self.next_origin_id);
         self.next_origin_id += 1;
+        self.modules
+            .minted_owners
+            .insert(id, self.modules.owner_at(span));
         id
     }
 
@@ -566,7 +572,7 @@ impl Evaluator {
             origin_val,
             &crate::boot::intrinsics::fresh_origin_sentinel(),
         ) {
-            Ok(self.mint_origin())
+            Ok(self.mint_origin(span))
         } else if let Value::Origin(oid) = origin_val {
             Ok(*oid)
         } else {
@@ -698,7 +704,7 @@ impl Evaluator {
                         span,
                     ));
                 }
-                self.mint_origin()
+                self.mint_origin(span)
             }
         };
         let param_order = match order_val {
@@ -766,7 +772,7 @@ impl Evaluator {
                         span,
                     ));
                 }
-                self.mint_origin()
+                self.mint_origin(span)
             }
         };
         Ok(Rc::new(EnumDef { origin, symbols }))
@@ -826,7 +832,7 @@ impl Evaluator {
                         span,
                     ));
                 }
-                self.mint_origin()
+                self.mint_origin(span)
             }
         };
         Ok(Rc::new(Trait {
@@ -926,6 +932,7 @@ impl Evaluator {
                 span,
             ));
         }
+        self.check_registry_authority(tr, nat, span)?;
         if self.registry.implements(tr, nat) {
             return Err(self.trap_error(
                 format!(
@@ -955,6 +962,7 @@ impl Evaluator {
                 span,
             ));
         }
+        self.check_registry_authority(tr, nat, span)?;
         if self.registry.is_excluded(tr, nat) {
             return Err(self.trap_error(
                 format!(

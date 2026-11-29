@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use crate::diag::{Span, Trap};
 use crate::model::Value;
@@ -25,6 +26,7 @@ pub struct BelongingFact {
 struct Scope {
     bindings: HashMap<String, Binding>,
     facts: Vec<BelongingFact>,
+    inherited_finals: Rc<BTreeSet<String>>,
 }
 
 /// Lexical scope stack with isolated invocation frames.
@@ -50,6 +52,30 @@ impl Env {
 
     pub fn push_frame(&mut self) {
         self.frames.push(vec![Scope::default()]);
+    }
+
+    pub fn push_lexical_frame(&mut self, finals: Rc<BTreeSet<String>>) {
+        self.frames.push(vec![Scope {
+            inherited_finals: finals,
+            ..Scope::default()
+        }]);
+    }
+
+    pub fn lexical_finals(&self) -> Rc<BTreeSet<String>> {
+        let mut finals = BTreeSet::new();
+        if let Some(frame) = self.frames.last() {
+            for scope in frame {
+                finals.extend(scope.inherited_finals.iter().cloned());
+                finals.extend(
+                    scope
+                        .bindings
+                        .iter()
+                        .filter(|(_, b)| b.is_final)
+                        .map(|(name, _)| name.clone()),
+                );
+            }
+        }
+        Rc::new(finals)
     }
 
     pub fn pop_frame(&mut self) {
@@ -102,22 +128,17 @@ impl Env {
 
     /// Checks whether `name` is currently `final` in the active frame or globals.
     pub fn is_final_in_scope(&self, name: &str) -> bool {
-        if let Some(frame) = self.frames.last() {
-            for scope in frame.iter().rev() {
-                if let Some(b) = scope.bindings.get(name) {
-                    if b.is_final {
-                        return true;
-                    }
-                }
-            }
-        }
-        self.globals.get(name).is_some_and(|b| b.is_final)
+        self.frames.last().is_some_and(|frame| {
+            frame.iter().any(|scope| {
+                scope.inherited_finals.contains(name)
+                    || scope.bindings.get(name).is_some_and(|b| b.is_final)
+            })
+        }) || self.globals.get(name).is_some_and(|b| b.is_final)
     }
 
-    pub fn declare(
-        &mut self,
-        name: String,
-        binding: Binding,
+    pub fn check_declaration(
+        &self,
+        name: &str,
         in_boot_mode: bool,
         span: Option<Span>,
     ) -> Result<(), Trap> {
@@ -133,12 +154,18 @@ impl Env {
                 span,
             ));
         }
-        let frame = self
-            .frames
-            .last_mut()
-            .expect("Env always has an active frame");
-        let scope = frame.last_mut().expect("frame always has a block scope");
-        scope.bindings.insert(name, binding);
+        Ok(())
+    }
+
+    pub fn declare(
+        &mut self,
+        name: String,
+        binding: Binding,
+        in_boot_mode: bool,
+        span: Option<Span>,
+    ) -> Result<(), Trap> {
+        self.check_declaration(&name, in_boot_mode, span)?;
+        self.declare_internal(name, binding);
         Ok(())
     }
 
@@ -199,19 +226,21 @@ impl Env {
         Err(Trap::error(format!("undefined binding `{name}`"), span))
     }
 
-    /// Returns all public bindings from the bottom-most scope of the current frame.
+    /// Returns public bindings from the root scope of the active module.
     pub fn current_module_pub_bindings(&self) -> HashMap<String, Binding> {
-        let mut out = HashMap::new();
-        if let Some(frame) = self.frames.last() {
-            if let Some(root) = frame.first() {
-                for (k, v) in &root.bindings {
-                    if v.is_pub {
-                        out.insert(k.clone(), v.clone());
-                    }
-                }
-            }
-        }
-        out
+        Self::public_bindings(self.frames.last().and_then(|frame| frame.first()))
+    }
+
+    pub(crate) fn bootstrap_pub_bindings(&self) -> HashMap<String, Binding> {
+        Self::public_bindings(self.frames.first().and_then(|frame| frame.first()))
+    }
+
+    fn public_bindings(root: Option<&Scope>) -> HashMap<String, Binding> {
+        root.into_iter()
+            .flat_map(|scope| scope.bindings.iter())
+            .filter(|(_, binding)| binding.is_pub)
+            .map(|(name, binding)| (name.clone(), binding.clone()))
+            .collect()
     }
 
     /// Promotes public bindings from the bottom-most scope of the current frame into `globals`.

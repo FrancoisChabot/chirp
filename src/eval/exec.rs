@@ -80,8 +80,12 @@ impl Evaluator {
                     is_final: modifiers.is_final,
                     is_pub: modifiers.is_pub,
                 };
-                self.env
-                    .declare(name.clone(), binding, self.in_boot_mode, Some(stmt.span))?;
+                self.env.declare(
+                    name.clone(),
+                    binding,
+                    self.modules.is_boot_site(Some(stmt.span)),
+                    Some(stmt.span),
+                )?;
                 Ok(Completion::NoValue)
             }
             StmtKind::LetDestructure {
@@ -163,9 +167,12 @@ impl Evaluator {
                         ));
                     }
                 }
-                // 5. Validate and bind each item in source order.
-                for ((item, explicit_constraint), item_val) in
-                    items.iter().zip(constraints.into_iter()).zip(extracted.into_iter())
+                // 5. Validate every target before introducing any of them.
+                let mut bindings = Vec::with_capacity(items.len());
+                for ((item, explicit_constraint), item_val) in items
+                    .iter()
+                    .zip(constraints.into_iter())
+                    .zip(extracted.into_iter())
                 {
                     let final_constraint = if let Some(c) = explicit_constraint {
                         let is_transient =
@@ -206,12 +213,15 @@ impl Evaluator {
                         is_final: modifiers.is_final,
                         is_pub: modifiers.is_pub,
                     };
-                    self.env.declare(
-                        item.local.clone(),
-                        binding,
-                        self.in_boot_mode,
+                    self.env.check_declaration(
+                        &item.local,
+                        self.modules.is_boot_site(Some(item.span)),
                         Some(item.span),
                     )?;
+                    bindings.push((item.local.clone(), binding));
+                }
+                for (name, binding) in bindings {
+                    self.env.declare_internal(name, binding);
                 }
                 Ok(Completion::NoValue)
             }
@@ -386,7 +396,7 @@ impl Evaluator {
             }
             StmtKind::Block { label, entries } => {
                 if let Some(lbl) = label {
-                    if lbl.starts_with('_') && !self.in_boot_mode {
+                    if lbl.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
                         return Err(self.trap_error(
                             format!("cannot define reserved label `#{lbl}` outside bootstrap"),
                             Some(stmt.span),
@@ -412,7 +422,7 @@ impl Evaluator {
             }
             StmtKind::While { label, cond, body } => {
                 if let Some(lbl) = label {
-                    if lbl.starts_with('_') && !self.in_boot_mode {
+                    if lbl.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
                         return Err(self.trap_error(
                             format!("cannot define reserved label `#{lbl}` outside bootstrap"),
                             Some(stmt.span),
@@ -465,14 +475,14 @@ impl Evaluator {
                 body,
             } => {
                 if let Some(lbl) = label {
-                    if lbl.starts_with('_') && !self.in_boot_mode {
+                    if lbl.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
                         return Err(self.trap_error(
                             format!("cannot define reserved label `#{lbl}` outside bootstrap"),
                             Some(stmt.span),
                         ));
                     }
                 }
-                if var.starts_with('_') && !self.in_boot_mode {
+                if var.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
                     return Err(self.trap_error(
                         format!("cannot define reserved underscore-prefixed loop variable `{var}` outside bootstrap"),
                         Some(stmt.span),
@@ -585,6 +595,7 @@ impl Evaluator {
                 Some(imp.target_expr.span),
             ));
         };
+        self.check_registry_authority(&tr, &nat, Some(span))?;
         let iface = self.resolve_interface(&tr, &nat, Some(span))?;
         let mut fields = BTreeMap::new();
         for entry in &imp.entries {
@@ -602,6 +613,11 @@ impl Evaluator {
     }
 
     fn eval_trait_def_expr(&mut self, td: &ast::TraitDef, span: Span) -> EvalResult {
+        self.env.check_declaration(
+            &td.self_param,
+            self.modules.is_boot_site(Some(span)),
+            Some(span),
+        )?;
         let captures = self.capture_vars(&td.free_vars, span)?;
         let mut field_map = BTreeMap::new();
         field_map.insert(td.self_param.clone(), Value::Nature(Nature::Nature));
@@ -627,6 +643,7 @@ impl Evaluator {
             param_order: vec![td.self_param.clone()],
             param_names: vec![td.self_param.clone()],
             captures,
+            lexical_finals: self.env.lexical_finals(),
             result_constraint: None,
             body,
         });
@@ -1027,6 +1044,7 @@ impl Evaluator {
             origin: clause.origin,
             param_space,
             captures,
+            lexical_finals: self.env.lexical_finals(),
             expr: Rc::new((*clause.expr).clone()),
         }))
     }
@@ -1464,7 +1482,7 @@ impl Evaluator {
         span: Span,
     ) -> EvalResult {
         if let Some(lbl) = label {
-            if lbl.starts_with('_') && !self.in_boot_mode {
+            if lbl.starts_with('_') && !self.modules.is_boot_site(Some(span)) {
                 return Err(self.trap_error(
                     format!("cannot define reserved label `#{lbl}` outside bootstrap"),
                     Some(span),
@@ -2058,6 +2076,11 @@ impl Evaluator {
         // 0. Static entry classification.
         let mut kinds = Vec::with_capacity(entries.len());
         for entry in entries {
+            self.env.check_declaration(
+                &entry.name,
+                self.modules.is_boot_site(Some(entry.span)),
+                Some(entry.span),
+            )?;
             let kind = match &entry.value.kind {
                 ExprKind::StructDef { .. } => {
                     if entry.constraint.is_some() {
@@ -2133,7 +2156,7 @@ impl Evaluator {
         }
 
         // Push fresh inner frame containing captured outer bindings and minted knots (shadowing outer names).
-        self.env.push_frame();
+        self.env.push_lexical_frame(self.env.lexical_finals());
         for (cname, cval) in captures.iter() {
             let constraint = self
                 .env
@@ -2377,6 +2400,11 @@ impl Evaluator {
         let mut defaults_map = BTreeMap::new();
         let mut param_names = Vec::with_capacity(params.len());
         for p in params {
+            self.env.check_declaration(
+                &p.name,
+                self.modules.is_boot_site(Some(p.span)),
+                Some(p.span),
+            )?;
             if field_map.contains_key(&p.name) {
                 return Err(self.trap_error(
                     format!("duplicate parameter `{}` in lambda", p.name),
@@ -2440,6 +2468,7 @@ impl Evaluator {
             param_order,
             param_names,
             captures,
+            lexical_finals: self.env.lexical_finals(),
             result_constraint: evaluated_result_constraint,
             body: Rc::new(body.clone()),
         });

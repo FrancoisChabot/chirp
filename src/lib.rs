@@ -5,7 +5,6 @@ pub mod model;
 pub mod syntax;
 
 use std::cell::RefCell;
-use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -163,6 +162,8 @@ pub struct EngineConfig {
     pub proof_budget: usize,
     pub max_call_depth: usize,
     pub search_paths: Vec<PathBuf>,
+    pub library_root: PathBuf,
+    pub entry_base_dir: Option<PathBuf>,
     pub testing_enabled: bool,
 }
 
@@ -180,7 +181,9 @@ impl Default for EngineConfig {
             load_boot: true,
             proof_budget: 256,
             max_call_depth: 64,
-            search_paths: vec![default_lib],
+            search_paths: vec![default_lib.clone()],
+            library_root: default_lib,
+            entry_base_dir: None,
             testing_enabled: false,
         }
     }
@@ -269,6 +272,7 @@ impl Engine {
             trap,
         })?;
         let mod_id = self.evaluator.alloc_module_id();
+        self.evaluator.modules.register_snippet(file, mod_id);
         let module = parse(mod_id, &tokens).map_err(|trap| PhaseError {
             phase: RunPhase::Syntax,
             trap,
@@ -290,53 +294,13 @@ impl Engine {
     }
 
     pub fn run_file_phased(&mut self, path: &Path) -> Result<RunOutcome, PhaseError> {
-        let bytes = fs::read(path).map_err(|e| PhaseError {
-            phase: RunPhase::Load,
-            trap: Trap::error(format!("could not read {}: {e}", path.display()), None),
-        })?;
-        let src = String::from_utf8(bytes).map_err(|e| PhaseError {
-            phase: RunPhase::Syntax,
-            trap: Trap::error(
-                format!("invalid UTF-8 in {}: {}", path.display(), e.utf8_error()),
-                None,
-            ),
-        })?;
-        let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let pushed_dir = if let Some(parent) = canon.parent() {
-            self.evaluator.current_dir.push(parent.to_path_buf());
-            true
-        } else {
-            false
-        };
-        let file = self
-            .evaluator
-            .sources
-            .add_file(path.display().to_string(), Some(canon), &src);
-        let res = (|| {
-            let tokens = lex(file, &src).map_err(|trap| PhaseError {
-                phase: RunPhase::Syntax,
-                trap,
-            })?;
-            let mod_id = self.evaluator.alloc_module_id();
-            let module = parse(mod_id, &tokens).map_err(|trap| PhaseError {
-                phase: RunPhase::Syntax,
-                trap,
-            })?;
-            match self.evaluator.eval_module(&module) {
-                Ok(Completion::Value(v)) => Ok(RunOutcome {
-                    last_value: Some(v.to_string()),
-                }),
-                Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
-                Err(sig) => Err(PhaseError {
-                    phase: RunPhase::Eval,
-                    trap: self.evaluator.finish_trap(sig),
-                }),
-            }
-        })();
-        if pushed_dir {
-            self.evaluator.current_dir.pop();
-        }
-        res
+        let completion = self.evaluator.run_entry_file(path)?;
+        Ok(RunOutcome {
+            last_value: match completion {
+                Completion::Value(v) => Some(v.to_string()),
+                Completion::NoValue => None,
+            },
+        })
     }
 
     pub fn run_file(&mut self, path: &Path) -> Result<RunOutcome, Trap> {
