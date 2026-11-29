@@ -41,8 +41,8 @@ impl SourceFile {
     pub fn new(name: impl Into<String>, path: Option<PathBuf>, src: impl Into<String>) -> Self {
         let src = src.into();
         let mut line_starts = vec![0];
-        for (idx, b) in src.bytes().enumerate() {
-            if b == b'\n' {
+        for (idx, byte) in src.bytes().enumerate() {
+            if byte == b'\n' || (byte == b'\r' && src.as_bytes().get(idx + 1) != Some(&b'\n')) {
                 line_starts.push(idx + 1);
             }
         }
@@ -73,13 +73,14 @@ impl SourceFile {
             return "";
         }
         let start = self.line_starts[line - 1];
-        let end = if line < self.line_starts.len() {
-            self.line_starts[line].saturating_sub(1)
-        } else {
-            self.src.len()
-        };
-        let s = &self.src[start..end.max(start)];
-        s.strip_suffix('\r').unwrap_or(s)
+        let end = self
+            .line_starts
+            .get(line)
+            .copied()
+            .unwrap_or(self.src.len());
+        let text = &self.src[start..end];
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        text.strip_suffix('\r').unwrap_or(text)
     }
 }
 

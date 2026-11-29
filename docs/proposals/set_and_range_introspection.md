@@ -13,7 +13,7 @@ Expose `_describe_range(pos r: _range)`. It yields a plain record with exactly t
 | `a..b` | inclusive a | exclusive b |
 | `a..=b` | inclusive a | inclusive b |
 | `<b` or `<=b` | absent | exclusive or inclusive b respectively |
-| `>a` or `>=a` | exclusive or inclusive a respectively |
+| `>a` or `>=a` | exclusive or inclusive a respectively | absent |
 
 For example, the descriptor for `4..2` retains 4 and 2 even though the range is empty. The descriptor for `==4` is unavailable because that expression constructs an enumerated set. A consumer can first test the descriptor against a shape and then read fields known to be present.
 

@@ -87,6 +87,24 @@ fn lexer_handles_in_fallback_and_longest_match() {
 }
 
 #[test]
+fn line_endings_terminate_comments_and_locate_tokens() {
+    for ending in ["\r", "\r\n", "\n"] {
+        let src = format!("// first{ending}// second{ending}let x = 1;{ending}");
+        let mut sources = SourceMap::new();
+        let id = sources.add_file("<lex>", None, &src);
+        let tokens = lex(id, &src).unwrap();
+        let file = sources.get(id).unwrap();
+        assert_eq!(file.line_col(tokens[0].span.start), (3, 1));
+        assert_eq!(file.line_col(src.len()), (4, 1));
+        assert_eq!(file.line_text(1), "// first");
+        assert_eq!(file.line_text(2), "// second");
+        assert_eq!(file.line_text(3), "let x = 1;");
+        assert_eq!(file.line_text(4), "");
+        assert_eq!(parse(ModuleId(0), &tokens).unwrap().entries.len(), 1);
+    }
+}
+
+#[test]
 fn disjunction_and_comparison_precedence_and_non_associativity() {
     let m = parse_src(
         r#"

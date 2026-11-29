@@ -279,7 +279,7 @@ impl<'a> Lexer<'a> {
             if self.starts_with("//") {
                 self.pos += 2;
                 while let Some(c) = self.bump_char() {
-                    if c == '\n' {
+                    if matches!(c, '\r' | '\n') {
                         break;
                     }
                 }
