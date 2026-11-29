@@ -22,7 +22,8 @@ Retire both the per-arity `_tuple(n)` *nature* family and the separate undocumen
 
 - Every sequence literal `[v0, …, v_{n-1}]` (including `[]`) is a *value* of *nature* `_seq`.
 - **Sameness:** Two `_seq` *values* are the *same* if and only if they have the same length and their elements at each index are pairwise the *same*.
-- **Indexing:** `_seq` has a single built-in `_Indexable` *implementation* (replacing both tuple and list indexing implementations).
+- **Indexing:** `_seq` has a single built-in `_Indexable` *implementation* (replacing both tuple and list indexing implementations) where `can_index(self, index)` holds if and only if `index ∈ int && 0 <= index && index < _seq_len(self)`. Consequently, negative or out-of-bounds indices yield `false` from `can_index` and raise an **error** on `seq[i]` under [Evaluating dereference and indexing](../spec/02_exec_model.md#evaluating-dereference-and-indexing).
+- **Indexed path updates (`xs[i] = v`):** [Path assignment](../spec/02_exec_model.md#path-assignment-and-compound-assignment) extends to allow `[idx]` path segments on `_seq` *values* rooted at a `mut` *binding*: validate `can_index`, reconstruct a new `_seq` with element `idx` replaced bottom-up, and re-validate the root *binding*'s *constraint* (preserving value-oriented mutation with no aliasing).
 - **Bootstrap migration:** Migrate `_mint_finite`'s result struct from `values: _list` to `values: _seq` (optionally with invariant `| values ∈ _seq_of(nature)`).
 - **Fixed-arity positional constraints (`has [...]`):** `has [C0, …, C_{k-1}]` tests that a *value* has *nature* `_seq`, has length `k`, and satisfies `v[i] ∈ Ci` left-to-right.
 - **Compiled representation:** Because Static Chirp selects layout from *constraints* rather than *natures*, a binding constrained to `has [int, string]` can compile to a flat unboxed 2-field struct without a runtime length field, `has [u8, u8, u8, u8]` to a fixed array, a bounded-length sequence (e.g. length `3..=4`) to an inline small-array, and an unbounded `_seq_of(u8)` to a dynamic array or slice.
@@ -39,10 +40,9 @@ Introduce a built-in *pure* *value producer* `_seq_of(elem: _Set)` in bootstrap 
 
 ## Open questions
 
-- **Core sequence operations:** What is the minimal bootstrap primitive set on `_seq` (e.g., `_seq_len`, append/concatenation, element replacement, slicing) versus standard-library helpers (`std/seq` / `std/vec`)?
+- **Core sequence operations:** What is the minimal bootstrap primitive set on `_seq` (e.g., `_seq_len`, append/concatenation, slicing) versus standard-library helpers (`std/seq` / `std/vec`), and how does sequence slicing share the range introspection model with `std/string`'s `slice_range`?
 - **Length constraints:** Beyond predicate sets (`{ s: _seq_of(int) | _seq_len(s) ∈ 3..=4 }`), should length-bounded sequence constraints have dedicated constructor or surface syntax so Static Chirp can recognize fixed/bounded lengths easily?
-- **Indexing and slicing:** What is the exact behavior of `seq[i]` (negative or out-of-bounds indices as **error** vs. `can_index` returning `false`), and how does sequence slicing share the range introspection model with `std/string`'s `slice_range`?
-- **Update ergonomics:** How should element updates (`xs[i] = v`) and appends (`push` / `pop` / concatenation) integrate with [Value-Oriented State Updates](../spec/03_core_language.md#record-struct-and-enum-destructuring) under Chirp's value-oriented mutation model?
+- **Extensible indexed updates:** Beyond built-in `_seq` support for `xs[i] = v`, should user-defined *natures* be able to opt into indexed path updates via a trait, and what ergonomic helpers (`push` / `pop` / concatenation) should live in `std`?
 
 ## Dependencies
 

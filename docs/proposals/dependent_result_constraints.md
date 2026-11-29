@@ -12,7 +12,7 @@ Under [Forming and invoking a result-constrained lambda](../spec/02_exec_model.m
 Consequently, polymorphic *callables* cannot express return *constraints* that depend on a parameter *value* (such as a passed *nature* or *set*):
 
 - `let keep(T: _nature, x | x ∈ T) => x;` cannot declare `: T` as its result *constraint*.
-- A generic factory or identity *signature* like `fn((T: _nature, x: T) -> T)` or `fn((it: Iter) -> @it)` cannot be written directly.
+- A generic factory or identity *signature* like `fn((T: _nature, x | x ∈ T) -> T)` or `fn((it: Iter) -> @it)` cannot be written directly.
 - Currently, callers of polymorphic functions must rely entirely on the analyzer's unannotated *result_space* or lose the correlation between input and output *constraints* across higher-order *signatures*.
 
 ## Goals
@@ -22,15 +22,18 @@ Consequently, polymorphic *callables* cannot express return *constraints* that d
 
 ## Proposed direction
 
+- **Two-case result *constraint* (mirroring *shapes*):** Represent an optional *result constraint* on *signatures* and *computations* as either:
+  - **Fixed (`Set`):** When `R` references no declared parameter identifier, evaluate `R` once at formation time in the surrounding scope and store the resulting *set* *value*. This preserves 100% of existing formation behavior ([02_exec_model.md](../spec/02_exec_model.md#forming-and-invoking-a-result-constrained-lambda)), structural *signature* *sameness* (`fn((x: int) -> int) == fn((x: int) -> int)` remains `true`), and `_make_signature(input, result, order=[])` compatibility.
+  - **Dependent (`Computation`):** When `R` references one or more declared parameters, form `R` as a *pure* *computation* over the *input shape* that MUST yield a `_Set` on normal completion. *Signature* *sameness* compares dependent `R` by *computation* *sameness* (origin and components), mirroring how *shapes* handle optional *whole-record predicates* ([01_data_model.md](../spec/01_data_model.md#shapes)). A fixed `R` and a dependent `R` are never the *same* *signature* (though they may be *coextensive*).
+- **Evaluation timing:** Dependent `R` MUST be *pure* and is evaluated **after** the body completes normally (in `R_return`), testing `yielded_value ∈ R(args)` in `R_return` (matching [02_exec_model.md](../spec/02_exec_model.md#effectful-invocations-and-captures-across-registry-states)). If the body diverges or **panics**, `R` does not run; if `R(args)` diverges, **panics**, or yields a non-`_Set`, that outcome propagates.
 - **Computations carry a *signature* as a component:** Unify the declared interface of a *computation* (`input_shape`, `param_order`, and optional `result_constraint`) into a single *signature* component stored on every *computation* (using a procedure *signature* when `: R` is omitted), kept alongside `param_defaults` and distinct from the analyzer's inferred `result_space`.
-- **Single dependent-result mechanism:** Extending *signatures* to allow a parameter-dependent `-> R` automatically extends lambdas, named functions, and *recursive groups* (`mutual { ... }`): Phase 1 forms each `_lambda` knot's *signature* without executing its body, and Phase 3's `base_sig` is the *computation*'s own *signature*.
+- **Single dependent-result mechanism:** Extending *signatures* with the fixed/dependent `result_constraint` automatically extends lambdas, named functions, and *recursive groups* (`mutual { ... }`): Phase 1 forms each `_lambda` knot's *signature* without executing its body, Phase 3's `base_sig` is the *computation*'s own *signature*, and when a `_lambda` knot has both defaults and a dependent `: R` referencing defaulted parameters, Phase 3's `req_sig` curries `R` by binding those omitted parameters to their defaults.
+- **Constructive API:** Keep `_make_signature(input, result, order=[])` unchanged for fixed `_Set` results, and expose dependent *signature* construction via an additive parameter or constructor (e.g., `result_fn` or `_make_dependent_signature`).
 
 ## Open questions
 
-- **Evaluation timing and *purity*:** When a result *constraint* `R` references parameters, `R` must be evaluated per *invocation* (after argument completion and before or after body execution). Must dependent result expressions be *pure* (and registry-stable), and what happens if evaluating `R` itself diverges or **panics**?
-- **Interaction with `result_space`:** For a *signature* `fn((T: _nature, x: T) -> T)` or a dependent lambda, how does `result_space(P)` over an argument *subset* `P` relate to evaluating `R` over `P` (e.g., unioning or computing a conservative *value-range* over `P`)?
-- **Representation and *sameness* of *signatures*:** If *signatures* support parameter-dependent `-> R`, `R` can no longer be a single pre-evaluated *set* *value*—it becomes a *computation* over the *input shape* (analogous to a *shape*'s *whole-record predicate*). How does that affect `_make_signature` (which also accepts `order: _seq_of(_label) = []` under [Explicit Positional Arguments](explicit_positional_arguments.md#static-checking-and-constructive-apis)), *signature* *sameness* (by origin and components vs. fixed *set*), and compatibility with non-dependent *signatures*?
-- **Defaulted parameters in `mutual { ... }` `req_sig`:** When a `_lambda` knot has both defaults and a dependent `: R` that references a defaulted parameter `x`, should Phase 3's synthesized `req_sig` substitute `x`'s default into `R`, or only omit defaulted parameters that `R` does not reference?
+- **`result_space(P)` bounding over non-singleton `P`:** For a singleton argument *set* `{args}`, `R(args)` yields the exact dependent *constraint*; for a general *subset* `P`, specify when implementations MAY approximate with `_any` vs. any minimum bounding rules (e.g., constant-folding or unioning over finite `P`).
+- **Dependent *signature* belonging proof floor:** Beyond recognizing identical dependent `R` *computations* (and fixed-vs-fixed inclusion under [Dynamic Runtime Proofs](dynamic_runtime_proofs.md)), what minimum proof floor—if any—should Dynamic Chirp require for dependent *signatures*?
 - **Static Chirp checking:** What proof obligations apply when verifying a dependent result *constraint* in Static Chirp, especially when `R` depends on a *nature* or *set* parameter `T`?
 
 ## Dependencies
