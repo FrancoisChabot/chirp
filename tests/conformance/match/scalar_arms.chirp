@@ -65,11 +65,11 @@ _expect(out == "lparen");
 
 // Parenthesized arrow-bodied lambda selector and signature selector containing `->`.
 let make_inc() => fn(x: int) => x + 1;
-let f_sig = sig(x: int -> int);
+let f_sig = fn((x: int) -> int);
 let match_callable(v): string match (v) {
     (fn(x: int) => x + 1) -> "different_origin",
     make_inc()            -> "inc",
-    sig(x: int -> int)    -> "sig_val",
+    fn((x: int) -> int)    -> "sig_val",
     _any                  => "other",
 }
 _expect(match_callable(make_inc()) == "inc");

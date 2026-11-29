@@ -26,7 +26,7 @@ Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div
 
 ## Callables, signatures, and constructors
 
-Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(sig())`).
+Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(fn(()))`).
 
 ## Predefined constraints and predicates
 

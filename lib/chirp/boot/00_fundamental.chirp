@@ -143,7 +143,7 @@ let pub final _Callable = _import(key="traits.callable", format="__chirp_boot");
 // Signature constructors and signature nature.
 let pub _make_signature = _import(key="compute.make_signature", format="__chirp_boot");
 let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
-let pub final _signature = _nature_of(sig());
+let pub final _signature = _nature_of(fn(()));
 
 // ------------------ Order and arithmetic protocols ------------------ //
 
@@ -152,7 +152,7 @@ let char_le = _import(key="math.char_le", format="__chirp_boot");
 let string_le = _import(key="math.string_le", format="__chirp_boot");
 
 let pub _Orderable = _make_trait(fn(Self: _nature) => struct {
-    le: predicates ∩ sig(left: Self, right: Self -> {true, false}),
+    le: predicates ∩ fn((left: Self, right: Self) -> {true, false}),
 });
 
 _implement(
@@ -191,36 +191,36 @@ let int_neg = _import(key="math.int_neg", format="__chirp_boot");
 let pub _Add = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     add:        _pure_fn ∩ _Callable,
-    | add ∈ sig(self: Self, rhs: rhs_domain -> _any)
+    | add ∈ fn((self: Self, rhs: rhs_domain) -> _any)
 });
 
 let pub _Sub = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     sub:        _pure_fn ∩ _Callable,
-    | sub ∈ sig(self: Self, rhs: rhs_domain -> _any)
+    | sub ∈ fn((self: Self, rhs: rhs_domain) -> _any)
 });
 
 let pub _Mul = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     mul:        _pure_fn ∩ _Callable,
-    | mul ∈ sig(self: Self, rhs: rhs_domain -> _any)
+    | mul ∈ fn((self: Self, rhs: rhs_domain) -> _any)
 });
 
 let pub _Div = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     div:        _pure_fn ∩ _Callable,
-    | div ∈ sig(self: Self, rhs: rhs_domain -> _any)
+    | div ∈ fn((self: Self, rhs: rhs_domain) -> _any)
 });
 
 let pub _Rem = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     rem:        _pure_fn ∩ _Callable,
-    | rem ∈ sig(self: Self, rhs: rhs_domain -> _any)
+    | rem ∈ fn((self: Self, rhs: rhs_domain) -> _any)
 });
 
 let pub _Neg = _make_trait(fn(Self: _nature) => struct {
     neg: _pure_fn ∩ _Callable,
-    | neg ∈ sig(self: Self -> _any)
+    | neg ∈ fn((self: Self) -> _any)
 });
 
 _implement(
@@ -286,15 +286,15 @@ register(key="traits.neg", value=_Neg);
 // ------------------ Dereference and indexing protocols ------------------ //
 
 let pub _Dereferenceable = _make_trait(fn(Self: _nature) => struct {
-    can_deref: predicates ∩ sig(self: Self -> {true, false}),
+    can_deref: predicates ∩ fn((self: Self) -> {true, false}),
     deref:     _pure_fn ∩ _Callable,
-    | deref ∈ sig(self: { x: Self | can_deref(self=x) } -> _any)
+    | deref ∈ fn((self: { x: Self | can_deref(self=x) }) -> _any)
 });
 
 let pub _Indexable = _make_trait(fn(Self: _nature) => struct {
-    can_index: predicates ∩ sig(self: Self, index -> {true, false}),
+    can_index: predicates ∩ fn((self: Self, index) -> {true, false}),
     index:     _pure_fn ∩ _Callable,
-    | index ∈ sig(self: Self, index | can_index(self=self, index=index) -> _any)
+    | index ∈ fn((self: Self, index | can_index(self=self, index=index)) -> _any)
 });
 
 register(key="traits.dereferenceable", value=_Dereferenceable);

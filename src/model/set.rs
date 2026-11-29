@@ -67,7 +67,7 @@ impl Shape {
 #[derive(Debug, Clone)]
 pub struct TupleShape(pub Vec<Value>);
 
-/// Signature set `sig(params [-> result])`.
+/// Signature set `fn((params) [-> result])`.
 #[derive(Debug, Clone)]
 pub struct Signature {
     pub input: Rc<Shape>,

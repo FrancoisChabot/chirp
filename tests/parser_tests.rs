@@ -176,17 +176,17 @@ fn parenthesized_forms_lambdas_and_signatures() {
         let pub pnamed(x: int) => x;
         let final fnamed(x: int) => x;
         let pub final pfnamed(x: int) => do { x };
-        let c0 = sig();
-        let c0r = sig(-> int);
-        let c1 = sig(v: u8 -> string);
-        let c1_trail = sig(x: int, -> int);
-        let c2 = sig(self: Self, params | params ∈ space(self));
-        let c2_r = sig(x: int | x > 0 -> int);
-        let c3 = sig(a: int -> int) ∩ sig(a: int, b: int -> int);
-        let nested = sig(x: int -> sig(y: int -> int));
+        let c0 = fn(());
+        let c0r = fn(() -> int);
+        let c1 = fn((v: u8) -> string);
+        let c1_trail = fn((x: int,) -> int);
+        let c2 = fn((self: Self, params | params ∈ space(self)));
+        let c2_r = fn((x: int | x > 0) -> int);
+        let c3 = fn((a: int) -> int) ∩ fn((a: int, b: int) -> int);
+        let nested = fn((x: int) -> fn((y: int) -> int));
         let fname = 1;
         let signal = 2;
-        let neg_sig = ~sig();
+        let neg_sig = ~fn(());
         "#,
     );
     assert_eq!(m.entries.len(), 18);
@@ -195,10 +195,10 @@ fn parenthesized_forms_lambdas_and_signatures() {
     // invalid signatures, and old lambda/callable-set syntax.
     assert_parse_fails("let mut f(x: int) => x;");
     assert_parse_fails("let f() => do {} let y = 1;");
-    assert_parse_fails("let bad = sig(->);");
-    assert_parse_fails("let bad = sig(x: int ->);");
-    assert_parse_fails("let bad = sig(| true);");
-    assert_parse_fails("let bad = sig(x: int = 0 -> int);");
+    assert_parse_fails("let bad = fn(() ->);");
+    assert_parse_fails("let bad = fn((x: int) ->);");
+    assert_parse_fails("let bad = fn((| true));");
+    assert_parse_fails("let bad = fn((x: int = 0) -> int);");
     assert_parse_fails("let old_lam = (x: int) => x;");
     assert_parse_fails("let old_sig = (x: int) -> int;");
 }
@@ -352,7 +352,7 @@ fn comparison_sets_prefix_precedence_and_grouping() {
         let sum_bound = <(a + b);
         let prod_vs_prefix = <a + b;
         let safe_div(num: int, den: int ∩ !=0) => num / den;
-        let non_neg_fn = sig(x: int -> >=0);
+        let non_neg_fn = fn((x: int) -> >=0);
         let uni = ≤10 ∪ ≥20;
         let nested = ==!=0;
         "#,
@@ -641,7 +641,7 @@ fn inline_result_constraint_parsing_and_free_vars() {
         }
         let f1 = fn(x: int): u8 ∪ {256} => x;
         let f2 = fn(x: int): {1, 2} { x };
-        let f3 = fn(x: int): sig(y: int -> int) => fn(y: int): int => x + y;
+        let f3 = fn(x: int): fn((y: int) -> int) => fn(y: int): int => x + y;
         let f4 = fn(x: int): >=0 => x;
         let f5 = fn(x: int): if (c) { int } else { string } => x;
         let f6 = fn(x: int): make_set(a=1) match (x) { {0} => 1, _any => 2 };
@@ -849,7 +849,7 @@ fn dereference_sets_and_unary_deref_parsing() {
         other => panic!("expected let idx, got {other:?}"),
     }
 
-    // Old provisional `->S` syntax must be rejected outside `sig(... -> R)`
+    // Old provisional `->S` syntax must be rejected outside `fn((...) -> R)`
     assert_parse_fails("let old = ->int;");
     assert_parse_fails("let old = ->{'a'};");
 }
@@ -982,4 +982,32 @@ fn has_keyword_and_reclaimed_shape_identifier() {
     assert_parse_fails("let r = { has = 1 };");
     assert_parse_fails("let s = shape { x: int };");
     assert_parse_fails("let t = shape [int, string];");
+}
+
+#[test]
+fn fn_signature_syntax_and_reclaimed_sig_identifier() {
+    let m = parse_src(
+        r#"
+        let s0 = fn(());
+        let s1 = fn(() -> int);
+        let s2 = fn((x: int));
+        let s3 = fn((x: int) -> int);
+        let s4 = fn((x: int, y: int | x < y) -> bool);
+        let s5 = fn((x: int) -> int ∩ !=0);
+        let s6 = fn((a: int) -> int) ∩ fn((a: int, b: int) -> int);
+        let make(): fn((x: int)) { fn(x: int) {} }
+        let l0 = fn() => 1;
+        let l1 = fn() {};
+        let l2 = fn(x: int) => x;
+        let sig = fn(x: int) => x;
+        let r = { sig = sig };
+        let m = match (s2) { fn((x: int)) -> 1, _any => 0 };
+    "#,
+    );
+    assert_eq!(m.entries.len(), 14);
+
+    assert_parse_fails("let bad = fn((x: int) ->);");
+    assert_parse_fails("let bad = fn((x: int = 0) -> int);");
+    assert_parse_fails("let bad = fn((| true) -> int);");
+    assert_parse_fails("let bad = fn((x: int -> int));");
 }

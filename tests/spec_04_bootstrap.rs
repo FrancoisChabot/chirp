@@ -24,17 +24,17 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         _print((fn(x: int) => x + 1) ∈ _Callable);
         _print(struct { a: int } ∈ _struct_nature);
         _print(int ∈ _struct_nature);
-        _print(_nature_of(sig()) == _signature);
-        _print(sig(x) == sig(x: _any));
+        _print(_nature_of(fn(())) == _signature);
+        _print(fn((x)) == fn((x: _any)));
         _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
-        _print(_make_signature(input=has { x: int }, result=int) == sig(x: int -> int));
-        _print(_make_procedure_signature(has { x: int }) == sig(x: int));
-        _print(sig());
-        _print(sig(-> int));
-        _print(sig(x: int));
-        _print(sig(x: int -> int));
-        _print(sig(x: int | x > 0 -> int));
+        _print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
+        _print(_make_procedure_signature(has { x: int }) == fn((x: int)));
+        _print(fn(()));
+        _print(fn(() -> int));
+        _print(fn((x: int)));
+        _print(fn((x: int) -> int));
+        _print(fn((x: int | x > 0) -> int));
         _print(_signature);
         "#,
     );
@@ -43,7 +43,7 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         concat!(
             "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n",
             "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
-            "sig()\nsig(-> int)\nsig(x: int)\nsig(x: int -> int)\nsig(x: int | <pred> -> int)\n_signature\n",
+            "fn(())\nfn(() -> int)\nfn((x: int))\nfn((x: int) -> int)\nfn((x: int | <pred>) -> int)\n_signature\n",
         )
     );
 
@@ -181,7 +181,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         _print(add10());
         _print(add10(x=5));
         _print(add10(7));
-        _print(add10 ∈ sig(x: u8 -> int));
+        _print(add10 ∈ fn((x: u8) -> int));
         "#,
     );
     assert_eq!(out, "true\n10\n15\n17\ntrue\n");
@@ -303,9 +303,9 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         // Tight integer range propagation through `_Add` and `_Sub`
         let add_bounded(x: 0..=10, y: 1..=2) => x + y;
         let sub_bounded(x: 10..=20, y: 1..=3) => x - y;
-        _print(add_bounded ∈ sig(x: 0..=10, y: 1..=2 -> 1..=12));
-        _print(add_bounded ∈ sig(x: 0..=10, y: 1..=2 -> 1..=11));
-        _print(sub_bounded ∈ sig(x: 10..=20, y: 1..=3 -> 7..=19));
+        _print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=12));
+        _print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=11));
+        _print(sub_bounded ∈ fn((x: 10..=20, y: 1..=3) -> 7..=19));
 
         // Heterogeneous iterator stepping (`Iter + u64 -> Iter` and `Iter - Iter -> int`)
         // plus custom `_Orderable` supporting `<`, `<=`, ranges, and ordered enumeration
@@ -356,7 +356,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
 
         // Result-space propagation through custom `_Add`
         let step_one(it: Iter) => it + 1;
-        _print(step_one ∈ sig(it: Iter -> Iter));
+        _print(step_one ∈ fn((it: Iter) -> Iter));
 
         // Ordered iteration over an enumerated set of custom `_Orderable` values
         for (it ∈ {end, start, cur}) do {
@@ -420,14 +420,14 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         let disj_ne(x: u8, y: string) => x ∈ !=y;
         let same_eq(x: {5}, y: {5}) => x ∈ ==y;
         let same_ne(x: {5}, y: {5}) => x ∈ !=y;
-        _print(disj_eq ∈ sig(x: u8, y: string -> {false}));
-        _print(disj_ne ∈ sig(x: u8, y: string -> {true}));
-        _print(same_eq ∈ sig(x: {5}, y: {5} -> {true}));
-        _print(same_ne ∈ sig(x: {5}, y: {5} -> {false}));
+        _print(disj_eq ∈ fn((x: u8, y: string) -> {false}));
+        _print(disj_ne ∈ fn((x: u8, y: string) -> {true}));
+        _print(same_eq ∈ fn((x: {5}, y: {5}) -> {true}));
+        _print(same_ne ∈ fn((x: {5}, y: {5}) -> {false}));
 
         // Flow-sensitive refinement with one-sided ranges
         let clamp_via_sets(x: int) if (x ∈ >=0 && x ∈ <256) { x } else { 0 }
-        _print(clamp_via_sets ∈ sig(x: int -> u8));
+        _print(clamp_via_sets ∈ fn((x: int) -> u8));
         "#,
     );
     assert_eq!(

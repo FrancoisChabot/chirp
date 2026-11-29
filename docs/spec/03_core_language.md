@@ -52,7 +52,7 @@ The *add trait*, *subtract trait*, *multiply trait*, *divide trait*, and *remain
 
 - An *implementation* of the *add trait* (`_Add`), *subtract trait* (`_Sub`), *multiply trait* (`_Mul`), *divide trait* (`_Div`), or *remainder trait* (`_Rem`) supplies:
   - `rhs_domain`, which MUST be a *set*.
-  - `add` (respectively `sub`, `mul`, `div`, `rem`), which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self, rhs: rhs_domain -> _any)`.
+  - `add` (respectively `sub`, `mul`, `div`, `rem`), which MUST be a *pure* *callable* that *belongs* to the *signature* `fn((self: Self, rhs: rhs_domain) -> _any)`.
 - Each *implementation* has the **obligation** that its operation (`add`, `sub`, `mul`, `div`, or `rem`) respects *sameness* in both `self` and `rhs`.
 - Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`, `lhs * rhs`, `lhs / rhs`, `lhs % rhs`):
   1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
@@ -66,7 +66,7 @@ The *add trait*, *subtract trait*, *multiply trait*, *divide trait*, and *remain
 The *negate trait* (`_Neg`) equips an implementing *nature* `Self` with unary `-`.
 
 - An *implementation* of the *negate trait* supplies:
-  - `neg`, which MUST be a *pure* *callable* that *belongs* to the *signature* `sig(self: Self -> _any)`.
+  - `neg`, which MUST be a *pure* *callable* that *belongs* to the *signature* `fn((self: Self) -> _any)`.
 - An *implementation* of `_Neg` has the **obligation** that `neg` respects *sameness* in `self`.
 - Evaluating `-expr`:
   1. Evaluate `expr` in a value context, yielding `a`.
@@ -121,7 +121,7 @@ Describe fixed slot constraints, whole-record predicate clauses, and defaults, r
   - It is a predicate that captures free outer bindings by value when the shape or struct-definition is created.
   - Within it, each declared field or slot name binds the corresponding field or member of the candidate value, regardless of declaration order, shadowing outer names.
   - The whole-record predicate has a stable origin at the declaration site and uses ordinary computation sameness.
-- `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `sig(...)` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
+- `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `fn((...) [-> R])` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
 
 ### Enums
 
@@ -278,7 +278,7 @@ let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
 
 ## Lambdas, calls, and signatures
 
-Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) body`), lambda expressions (`fn(params) body`), and signature expressions (`sig(...)`).
+Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) body`), lambda expressions (`fn(params) body`), and signature expressions (`fn((...) [-> R])`).
 
 (N.B. Draft rules relocated from the data model's Computations section, to be cleaned up:)
 
@@ -292,11 +292,11 @@ Cover capture by value, fixed parameter constraints, whole-record invariants, de
 - A parameter list may end with `| predicate` under the same scope and capture rules as a shape invariant.
 - A named call supplies arguments by name. Each parameter MUST receive at most one supplied argument, and each omitted parameter MUST have a default. A supplied argument takes precedence over its default.
 - The completed arguments undergo the field and predicate checks for [record completion](02_exec_model.md#record-completion). On success the body receives the fields of the resulting argument record as its parameter bindings.
-- A signature expression `sig(params [| p] [-> R])` constructs a *signature*:
+- A signature expression `fn((params [| p]) [-> R])` constructs a *signature*:
   1. Evaluate the parameter *constraints* once in declaration order in the surrounding scope. Each MUST yield a *set*. Parameter identifiers MUST be pairwise distinct. Parameters MUST omit defaults.
   2. Form the optional *whole-record predicate* (`| p`) under the usual *shape* capture and definition-site rules, with parameter names in scope within `p` (see [Structs, enums, and definition sites](#structs-enums-and-definition-sites)). A predicate requires at least one parameter.
   3. If `-> R` is present, evaluate `R` once in the surrounding scope. Parameter names are not in scope within `R`. `R` MUST yield a *set*. (`->` with no result expression is a syntax **error**.)
-  4. Construct the *input shape* from these fields and predicate, and construct the *signature* without looking up any *binding* (so `sig(...)` works during bootstrap before those *bindings* exist).
+  4. Construct the *input shape* from these fields and predicate, and construct the *signature* without looking up any *binding* (so `fn((...) [-> R])` works during bootstrap before those *bindings* exist).
 
 ### Single-argument calls
 
@@ -313,7 +313,7 @@ A call expression `callee(arg)` MAY omit the parameter name when supplying a sin
 > [!Note]
 > - Because target resolution uses the *callable trait* (`param_space` and `param_defaults`), single-argument calls work uniformly for lambdas, *struct-definitions* with one slot or one non-default slot (such as `box(42)`), and user-defined `_Callable` *values*.
 > - Allowing at most one unnamed argument preserves the unordered nature of *shapes*: parameter declaration order never affects call resolution.
-> - Under [Signatures](01_data_model.md#signatures), every *callable* *belonging* to a single-field *signature* such as `sig(x: int -> int)` or `sig(x: int)` either declares only `x` or declares `x` without a default alongside defaulted additional parameters (rejecting callables with multiple defaulted parameters such as `fn(x: int = 0, y: int = 0) => x + y`). Consequently, Static Chirp knows that calling a *binding* constrained to a single-field *signature* with one unnamed argument `f(arg)` unambiguously targets `x`, and must still establish that the argument and context are valid for `f`.
+> - Under [Signatures](01_data_model.md#signatures), every *callable* *belonging* to a single-field *signature* such as `fn((x: int) -> int)` or `fn((x: int))` either declares only `x` or declares `x` without a default alongside defaulted additional parameters (rejecting callables with multiple defaulted parameters such as `fn(x: int = 0, y: int = 0) => x + y`). Consequently, Static Chirp knows that calling a *binding* constrained to a single-field *signature* with one unnamed argument `f(arg)` unambiguously targets `x`, and must still establish that the argument and context are valid for `f`.
 
 ```chirp
 let square(x: int) => x * x;
@@ -322,7 +322,7 @@ let inc(x: int, step: int = 1) => x + step;
 let sum2(a: int = 0, b: int = 0) => a + b;
 let vec3   = struct { x: int = 0, y: int = 0, z: int = 0 };
 let box    = struct { value: int };
-let apply(f: sig(x: int -> int)) => f(4);
+let apply(f: fn((x: int) -> int)) => f(4);
 
 square(5);          // 25: single parameter `x`
 greet("Chirp");     // "Chirp": single parameter `name` (even though defaulted)
@@ -367,7 +367,7 @@ let calc = mutual {
     Add  = struct { left: Expr, right: Expr },
     Neg  = struct { inner: Expr },
     Expr = int ∪ Add ∪ Neg,
-    eval : sig(e: Expr -> int) = fn(e: Expr) => match (e) {
+    eval : fn((e: Expr) -> int) = fn(e: Expr) => match (e) {
         int => e,
         Add => eval(e=e.left) + eval(e=e.right),
         Neg => -eval(e=e.inner),

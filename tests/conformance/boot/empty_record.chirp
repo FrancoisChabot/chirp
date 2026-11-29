@@ -27,7 +27,7 @@ _expect(g() == "hi");
 
 // Singleton value-range for `_empty_record`.
 let get_empty() => _empty_record;
-_expect(get_empty ∈ sig(-> {_empty_record}));
+_expect(get_empty ∈ fn(() -> {_empty_record}));
 
 // `record` remains a regular user identifier.
 let record = "sweet";

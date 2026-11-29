@@ -127,7 +127,7 @@ When a lambda literal `fn(params): R => body` (or control-bodied `fn(params): R 
    - The analyzer MUST establish at formation time that the *computation* *belongs* to the *signature* constructed by `_make_signature(input=P, result=R)`, where `P` is the *parameter space*. That is, for every valid *argument* *belonging* to its *parameter space*, the body is a *value producer* and its yielded *value* *belongs* to `R`.
 
 > [!Note]
-> - Requiring `R` to be evaluated in the surrounding scope matches signature expressions (`sig(params -> R)` in [03_core_language.md](03_core_language.md#lambdas-calls-and-signatures)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
+> - Requiring `R` to be evaluated in the surrounding scope matches signature expressions (`fn((params) -> R)` in [03_core_language.md](03_core_language.md#lambdas-calls-and-signatures)) and guarantees that `R` is a fixed *set* independent of per-call argument values.
 > - Because `result_space` of a validated result-constrained *computation* is always a *subset* of `R`, any caller immediately observes `R` as an upper bound on the call's *value-range* (and Static Chirp may still refine it further when the body yields a tighter *subset* of `R`).
 
 ### Side-effects and purity
@@ -333,7 +333,7 @@ Each entry `k [: C_k] = rhs_k` of a `mutual { ... }` expression is classified st
 - **`_Set`**: any other expression `rhs_k`.
 
 > [!Note]
-> Syntactic classification before evaluation is required because an entry's `: C_k` *constraint* may itself reference sibling knots (for example `eval : sig(e: Expr -> int) = ...`). A `_struct_nature` entry must be a direct `struct { ... }` literal so that the knot *itself* is the *struct-definition* rather than an alias of a separately minted *nature*. Non-set, non-struct, non-lambda *values* (such as integers or records) cannot form recursive knots and belong in ordinary `let` *bindings* outside `mutual`.
+> Syntactic classification before evaluation is required because an entry's `: C_k` *constraint* may itself reference sibling knots (for example `eval : fn((e: Expr) -> int) = ...`). A `_struct_nature` entry must be a direct `struct { ... }` literal so that the knot *itself* is the *struct-definition* rather than an alias of a separately minted *nature*. Non-set, non-struct, non-lambda *values* (such as integers or records) cannot form recursive knots and belong in ordinary `let` *bindings* outside `mutual`.
 
 ### Evaluating a recursive group
 
@@ -392,6 +392,6 @@ A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicate
 Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, violates the single-field default condition, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
 
 > [!Note]
-> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `sig(-> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `sig(-> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
+> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `fn(() -> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `fn(() -> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
 
 For a [signature](01_data_model.md#signatures) with result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.

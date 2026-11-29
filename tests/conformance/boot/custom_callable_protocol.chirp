@@ -16,4 +16,4 @@ _expect(add10 ∈ _Callable);
 _expect(add10(5) == 15);
 _expect(add10(x=5, y=3) == 18);
 _expect(add10(y=4, x=2) == 16);
-_expect(add10 ∈ sig(x: u8 -> int));
+_expect(add10 ∈ fn((x: u8) -> int));

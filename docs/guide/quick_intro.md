@@ -69,7 +69,7 @@ A trait has an interface factory, a lambda that takes a nature and yields a stru
 ```chirp
 let addition = _make_trait(fn(Self: _nature) => struct {
     zero: Self,
-    add: sig(left: Self, right: Self -> Self),
+    add: fn((left: Self, right: Self) -> Self),
 });
 
 let int_addition = _interface_of(addition)(int);
@@ -347,14 +347,14 @@ square(5);          // good: single parameter `x`
 inc(5);             // good: single non-default parameter `x` (`step` defaults to 1)
 ```
 
-A single-field *signature* such as `sig(v: u8 -> string)` guarantees that any matching callable either has only parameter `v` or leaves `v` without a default while defaulting all other parameters, so `cb(3)` unambiguously targets `v`. Multi-field signatures still require named calls (`f(a=1, b=2)`), because matching callables may carry extra defaulted parameters.
+A single-field *signature* such as `fn((v: u8) -> string)` guarantees that any matching callable either has only parameter `v` or leaves `v` without a default while defaulting all other parameters, so `cb(3)` unambiguously targets `v`. Multi-field signatures still require named calls (`f(a=1, b=2)`), because matching callables may carry extra defaulted parameters.
 
 ## Signatures (function constraints)
 
-You can define the set of callables with a given input shape and optional result constraint using `sig(...)`:
+You can define the set of callables with a given input shape and optional result constraint using `fn((...) [-> R])`:
 
 ```chirp
-let callback = sig(v: u8 -> string);
+let callback = fn((v: u8) -> string);
 let report(v: int) { _print(v); }
 
 let foo(v: int) => "hello!";
@@ -362,7 +362,7 @@ let cb: callback = foo; // u8 ⊆ int and {"hello!"} ⊆ string
 report(3);              // may finish without a value in statement position
 ```
 
-A signature carries no defaults of its own, though matching callables may have extra defaulted slots. To require a callable that accepts both `add(a=1, b=2)` and `add(a=1, b=2, c=3)`, intersect the two signatures: `sig(a: int, b: int -> int) ∩ sig(a: int, b: int, c: int -> int)`.
+A signature carries no defaults of its own, though matching callables may have extra defaulted slots. To require a callable that accepts both `add(a=1, b=2)` and `add(a=1, b=2, c=3)`, intersect the two signatures: `fn((a: int, b: int) -> int) ∩ fn((a: int, b: int, c: int) -> int)`.
 
 For any set of valid arguments, the result space contains every value the body can yield for those arguments. It can overestimate. An empty result space `{}` means the call cannot yield a value. It may finish without one or diverge.
 

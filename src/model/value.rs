@@ -1025,7 +1025,7 @@ impl fmt::Display for Value {
                 write!(f, "]")
             }
             Value::Signature(sig) => {
-                write!(f, "sig(")?;
+                write!(f, "fn((")?;
                 for (idx, (k, v)) in sig.input.fields.iter().enumerate() {
                     if idx > 0 {
                         write!(f, ", ")?;
@@ -1035,12 +1035,9 @@ impl fmt::Display for Value {
                 if sig.input.predicate.is_some() {
                     write!(f, " | <pred>")?;
                 }
+                write!(f, ")")?;
                 if let Some(r) = &sig.result {
-                    if sig.input.fields.is_empty() && sig.input.predicate.is_none() {
-                        write!(f, "-> {r}")?;
-                    } else {
-                        write!(f, " -> {r}")?;
-                    }
+                    write!(f, " -> {r}")?;
                 }
                 write!(f, ")")
             }

@@ -53,10 +53,10 @@ _expect(make_id(_any) != make_unconstrained());
 // Result-space bounding and signature belonging
 let unknown(v: _any) => v;
 let bounded(v: _any): u8 => unknown(v);
-_expect(bounded ∈ sig(v: _any -> u8));
+_expect(bounded ∈ fn((v: _any) -> u8));
 
 let tighter(v: u8): int => v;
-_expect(tighter ∈ sig(v: u8 -> u8));
+_expect(tighter ∈ fn((v: u8) -> u8));
 
 let callable_impl = _implementation(trait=_Callable, nature=_lambda);
 let rs_bounded = callable_impl.result_space(self=bounded, params=has { v: _any });

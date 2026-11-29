@@ -392,7 +392,6 @@ impl<'a> Lexer<'a> {
             "trait" => TokenKind::Trait,
             "impl" => TokenKind::Impl,
             "fn" => TokenKind::Fn,
-            "sig" => TokenKind::Sig,
             "mutual" => TokenKind::Mutual,
             "do" => TokenKind::Do,
             "if" => TokenKind::If,

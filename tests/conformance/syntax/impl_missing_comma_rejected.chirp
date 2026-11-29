@@ -1,6 +1,6 @@
 let Ops = trait(Self) {
-    a: sig(x: Self -> Self),
-    b: sig(x: Self -> Self),
+    a: fn((x: Self) -> Self),
+    b: fn((x: Self) -> Self),
 };
 
 impl Ops for int {

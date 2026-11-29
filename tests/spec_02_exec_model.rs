@@ -8,7 +8,7 @@ fn make_trait_interface_of_and_cyclic_resolution() {
         r#"
         let addition = _make_trait(fn(Self: _nature) => struct {
             zero: Self,
-            add: sig(left: Self, right: Self -> Self),
+            add: fn((left: Self, right: Self) -> Self),
         });
         let iface1 = _interface_of(addition)(int);
         let iface2 = _interface_of(addition)(int);
@@ -280,12 +280,12 @@ fn signature_belonging_and_effectful_trait_registration() {
     let out = run_core_stdout(
         r#"
         let noop() => do {};
-        _print(noop ∈ sig());
-        _print(noop ∈ sig(-> int));
+        _print(noop ∈ fn(()));
+        _print(noop ∈ fn(() -> int));
 
         let foo(v: int) => "hello!";
-        _print(foo ∈ sig(v: 0..=255 -> string));
-        _print(foo ∈ sig(v: int -> int));
+        _print(foo ∈ fn((v: 0..=255) -> string));
+        _print(foo ∈ fn((v: int) -> int));
 
         // Effectful callable registers its result's nature on open trait T before returning
         let T = _make_trait(fn(Self: _nature) => struct { id: int });
@@ -295,7 +295,7 @@ fn signature_belonging_and_effectful_trait_registration() {
             42
         };
         _print(_is_pure(eff));
-        _print(eff ∈ sig(-> T));
+        _print(eff ∈ fn(() -> T));
         "#,
     );
     assert_eq!(out, "true\nfalse\ntrue\nfalse\nfalse\ntrue\n");

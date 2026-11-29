@@ -94,7 +94,7 @@
 <control-lambda-literal> ::= "fn" <parameter-list> <opt-result-constraint> <statement-body>
 <arrow-lambda-literal>   ::= "fn" <parameter-list> <opt-result-constraint> <arrow-statement-body>
 <lambda-literal>         ::= <control-lambda-literal> | <arrow-lambda-literal>
-<signature-expression> ::= "sig" "(" <signature-input> <signature-result> ")"
+<signature-expression> ::= "fn" "(" "(" <signature-input> ")" <signature-result> ")"
 <signature-input> ::= ε | <required-parameters> <record-tail>
 <signature-result> ::= ε | "->" <expression>
 <parameter-list> ::= "(" ")" | "(" <parameters> <record-tail> ")"

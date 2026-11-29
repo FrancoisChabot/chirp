@@ -235,7 +235,7 @@ fn negative_cases_emit_no_singleton_mut_constraint_warnings_in_report() {
         }
 
         // 10. Diverging (`{}`) initializer
-        let unreachable_or_diverging(abort: sig(-> {})) {
+        let unreachable_or_diverging(abort: fn(() -> {})) {
             let mut dead = abort();
             let mut after_dead = 0;
         }

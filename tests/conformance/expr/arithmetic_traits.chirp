@@ -56,11 +56,11 @@ let div_bounded(a: 10..=20, b: 2..=5) => a / b;
 let rem_nonneg(a: 0..=100, b: 1..=4) => a % b;
 let rem_nonpos(a: -100..=0, b: 1..=4) => a % b;
 
-_expect(neg_bounded ∈ sig(n: 1..=5 -> -5..=-1));
-_expect(mul_bounded ∈ sig(a: -2..=3, b: 1..=4 -> -8..=12));
-_expect(div_bounded ∈ sig(a: 10..=20, b: 2..=5 -> 2..=10));
-_expect(rem_nonneg ∈ sig(a: 0..=100, b: 1..=4 -> 0..=3));
-_expect(rem_nonpos ∈ sig(a: -100..=0, b: 1..=4 -> -3..=0));
+_expect(neg_bounded ∈ fn((n: 1..=5) -> -5..=-1));
+_expect(mul_bounded ∈ fn((a: -2..=3, b: 1..=4) -> -8..=12));
+_expect(div_bounded ∈ fn((a: 10..=20, b: 2..=5) -> 2..=10));
+_expect(rem_nonneg ∈ fn((a: 0..=100, b: 1..=4) -> 0..=3));
+_expect(rem_nonpos ∈ fn((a: -100..=0, b: 1..=4) -> -3..=0));
 
 // Custom struct implementations of `_Mul`, `_Div`, `_Rem`, `_Neg`
 let Vec2 = struct { x: int, y: int };

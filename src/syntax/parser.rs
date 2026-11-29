@@ -854,9 +854,15 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn is_signature_start(&self) -> bool {
+        self.peek_n(0).kind == TokenKind::Fn
+            && self.peek_n(1).kind == TokenKind::LParen
+            && self.peek_n(2).kind == TokenKind::LParen
+    }
+
     fn parse_expression(&mut self) -> Result<Expr, Trap> {
         match self.peek_kind() {
-            TokenKind::Fn => self.parse_lambda_expr_in_expr_pos(),
+            TokenKind::Fn if !self.is_signature_start() => self.parse_lambda_expr_in_expr_pos(),
             TokenKind::Return | TokenKind::Break | TokenKind::Continue => self.parse_jump_expr(),
             _ => self.parse_or(),
         }
@@ -1290,8 +1296,8 @@ impl<'a> Parser<'a> {
                     kind: inner.kind,
                 })
             }
+            TokenKind::Fn if self.is_signature_start() => self.parse_signature_expr(),
             TokenKind::Fn => self.parse_control_lambda_literal(),
-            TokenKind::Sig => self.parse_signature_expr(),
             TokenKind::LBrace => self.parse_braced_literal(),
             TokenKind::LBracket => self.parse_tuple_lit(),
             TokenKind::Struct => self.parse_struct_def(),
@@ -1435,12 +1441,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_signature_expr(&mut self) -> Result<Expr, Trap> {
-        let start = self.expect(&TokenKind::Sig)?;
+        let start = self.expect(&TokenKind::Fn)?;
+        self.expect(&TokenKind::LParen)?;
         self.expect(&TokenKind::LParen)?;
         let mut params: Vec<SignatureParam> = Vec::new();
         let mut param_predicate: Option<PredicateClause> = None;
 
-        if !self.at(&TokenKind::RParen) && !self.at(&TokenKind::ThinArrow) {
+        if !self.at(&TokenKind::RParen) {
             loop {
                 if self.at(&TokenKind::Pipe) {
                     return Err(Trap::error(
@@ -1468,10 +1475,7 @@ impl<'a> Parser<'a> {
                 });
 
                 if self.eat(&TokenKind::Comma) {
-                    if self.at(&TokenKind::RParen)
-                        || self.at(&TokenKind::ThinArrow)
-                        || self.at(&TokenKind::Pipe)
-                    {
+                    if self.at(&TokenKind::RParen) || self.at(&TokenKind::Pipe) {
                         break;
                     }
                 } else {
@@ -1484,6 +1488,7 @@ impl<'a> Parser<'a> {
             }
         }
 
+        self.expect(&TokenKind::RParen)?;
         let result = if self.eat(&TokenKind::ThinArrow) {
             Some(Box::new(self.parse_expression()?))
         } else {
@@ -2166,7 +2171,6 @@ fn can_start_expr(kind: &TokenKind) -> bool {
             | TokenKind::Enum
             | TokenKind::Has
             | TokenKind::Fn
-            | TokenKind::Sig
             | TokenKind::Mutual
             | TokenKind::Do
             | TokenKind::If

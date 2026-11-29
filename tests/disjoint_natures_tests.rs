@@ -177,11 +177,11 @@ fn negative_cases_emit_no_disjoint_natures_warnings_in_report() {
         } else {
             let dead2 = 1 == "hello";
         }
-        let dead_abort(abort: sig(-> {})) {
+        let dead_abort(abort: fn(() -> {})) {
             let x = abort();
             x == "hello";
         }
-        let dead_abort_expr(abort: sig(-> {})) => abort() == "hello";
+        let dead_abort_expr(abort: fn(() -> {})) => abort() == "hello";
         let dead_empty_param(x: int ∩ string) => x == "hello";
 
         // 6. Right operand that may yield a non-set

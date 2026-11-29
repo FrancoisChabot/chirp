@@ -26,7 +26,7 @@ _expect(group.h(5) == 5);
 let ordinary = fn(): int {
     return 1;
 };
-_expect(ordinary ∈ sig(-> int));
+_expect(ordinary ∈ fn(() -> int));
 
 let maybe_bare = fn(flag: bool) {
     if (flag) {
@@ -34,4 +34,4 @@ let maybe_bare = fn(flag: bool) {
     }
     return 1;
 };
-_expect(!(maybe_bare ∈ sig(-> int)));
+_expect(!(maybe_bare ∈ fn(() -> int)));

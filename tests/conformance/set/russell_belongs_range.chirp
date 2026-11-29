@@ -4,4 +4,4 @@ let probe() => r ∈ r;
 
 let ps_impl = _implementation(trait=_Set, nature=_nature_of(r));
 _expect(ps_impl.belongs_range(self=r, candidates={r}) == {true, false});
-_expect(probe ∈ sig(-> bool));
+_expect(probe ∈ fn(() -> bool));

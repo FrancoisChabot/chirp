@@ -439,8 +439,8 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     let out = run_core_stdout(
         r#"
         // Omitted constraints equal `_any`
-        _print(sig(x) == sig(x: _any));
-        _print((fn(x) => x) ∈ sig(x: _any -> _any));
+        _print(fn((x)) == fn((x: _any)));
+        _print((fn(x) => x) ∈ fn((x: _any) -> _any));
         _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
 
@@ -449,28 +449,28 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         let proc_s = _make_procedure_signature(req);
         let val_s = _make_signature(input=req, result=int);
         let any_s = _make_signature(input=req, result=_any);
-        _print(proc_s == sig(x: int));
-        _print(val_s == sig(x: int -> int));
+        _print(proc_s == fn((x: int)));
+        _print(val_s == fn((x: int) -> int));
         _print(proc_s != any_s);
-        _print(_nature_of(sig()) == _signature);
+        _print(_nature_of(fn(())) == _signature);
 
         // Single-field signature rule & abstract single-field call
-        let apply(f: sig(x: int -> int)) => f(4);
-        let one: sig(x: int -> int) = fn(x: int = 0) => x;
-        let offset: sig(x: int -> int) = fn(x: int, y: int = 0) => x + y;
+        let apply(f: fn((x: int) -> int)) => f(4);
+        let one: fn((x: int) -> int) = fn(x: int = 0) => x;
+        let offset: fn((x: int) -> int) = fn(x: int, y: int = 0) => x + y;
         let sum(x: int = 0, y: int = 0) => x + y;
-        _print(one ∈ sig(x: int));
-        _print(offset ∈ sig(x: int));
-        _print(sum ∈ sig(x: int -> int));
-        _print(sum ∈ sig(x: int));
+        _print(one ∈ fn((x: int)));
+        _print(offset ∈ fn((x: int)));
+        _print(sum ∈ fn((x: int) -> int));
+        _print(sum ∈ fn((x: int)));
         _print(sum ∈ _make_procedure_signature(has { x: int }));
         _print(apply(one));
         _print(apply(offset));
 
-        // Statement-only callable belongs to `sig()` but not `sig(-> _any)`
+        // Statement-only callable belongs to `fn(())` but not `fn(() -> _any)`
         let say_yo = fn() => _print("yo");
-        _print(say_yo ∈ sig());
-        _print(say_yo ∈ sig(-> _any));
+        _print(say_yo ∈ fn(()));
+        _print(say_yo ∈ fn(() -> _any));
         "#,
     );
     assert_eq!(
@@ -487,14 +487,14 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     expect_core_error(
         r#"
         let sum(x: int = 0, y: int = 0) => x + y;
-        let bad: sig(x: int -> int) = sum;
+        let bad: fn((x: int) -> int) = sum;
         "#,
     );
 
-    // Reject assigning statement-only callable to `sig(-> _any)`
+    // Reject assigning statement-only callable to `fn(() -> _any)`
     expect_core_error(
         r#"
-        let bad: sig(-> _any) = fn() => _print("yo");
+        let bad: fn(() -> _any) = fn() => _print("yo");
         "#,
     );
 
