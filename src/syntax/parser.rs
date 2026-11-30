@@ -357,7 +357,9 @@ impl<'a> Parser<'a> {
         };
         if modifiers.is_mut && constraint.is_none() {
             return Err(Trap::error(
-                format!("mutable binding `{name}` requires an explicit constraint annotation `: C`"),
+                format!(
+                    "mutable binding `{name}` requires an explicit constraint annotation `: C`"
+                ),
                 Some(name_sp),
             ));
         }
@@ -2167,10 +2169,11 @@ fn stmt_has_targeted_value_break(stmt: &Stmt, label: &str) -> bool {
                 || expr_has_targeted_value_break(init, label)
         }
         StmtKind::LetDestructure { items, init, .. } => {
-            items
-                .iter()
-                .any(|i| i.constraint.as_ref().is_some_and(|c| expr_has_targeted_value_break(c, label)))
-                || expr_has_targeted_value_break(init, label)
+            items.iter().any(|i| {
+                i.constraint
+                    .as_ref()
+                    .is_some_and(|c| expr_has_targeted_value_break(c, label))
+            }) || expr_has_targeted_value_break(init, label)
         }
         StmtKind::Assign { path, value, .. } => {
             path.iter().any(|seg| match seg {

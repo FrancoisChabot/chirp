@@ -148,7 +148,7 @@ impl Env {
                 span,
             ));
         }
-        if self.is_final_in_scope(&name) {
+        if self.is_final_in_scope(name) {
             return Err(Trap::error(
                 format!("cannot shadow `final` binding `{name}`"),
                 span,

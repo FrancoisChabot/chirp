@@ -692,13 +692,7 @@ fn expr_is_terminating(
                 && expr_is_terminating(eval, right, caps, params)
         }
         ExprKind::Member { object, .. } => expr_is_terminating(eval, object, caps, params),
-        ExprKind::Index { .. } => {
-            if eval.registry.indexable_trait.is_some() {
-                false
-            } else {
-                true
-            }
-        }
+        ExprKind::Index { .. } => eval.registry.indexable_trait.is_none(),
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)
         | ExprKind::TupleShapeExpr(items) => items
@@ -1069,7 +1063,9 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
         ExprKind::RecordLit(fields) => fields.iter().any(|f| expr_contains_bare_return(&f.value)),
         ExprKind::RecordUpdate { base, overrides } => {
             expr_contains_bare_return(base)
-                || overrides.iter().any(|f| expr_contains_bare_return(&f.value))
+                || overrides
+                    .iter()
+                    .any(|f| expr_contains_bare_return(&f.value))
         }
         ExprKind::PredicateSet { domain, .. } => {
             domain.as_deref().is_some_and(expr_contains_bare_return)
@@ -1119,7 +1115,9 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                     }
                     CallArgs::Spread { base, overrides } => {
                         expr_contains_bare_return(base)
-                            || overrides.iter().any(|f| expr_contains_bare_return(&f.value))
+                            || overrides
+                                .iter()
+                                .any(|f| expr_contains_bare_return(&f.value))
                     }
                 }
         }
@@ -2094,11 +2092,9 @@ fn expr_range(
             }
         },
         ExprKind::Binary { op, left, right } => match op {
-            BinaryOp::Add
-            | BinaryOp::Sub
-            | BinaryOp::Mul
-            | BinaryOp::Div
-            | BinaryOp::Mod => binary_arith_expr_range(eval, *op, left, right, env, depth - 1),
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                binary_arith_expr_range(eval, *op, left, right, env, depth - 1)
+            }
             BinaryOp::In | BinaryOp::NotIn => {
                 belonging_expr_range(eval, *op == BinaryOp::In, left, right, env, depth - 1)
             }
@@ -2175,11 +2171,8 @@ fn expr_range(
                 refine_after_conditional_jump(eval, s, &mut inner_env);
             }
             let mut exits = if !unreachable {
-                if let Some(t) = tail {
-                    Some(expr_range(eval, t, &mut inner_env, depth - 1))
-                } else {
-                    None
-                }
+                tail.as_ref()
+                    .map(|t| expr_range(eval, t, &mut inner_env, depth - 1))
             } else {
                 None
             };
@@ -4219,7 +4212,13 @@ pub fn check_signature_belongs(
                 || ((is_pure(eval, candidate)
                     || (invariant(&declared) && invariant(res_constraint)))
                     && matches!(
-                        sets::try_subset(eval, &declared, res_constraint, eval.config.proof_budget, span),
+                        sets::try_subset(
+                            eval,
+                            &declared,
+                            res_constraint,
+                            eval.config.proof_budget,
+                            span
+                        ),
                         Ok(Some(true))
                     ))
             {

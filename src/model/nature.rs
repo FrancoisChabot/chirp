@@ -199,7 +199,12 @@ impl StructDef {
         }
     }
 
-    pub fn resolve_recursive(&self, shape: Rc<Shape>, defaults: Rc<Record>, param_order: Vec<String>) {
+    pub fn resolve_recursive(
+        &self,
+        shape: Rc<Shape>,
+        defaults: Rc<Record>,
+        param_order: Vec<String>,
+    ) {
         if let StructDef::Recursive { group, index, .. } = self {
             if let Some(g) = group.upgrade() {
                 if let Some(MutualEntrySlot::Struct { body, .. }) =

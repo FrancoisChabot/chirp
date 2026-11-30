@@ -1040,15 +1040,13 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                                 }
                             }
                         }
-                        Value::Nature(Nature::Enum(ed)) => {
-                            if ed.symbols.contains(field) {
-                                return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
-                                    Value::EnumValue(Rc::new(EnumValue {
-                                        def: ed.clone(),
-                                        symbol: field.clone(),
-                                    })),
-                                ])));
-                            }
+                        Value::Nature(Nature::Enum(ed)) if ed.symbols.contains(field) => {
+                            return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                                Value::EnumValue(Rc::new(EnumValue {
+                                    def: ed.clone(),
+                                    symbol: field.clone(),
+                                })),
+                            ])));
                         }
                         _ => {}
                     }
@@ -1312,7 +1310,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 slot_bindings.push((s.name.clone(), sc));
             }
             if let Some(pred) = &td.predicate {
-                analyze_predicate_clause(eval, pred, &slot_bindings, &mut inner_env, depth);
+                analyze_predicate_clause(eval, pred, &slot_bindings, &inner_env, depth);
             }
             Value::Nature(Nature::Trait)
         }

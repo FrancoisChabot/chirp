@@ -528,9 +528,13 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "values.empty_record" => Value::Record(Rc::new(Record::empty())),
-        "natures.nature_of" => {
-            native_fn_pos(NativeId::NaturesNatureOf, 12, &[("v", u.clone())], &["v"], &[])
-        }
+        "natures.nature_of" => native_fn_pos(
+            NativeId::NaturesNatureOf,
+            12,
+            &[("v", u.clone())],
+            &["v"],
+            &[],
+        ),
         "natures.mint_finite" => native_fn_pos(
             NativeId::NaturesMintFinite,
             13,
@@ -962,13 +966,7 @@ pub fn resolve_boot_intrinsic(
             &["s"],
             &[],
         ),
-        "seq.of" => native_fn_pos(
-            NativeId::SeqOf,
-            90,
-            &[("elem", set_c)],
-            &["elem"],
-            &[],
-        ),
+        "seq.of" => native_fn_pos(NativeId::SeqOf, 90, &[("elem", set_c)], &["elem"], &[]),
         "io.print" => native_fn_pos(NativeId::IoPrint, 39, &[("v", u.clone())], &["v"], &[]),
         "io.write" => native_fn_pos(NativeId::IoWrite, 40, &[("v", u.clone())], &["v"], &[]),
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),

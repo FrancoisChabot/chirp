@@ -1,7 +1,8 @@
-# Chirp lexer examples
+# Chirp examples
 
-- [Current lexer](lexer.chirp) uses adopted syntax, including `has` shape syntax, `fn((...))` signature syntax, dereference sets, comparison sets, and enum label sets. It uses `std/string` iterators for lookahead and slicing. Check its syntax with `chirp --ast-dump examples/lexer.chirp`.
-- [Proposal lexer](with_proposals/lexer.chirp) previews [exact-value match arms](../docs/spec/03_core_language.md#conditional-evaluation-and-iteration), [early exits and labeled blocks](../docs/spec/03_core_language.md#statements-expressions-and-blocks), [positional arguments and pipes](../docs/spec/03_core_language.md#explicit-positional-arguments-and-pipes), [value updates](../docs/spec/02_exec_model.md#path-assignment-and-compound-assignment), [destructuring](../docs/spec/03_core_language.md#record-struct-and-enum-destructuring), and [named struct construction](../docs/spec/03_core_language.md#lambdas-calls-and-signatures). Its token table also reflects [`mutual` group syntax](../docs/spec/03_core_language.md#recursive-groups) (adopted for [recursive groups](../docs/spec/02_exec_model.md#recursive-groups)) and [trait syntax](../docs/spec/01_data_model.md#traits).
-- [Older lexer](from_older_design/lexer.chirp) preserves an earlier design for comparison.
+The lexer samples that used to live here have moved:
 
-The current and proposal samples return tokens and diagnostics, with spans measured in Unicode code points. They rely on the planned `std/vec` and `std/unicode` modules. They preserve raw literal lexemes and check Unicode escape syntax and digit count. Decoding and Unicode scalar validity checks are deferred.
+- The proposal-syntax lexer is now the [lexer design target](../docs/design_targets/lexer.chirp). Check its syntax with `chirp --ast-dump docs/design_targets/lexer.chirp`.
+- The adopted-syntax and older-design lexers were retired. They remain in git history before commit `67424dd` ("Proposals reorg").
+
+For draft programs showing how Chirp code should read, see [docs/design_targets/](../docs/design_targets/README.md).

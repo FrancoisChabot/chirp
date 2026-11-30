@@ -15,6 +15,10 @@ use crate::syntax::ast::{
     self, BinaryOp, CallArgs, Expr, ExprKind, PredicateClause, Stmt, StmtKind, UnaryOp,
 };
 
+/// A struct descriptor's parts before validation: slot shape, slot defaults, and
+/// positional parameter order.
+type StructDescriptorParts = (Rc<Shape>, Rc<Record>, Vec<String>);
+
 impl Evaluator {
     pub fn eval_value(&mut self, expr: &Expr) -> Result<Value, Signal> {
         match self.eval_expr(expr)? {
@@ -125,7 +129,10 @@ impl Evaluator {
                         for item in items {
                             let v = rec.0.get(&item.src).ok_or_else(|| {
                                 self.trap_error(
-                                    format!("record has no field `{}` in destructuring `let`", item.src),
+                                    format!(
+                                        "record has no field `{}` in destructuring `let`",
+                                        item.src
+                                    ),
                                     Some(item.span),
                                 )
                             })?;
@@ -136,7 +143,10 @@ impl Evaluator {
                         for item in items {
                             let v = sv.members.get(&item.src).ok_or_else(|| {
                                 self.trap_error(
-                                    format!("struct has no member `{}` in destructuring `let`", item.src),
+                                    format!(
+                                        "struct has no member `{}` in destructuring `let`",
+                                        item.src
+                                    ),
                                     Some(item.span),
                                 )
                             })?;
@@ -147,7 +157,10 @@ impl Evaluator {
                         for item in items {
                             if !edef.symbols.contains(&item.src) {
                                 return Err(self.trap_error(
-                                    format!("enum has no symbol `{}` in destructuring `let`", item.src),
+                                    format!(
+                                        "enum has no symbol `{}` in destructuring `let`",
+                                        item.src
+                                    ),
                                     Some(item.span),
                                 ));
                             }
@@ -169,10 +182,8 @@ impl Evaluator {
                 }
                 // 5. Validate every target before introducing any of them.
                 let mut bindings = Vec::with_capacity(items.len());
-                for ((item, explicit_constraint), item_val) in items
-                    .iter()
-                    .zip(constraints.into_iter())
-                    .zip(extracted.into_iter())
+                for ((item, explicit_constraint), item_val) in
+                    items.iter().zip(constraints).zip(extracted)
                 {
                     let final_constraint = if let Some(c) = explicit_constraint {
                         let is_transient =
@@ -235,9 +246,16 @@ impl Evaluator {
                 let new_root = if path.is_empty() && op.is_none() {
                     self.eval_value(value)?
                 } else {
-                    let root_val = self.env.get(target).map(|b| b.value.clone()).ok_or_else(|| {
-                        self.trap_error(format!("undefined binding `{target}`"), Some(stmt.span))
-                    })?;
+                    let root_val =
+                        self.env
+                            .get(target)
+                            .map(|b| b.value.clone())
+                            .ok_or_else(|| {
+                                self.trap_error(
+                                    format!("undefined binding `{target}`"),
+                                    Some(stmt.span),
+                                )
+                            })?;
                     enum ResolvedStep<'a> {
                         Field(Value, &'a str),
                         Index(Value, usize),
@@ -848,19 +866,21 @@ impl Evaluator {
                     );
                 };
                 match &obj {
-                    Value::Seq(items) => items
-                        .get(idx)
-                        .cloned()
-                        .map(Completion::Value)
-                        .ok_or_else(|| {
-                            self.trap_error(
-                                format!(
-                                    "index {idx} out of bounds for sequence of length {}",
-                                    items.len()
-                                ),
-                                Some(expr.span),
-                            )
-                        }),
+                    Value::Seq(items) => {
+                        items
+                            .get(idx)
+                            .cloned()
+                            .map(Completion::Value)
+                            .ok_or_else(|| {
+                                self.trap_error(
+                                    format!(
+                                        "index {idx} out of bounds for sequence of length {}",
+                                        items.len()
+                                    ),
+                                    Some(expr.span),
+                                )
+                            })
+                    }
                     Value::String(s) => s
                         .get(idx)
                         .map(|cp| Completion::Value(Value::Char(cp)))
@@ -1213,39 +1233,23 @@ impl Evaluator {
                     RangeSet::two_bounded(lv, rv, kind),
                 ))))
             }
-            BinaryOp::Add
-            | BinaryOp::Sub
-            | BinaryOp::Mul
-            | BinaryOp::Div
-            | BinaryOp::Mod => self.eval_binary_arith(op, lv, rv, span),
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                self.eval_binary_arith(op, lv, rv, span)
+            }
             BinaryOp::And | BinaryOp::Or => unreachable!(),
         }
     }
 
-    fn eval_compound_op(
-        &mut self,
-        op: BinaryOp,
-        lv: Value,
-        rv: Value,
-        span: Span,
-    ) -> EvalResult {
+    fn eval_compound_op(&mut self, op: BinaryOp, lv: Value, rv: Value, span: Span) -> EvalResult {
         match op {
-            BinaryOp::Add
-            | BinaryOp::Sub
-            | BinaryOp::Mul
-            | BinaryOp::Div
-            | BinaryOp::Mod => self.eval_binary_arith(op, lv, rv, span),
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                self.eval_binary_arith(op, lv, rv, span)
+            }
             _ => unreachable!("invalid compound assignment operator"),
         }
     }
 
-    fn eval_binary_arith(
-        &mut self,
-        op: BinaryOp,
-        lv: Value,
-        rv: Value,
-        span: Span,
-    ) -> EvalResult {
+    fn eval_binary_arith(&mut self, op: BinaryOp, lv: Value, rv: Value, span: Span) -> EvalResult {
         let (trait_opt, trait_name, method_name) = match op {
             BinaryOp::Add => (self.registry.add_trait.clone(), "_Add", "add"),
             BinaryOp::Sub => (self.registry.sub_trait.clone(), "_Sub", "sub"),
@@ -1365,9 +1369,7 @@ impl Evaluator {
         let op_fn = impl_sv
             .members
             .get("neg")
-            .ok_or_else(|| {
-                self.trap_error("`_Neg` implementation missing `neg`", Some(span))
-            })?
+            .ok_or_else(|| self.trap_error("`_Neg` implementation missing `neg`", Some(span)))?
             .clone();
 
         let mut args = BTreeMap::new();
@@ -1905,7 +1907,7 @@ impl Evaluator {
         &mut self,
         slots: &[ast::StructSlot],
         predicate: Option<&PredicateClause>,
-    ) -> Result<(Rc<Shape>, Rc<Record>, Vec<String>), Signal> {
+    ) -> Result<StructDescriptorParts, Signal> {
         let mut field_map = BTreeMap::new();
         let mut param_order = Vec::new();
         for s in slots {
@@ -2299,13 +2301,10 @@ impl Evaluator {
                         knot_comp.resolve_knot(target_comp.clone());
                         let eff_c = if let Some(c) = c_opt {
                             Some(c.clone())
-                        } else if let Some(rc) = target_comp.result_constraint() {
-                            Some(Self::build_inline_result_behavioral_constraint(
-                                target_comp,
-                                rc,
-                            ))
                         } else {
-                            None
+                            target_comp.result_constraint().map(|rc| {
+                                Self::build_inline_result_behavioral_constraint(target_comp, rc)
+                            })
                         };
                         knot_comp.set_declared_constraint(eff_c.clone());
                         declared_constraints.push(eff_c);
@@ -2363,7 +2362,7 @@ impl Evaluator {
 
             // 5. Yield record mapping each entry identifier to its strongly-rooted knot value.
             let mut out = BTreeMap::new();
-            for (entry, kval) in entries.iter().zip(knot_values.into_iter()) {
+            for (entry, kval) in entries.iter().zip(knot_values) {
                 out.insert(entry.name.clone(), crate::model::upgrade_value_knots(&kval));
             }
             Ok(Value::Record(Rc::new(Record(out))))

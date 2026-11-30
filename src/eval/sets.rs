@@ -259,10 +259,16 @@ pub fn validate_belonging(
 }
 
 /// Validate completed arguments with the ordinary shape nesting limit.
-pub fn validate_shape(eval: &mut Evaluator, candidate: &Value, sh: &Shape, span: Option<Span>) -> Result<bool, Signal> {
+pub fn validate_shape(
+    eval: &mut Evaluator,
+    candidate: &Value,
+    sh: &Shape,
+    span: Option<Span>,
+) -> Result<bool, Signal> {
     if eval.belongs_depth > eval.config.max_call_depth {
         return Err(eval.trap_error(
-            "maximum belonging evaluation depth exceeded (possible non-terminating predicate set)", span,
+            "maximum belonging evaluation depth exceeded (possible non-terminating predicate set)",
+            span,
         ));
     }
     eval.belongs_depth += 1;
@@ -673,9 +679,11 @@ fn natures_in_set_inner(
         Value::RangeSet(rs) => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::Nature(rs.bound_nature()),
         ])))),
-        Value::TupleShape(_) | Value::SeqOfSet(_) => Ok(Value::EnumeratedSet(Rc::new(
-            EnumeratedSet(vec![Value::Nature(Nature::Seq)]),
-        ))),
+        Value::TupleShape(_) | Value::SeqOfSet(_) => {
+            Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
+                Value::Nature(Nature::Seq),
+            ]))))
+        }
         Value::PredicateSet(ps) => {
             natures_in_set_inner(eval, ps.domain(), budget - 1, span, visited)
         }

@@ -336,15 +336,22 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
     );
 }
 
+/// Returns the first working Python 3 interpreter, or `None` to let callers skip.
+/// If `CHIRP_REQUIRE_PYTHON` is set (CI does this), a missing interpreter panics instead,
+/// so the conformance suite cannot pass by being skipped.
 fn find_python3() -> Option<&'static str> {
-    ["python3", "python"].into_iter().find(|cand| {
+    let found = ["python3", "python"].into_iter().find(|cand| {
         Command::new(cand)
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success())
-    })
+    });
+    if found.is_none() && std::env::var_os("CHIRP_REQUIRE_PYTHON").is_some() {
+        panic!("CHIRP_REQUIRE_PYTHON is set but neither `python3` nor `python` is available");
+    }
+    found
 }
 
 #[test]

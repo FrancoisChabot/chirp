@@ -1,0 +1,4 @@
+# `SameKey` hashing and equality never read the `RefCell` inside `MutualGroup`:
+# recursive entries hash and compare by their `RecursiveKey`
+# (see `same_recursive_key` / `hash_recursive_key` in src/model/same.rs).
+ignore-interior-mutability = ["chirp::model::same::SameKey"]

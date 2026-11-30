@@ -37,7 +37,10 @@ pub fn parse_and_validate_param_order(
 ) -> Result<Vec<String>, Signal> {
     let Value::Seq(items) = val else {
         return Err(eval.trap_error(
-            format!("{context} must be a `_seq` of `_label` values, got {}", val.nature()),
+            format!(
+                "{context} must be a `_seq` of `_label` values, got {}",
+                val.nature()
+            ),
             span,
         ));
     };
@@ -46,19 +49,22 @@ pub fn parse_and_validate_param_order(
     for item in items.iter() {
         let Value::LabelSet(ls) = item else {
             return Err(eval.trap_error(
-                format!("{context} elements must be `_label` values, got {}", item.nature()),
+                format!(
+                    "{context} elements must be `_label` values, got {}",
+                    item.nature()
+                ),
                 span,
             ));
         };
         if !seen.insert(ls.0.clone()) {
-            return Err(eval.trap_error(
-                format!("duplicate label `.{}` in {context}", ls.0),
-                span,
-            ));
+            return Err(eval.trap_error(format!("duplicate label `.{}` in {context}", ls.0), span));
         }
         if !shape.fields.contains_key(&ls.0) {
             return Err(eval.trap_error(
-                format!("label `.{}` in {context} is not a declared field of the parameter space", ls.0),
+                format!(
+                    "label `.{}` in {context} is not a declared field of the parameter space",
+                    ls.0
+                ),
                 span,
             ));
         }
@@ -247,7 +253,9 @@ pub fn construction_args_shape(
             Ok((*shape).clone())
         }
         _ => Err(eval.trap_error(
-            format!("nature {nat} is not a struct-definition and has no constructor parameter space"),
+            format!(
+                "nature {nat} is not a struct-definition and has no constructor parameter space"
+            ),
             span,
         )),
     }
@@ -301,7 +309,9 @@ pub fn construction_order(
             Ok(order)
         }
         _ => Err(eval.trap_error(
-            format!("nature {nat} is not a struct-definition and has no constructor parameter order"),
+            format!(
+                "nature {nat} is not a struct-definition and has no constructor parameter order"
+            ),
             span,
         )),
     }
@@ -356,7 +366,13 @@ pub fn resolve_callable_param_order(
                 }
             };
             stab?;
-            parse_and_validate_param_order(eval, &po_val, param_space, "`_Callable.param_order`", span)
+            parse_and_validate_param_order(
+                eval,
+                &po_val,
+                param_space,
+                "`_Callable.param_order`",
+                span,
+            )
         }
     }
 }
@@ -422,10 +438,7 @@ fn call_with_placement(
         ResolvedCallArgs::Positional { unnamed, mut named } => {
             for key in named.keys() {
                 if !param_space.fields.contains_key(key) {
-                    return Err(eval.trap_error(
-                        format!("unknown field `{key}` in call"),
-                        span,
-                    ));
+                    return Err(eval.trap_error(format!("unknown field `{key}` in call"), span));
                 }
             }
             if !unnamed.is_empty() {
@@ -458,7 +471,7 @@ fn call_with_placement(
                         span,
                     ));
                 }
-                for (label, val) in remaining.into_iter().zip(unnamed.into_iter()) {
+                for (label, val) in remaining.into_iter().zip(unnamed) {
                     named.insert(label, val);
                 }
             }
@@ -1063,7 +1076,9 @@ fn invoke_native(
             };
             if !n.is_struct() {
                 return Err(eval.trap_error(
-                    format!("nature {n} is not a struct-definition and has no constructor result space"),
+                    format!(
+                        "nature {n} is not a struct-definition and has no constructor result space"
+                    ),
                     span,
                 ));
             }
