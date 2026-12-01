@@ -2,8 +2,17 @@
 // proposed std/cli, std/fs, std/json, std/process, std/seq, std/text, and
 // std/work modules, which this checkout does not provide.
 //
-// cli.parse binds the script's arguments by field name, using defaults for omitted
-// options and constraints to guide conversion. It handles usage errors and --help.
+// cli.run(f, ...) binds the script's arguments against f's parameter space,
+// parameter defaults, and positional order, calls f with the completed argument
+// record, and yields f's result. cli.parse takes the same arguments and yields that
+// record instead. Fields in f's positional order become positional arguments, and
+// every other field becomes a --flag spelled from its label with `_` replaced by
+// `-`. A bool field becomes a switch. Any other field converts its text with each
+// nature its constraint admits and keeps the one result that belongs to the
+// constraint. When several results belong, the program has an error rather than
+// the user a usage error. The help and short records map labels of f's fields to
+// descriptions and one-letter aliases, and any other label is an error. Options
+// are listed in label name order. Both handle usage errors and --help by exiting.
 // cli.program_file is the entry script's path.
 // fs.walk_files visits relative, slash-separated file paths without following directory
 // symlinks. A directory is skipped when its basename belongs to the prune set.
@@ -22,8 +31,6 @@
 // seq.subtract consumes one matching occurrence on the right per omitted element
 // on the left, preserving the order and multiplicity of the remaining elements.
 // text.format uses {} for display and {!a} for ASCII-escaped representations.
-// text.parse_decimal accepts unsigned decimal digits and yields a non-integer
-// value for invalid input.
 let cli = _import("std/cli");
 let fs = _import("std/fs");
 let json = _import("std/json");
@@ -35,30 +42,12 @@ let work = _import("std/work");
 let report_schema = "chirp-run-report/v4";
 let timeout_default = if (process.platform == "windows") { 15 } else { 5 };
 
-let options() => cli.parse(
-    description="Run the Chirp conformance suite against a Chirp executable.",
-    options={
-        filter = { flags=["--filter"], default=json.null, help="Filter by relative path substring" },
-        jobs = { flags=["-j", "--jobs"], default="1", help="Worker count or 'auto'" },
-        suite = { flags=["--suite"], default=json.null, help="Custom suite directory" },
-        exclude_dynamic_only = {
-            flags=["--exclude-dynamic-only"], flag=true, default=false,
-            help="Skip dynamic_only directories",
-        },
-        timeout = {
-            flags=["--timeout"], constraint=int, default=timeout_default,
-            help="Per-test timeout in seconds",
-        },
-    },
-    positional={ chirp_bin = { constraint=string, help="Path to the Chirp executable under test" } },
-);
+// The int test runs first, so "auto" never reaches the ordering comparison.
+let Jobs = (int ∩ (>=1)) ∪ {"auto"};
 
-let worker_count(pos value: string) => match (value) {
+let worker_count(pos jobs: Jobs) => match (jobs) {
     "auto" -> process.cpu_count(default=2),
-    _any => do {
-        let count = text.parse_decimal(value);
-        if (count ∈ (>=1)) { count } else { 1 }
-    },
+    _any => jobs,
 };
 
 let under(pos directory: string) => { path: string |
@@ -261,8 +250,14 @@ let show_result(path: string, result: Result) {
     }
 }
 
-let main(): int {
-    let { chirp_bin, filter, jobs, suite, exclude_dynamic_only, timeout } = options();
+let run_suite(
+    pos chirp_bin: string,
+    filter: json.null ∪ string = json.null,
+    jobs: Jobs = 1,
+    suite: json.null ∪ string = json.null,
+    exclude_dynamic_only: bool = false,
+    timeout: int ∩ (>=1) = timeout_default,
+): int {
     if (!fs.exists(chirp_bin)) {
         _print(text.format("Error: Chirp executable not found at '{}'. Did you build the project?", [chirp_bin]));
         return 1;
@@ -319,4 +314,16 @@ let main(): int {
     1
 }
 
-process.exit(main());
+process.exit(cli.run(
+    run_suite,
+    description="Run the Chirp conformance suite against a Chirp executable.",
+    help={
+        chirp_bin="Path to the Chirp executable under test",
+        filter="Filter by relative path substring",
+        jobs="Worker count or 'auto'",
+        suite="Custom suite directory",
+        exclude_dynamic_only="Skip dynamic_only directories",
+        timeout="Per-test timeout in seconds",
+    },
+    short={ jobs="j" },
+));
