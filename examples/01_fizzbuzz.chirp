@@ -1,0 +1,15 @@
+// FizzBuzz using predicate sets, set intersection, and set-based `match`.
+let io = _import("std/io");
+
+let fizz = { x: int | x % 3 == 0 };
+let buzz = { x: int | x % 5 == 0 };
+
+for (v ∈ 1..=30) {
+    let out = match (v) {
+        fizz ∩ buzz => "fizzbuzz",
+        fizz        => "fizz",
+        buzz        => "buzz",
+        _any        => v,
+    };
+    io.print(out);
+}

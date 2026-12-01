@@ -74,3 +74,112 @@ let pub slice_range(pos range: sliceable): string => do {
     let d = _describe_range(range);
     _str_slice(src=d.lower.value.src, start=d.lower.value.pos, end=d.upper.value.pos)
 };
+
+// Lazy line enumeration (`\n` and `\r\n`, omitting trailing empty line after final newline).
+
+let find_newline(src: string, from: u64): u64 {
+    let n = len(src);
+    let mut i: u64 = from;
+    while (i < n && src[i] != '\n') {
+        i += 1;
+    }
+    i
+}
+
+let pub Lines = struct {
+    src: string,
+};
+
+let LineCursor = struct {
+    src: string,
+    pos: u64,
+    | pos <= len(src)
+};
+
+impl _Dereferenceable for LineCursor {
+    can_deref(pos self: LineCursor): bool => self.pos < len(self.src),
+    deref(pos self: LineCursor): string {
+        let nl = find_newline(src=self.src, from=self.pos);
+        let line_end = if (nl > self.pos && nl < len(self.src) && self.src[nl - 1] == '\r') {
+            nl - 1
+        } else {
+            nl
+        };
+        _str_slice(src=self.src, start=self.pos, end=line_end)
+    }
+}
+
+impl _Cursor for LineCursor {
+    next(pos self: LineCursor): LineCursor {
+        let n = len(self.src);
+        let nl = find_newline(src=self.src, from=self.pos);
+        let next_pos = if (nl < n) { nl + 1 } else { n };
+        LineCursor(src=self.src, pos=next_pos)
+    }
+}
+
+impl _Enumerable for Lines {
+    can_enumerate(pos self: Lines): bool => true,
+    is_finite(pos self: Lines): bool => true,
+    start(pos self: Lines): LineCursor => LineCursor(src=self.src, pos=0),
+}
+
+let pub lines(pos src: string): Lines => Lines(src=src);
+
+// Lazy substring splitting on a non-empty separator.
+
+let non_empty_string = { s: string | len(s) > 0 };
+
+let find_sep(src: string, sep: non_empty_string, from: u64): u64 {
+    let n = len(src);
+    let slen = len(sep);
+    let mut i: u64 = from;
+    while (i + slen <= n) {
+        if (_str_slice(src=src, start=i, end=i + slen) == sep) {
+            return i;
+        }
+        i += 1;
+    }
+    n
+}
+
+let pub Split = struct {
+    src: string,
+    sep: non_empty_string,
+};
+
+let SplitCursor = struct {
+    src: string,
+    sep: non_empty_string,
+    pos: u64,
+    done: bool,
+    | pos <= len(src)
+};
+
+impl _Dereferenceable for SplitCursor {
+    can_deref(pos self: SplitCursor): bool => !self.done,
+    deref(pos self: SplitCursor): string {
+        let hit = find_sep(src=self.src, sep=self.sep, from=self.pos);
+        _str_slice(src=self.src, start=self.pos, end=hit)
+    }
+}
+
+impl _Cursor for SplitCursor {
+    next(pos self: SplitCursor): SplitCursor {
+        let n = len(self.src);
+        let hit = find_sep(src=self.src, sep=self.sep, from=self.pos);
+        if (hit == n) {
+            SplitCursor(src=self.src, sep=self.sep, pos=n, done=true)
+        } else {
+            SplitCursor(src=self.src, sep=self.sep, pos=hit + len(self.sep), done=false)
+        }
+    }
+}
+
+impl _Enumerable for Split {
+    can_enumerate(pos self: Split): bool => true,
+    is_finite(pos self: Split): bool => true,
+    start(pos self: Split): SplitCursor => SplitCursor(src=self.src, sep=self.sep, pos=0, done=false),
+}
+
+let pub split(pos src: string, pos sep: non_empty_string): Split => Split(src=src, sep=sep);

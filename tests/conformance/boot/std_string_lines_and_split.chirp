@@ -1,0 +1,96 @@
+// `std/string.lines` and `std/string.split` pure lazy enumeration.
+let str = _import("std/string");
+
+_expect(_is_pure(str.lines));
+_expect(_is_pure(str.split));
+
+// --- lines ---
+
+let empty_lines = str.lines("");
+_expect(_is_enumerable(empty_lines));
+_expect(_is_finite(empty_lines));
+let mut n_empty: int = 0;
+for (l in empty_lines) {
+    n_empty += 1;
+}
+_expect(n_empty == 0);
+
+// Trailing `\n`, `\r\n`, blank lines, and standalone `\r`.
+let mut idx: int = 0;
+for (line in str.lines("alpha\nbeta\r\n\ngamma\r\n")) {
+    let expected = match (idx) {
+        {0} => "alpha",
+        {1} => "beta",
+        {2} => "",
+        {3} => "gamma",
+        _any => _panic("too many lines"),
+    };
+    _expect(line == expected);
+    idx += 1;
+}
+_expect(idx == 4);
+
+// Single line without trailing newline.
+let mut single_count: int = 0;
+for (line in str.lines("solo")) {
+    _expect(line == "solo");
+    single_count += 1;
+}
+_expect(single_count == 1);
+
+// Just a newline yields one empty line.
+let mut nl_count: int = 0;
+for (line in str.lines("\n")) {
+    _expect(line == "");
+    nl_count += 1;
+}
+_expect(nl_count == 1);
+
+// Early break works cleanly.
+let mut first_line: string = "";
+for (line in str.lines("one\ntwo\nthree")) {
+    first_line = line;
+    break;
+}
+_expect(first_line == "one");
+
+// --- split ---
+
+let csv = str.split("a,b,c", ",");
+_expect(_is_enumerable(csv));
+_expect(_is_finite(csv));
+let mut sidx: int = 0;
+for (part in csv) {
+    let expected = match (sidx) {
+        {0} => "a",
+        {1} => "b",
+        {2} => "c",
+        _any => _panic("too many parts"),
+    };
+    _expect(part == expected);
+    sidx += 1;
+}
+_expect(sidx == 3);
+
+// Empty input yields one empty piece; trailing and consecutive separators preserve empty pieces.
+let mut eidx: int = 0;
+for (part in str.split("", ",")) {
+    _expect(part == "");
+    eidx += 1;
+}
+_expect(eidx == 1);
+
+let mut tidx: int = 0;
+for (part in str.split("a::b::::c::", "::")) {
+    let expected = match (tidx) {
+        {0} => "a",
+        {1} => "b",
+        {2} => "",
+        {3} => "c",
+        {4} => "",
+        _any => _panic("too many parts"),
+    };
+    _expect(part == expected);
+    tidx += 1;
+}
+_expect(tidx == 5);

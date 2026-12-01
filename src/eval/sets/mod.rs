@@ -350,7 +350,10 @@ fn check_shape(
                 projected.insert(key.clone(), get_field(key).unwrap().clone());
             }
             let rec = Value::Record(Rc::new(Record(projected)));
-            let res = call::invoke_computation_raw(eval, pred, rec, span)?;
+            eval.pure_eval_depth += 1;
+            let res = call::invoke_computation_raw(eval, pred, rec, span);
+            eval.pure_eval_depth -= 1;
+            let res = res?;
             match res {
                 Completion::Value(Value::Bool(b)) => Ok(b),
                 Completion::Value(other) => Err(eval.trap_error(

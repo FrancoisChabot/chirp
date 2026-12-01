@@ -102,7 +102,11 @@ pub enum NativeId {
 
     IoPrint,
     IoWrite,
+    IoEprint,
+    IoEwrite,
     IoInput,
+    IoReadStdin,
+    IoReadFile,
 
     SysArgs,
     SysExit,
@@ -137,7 +141,11 @@ impl NativeId {
             | NativeId::TraitsExclude
             | NativeId::IoPrint
             | NativeId::IoWrite
+            | NativeId::IoEprint
+            | NativeId::IoEwrite
             | NativeId::IoInput
+            | NativeId::IoReadStdin
+            | NativeId::IoReadFile
             | NativeId::SysArgs
             | NativeId::SysExit
             | NativeId::TestingExpect
@@ -222,7 +230,10 @@ impl NativeId {
 
     pub fn is_terminating(self) -> bool {
         match self {
-            NativeId::Import | NativeId::IoInput | NativeId::ComputeInvoke => false,
+            NativeId::Import
+            | NativeId::IoInput
+            | NativeId::IoReadStdin
+            | NativeId::ComputeInvoke => false,
 
             // Interface resolution or custom set belonging inside sets.* / traits.* might call user code
             NativeId::TraitsInterface
@@ -250,6 +261,8 @@ impl NativeId {
                 | NativeId::ComputePromise
                 | NativeId::IoPrint
                 | NativeId::IoWrite
+                | NativeId::IoEprint
+                | NativeId::IoEwrite
                 | NativeId::TestingExpect
                 | NativeId::TestingExpectStdout
                 | NativeId::TestingExpectStderr
@@ -340,7 +353,11 @@ impl NativeId {
             NativeId::SetsDescribeRange => "_describe_range",
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
+            NativeId::IoEprint => "_io_eprint",
+            NativeId::IoEwrite => "_io_ewrite",
             NativeId::IoInput => "_input",
+            NativeId::IoReadStdin => "_io_read_stdin",
+            NativeId::IoReadFile => "_io_read_file",
             NativeId::SysArgs => "_sys_args",
             NativeId::SysExit => "_sys_exit",
             NativeId::TestingExpect => "_expect",

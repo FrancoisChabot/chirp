@@ -1,0 +1,39 @@
+// Custom pure lazy enumeration via `_Enumerable`, `_Cursor`, and `_Dereferenceable`.
+let io = _import("std/io");
+
+// Bounded Fibonacci sequence (all terms <= limit).
+let FibUpTo = struct {
+    limit: >=0,
+};
+
+let FibCursor = struct {
+    a: >=0,
+    b: >=0,
+    limit: >=0,
+};
+
+impl _Dereferenceable for FibCursor {
+    can_deref(pos self: FibCursor): bool => self.a <= self.limit,
+    deref(pos self: FibCursor): >=0 => self.a,
+}
+
+impl _Cursor for FibCursor {
+    next(pos self: FibCursor): FibCursor =>
+        FibCursor(a=self.b, b=self.a + self.b, limit=self.limit),
+}
+
+impl _Enumerable for FibUpTo {
+    can_enumerate(pos self: FibUpTo): bool => true,
+    is_finite(pos self: FibUpTo): bool => true,
+    start(pos self: FibUpTo): FibCursor => FibCursor(a=0, b=1, limit=self.limit),
+}
+
+let seq = FibUpTo(limit=100);
+io.write("enumerable=");
+io.write(_is_enumerable(seq));
+io.write(" finite=");
+io.print(_is_finite(seq));
+
+for (n in seq) {
+    io.print(n);
+}

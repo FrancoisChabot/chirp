@@ -1,0 +1,4 @@
+// `std/io` operations are impure and must trap in pure-only contexts such as set predicates.
+let io = _import("std/io");
+let bad = { p: string | io.read_file(p) ∈ string };
+let check = "missing.txt" ∈ bad;

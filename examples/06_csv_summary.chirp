@@ -1,0 +1,108 @@
+// Reading a CSV file with `std/io`, `std/sys`, and lazy `std/string` iterators.
+// Run with default sample data:
+//   chirp examples/06_csv_summary.chirp
+// Or pass a custom CSV file:
+//   chirp examples/06_csv_summary.chirp -- path/to/scores.csv
+let io = _import("std/io");
+let str = _import("std/string");
+let sys = _import("std/sys");
+
+let ParseError = struct {
+    raw: string,
+};
+
+let parse_uint(pos s: string): >=0 ∪ ParseError {
+    let n = str.len(s);
+    if (n == 0) {
+        return ParseError(raw=s);
+    }
+    let mut acc: >=0 = 0;
+    for (ch in s) {
+        let digit = match (ch) {
+            {'0'} => 0,
+            {'1'} => 1,
+            {'2'} => 2,
+            {'3'} => 3,
+            {'4'} => 4,
+            {'5'} => 5,
+            {'6'} => 6,
+            {'7'} => 7,
+            {'8'} => 8,
+            {'9'} => 9,
+            _any  => return ParseError(raw=s),
+        };
+        acc = acc * 10 + digit;
+    }
+    acc
+}
+
+let argv = sys.args();
+let path = if (_seq_len(argv) > 0) { argv[0] } else { "examples/data/scores.csv" };
+
+let res = io.read_file(path);
+let text: string = match (res) {
+    string => res,
+    io.IoError => do {
+        io.print(res.error, to=io.stderr);
+        sys.exit(1);
+    },
+};
+
+let mut count: >=0 = 0;
+let mut total: >=0 = 0;
+let mut best_name: string = "";
+let mut best_score: >=0 = 0;
+let mut row_num: >=0 = 0;
+
+for (line in str.lines(text)) {
+    row_num += 1;
+    // Skip header line and blank lines.
+    if (row_num == 1 || str.len(line) == 0) {
+        continue;
+    }
+
+    let mut col: >=0 = 0;
+    let mut name: string = "";
+    let mut score_str: string = "";
+    for (field in str.split(line, ",")) {
+        if (col == 0) {
+            name = field;
+        } else if (col == 1) {
+            score_str = field;
+        }
+        col += 1;
+    }
+
+    let parsed = parse_uint(score_str);
+    let score: >=0 = match (parsed) {
+        >=0 => parsed,
+        ParseError => do {
+            io.write("invalid score on line ", to=io.stderr);
+            io.write(row_num, to=io.stderr);
+            io.write(": ", to=io.stderr);
+            io.print(parsed.raw, to=io.stderr);
+            sys.exit(1);
+        },
+    };
+
+    count += 1;
+    total += score;
+    if (count == 1 || score > best_score) {
+        best_name = name;
+        best_score = score;
+    }
+}
+
+io.write("rows: ");
+io.print(count);
+io.write("total: ");
+io.print(total);
+if (count > 0) {
+    io.write("average: ");
+    io.print(total / count);
+    io.write("top: ");
+    io.write(best_name);
+    io.write(" (");
+    io.write(best_score);
+    io.print(")");
+}

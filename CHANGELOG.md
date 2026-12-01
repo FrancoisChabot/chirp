@@ -34,9 +34,11 @@ This is the initial reference release. Not everything will be listed in the chan
 - `chirp test [<path>...]` runs Chirp test files.
 
 ## Standard Library
+- `std/io`
+  - Standard stream I/O (`print`, `write` with `stdout`/`stderr`, `read_line`, `read_stdin`) and whole-file UTF-8 text reading (`read_file` returning `string ∪ IoError`).
 - `std/sys`
   - `args()` lets you access argv
   - `exit()` lets you exit
 - `std/string`
-  - A somewhat random set of string utilities. Will likely change.
+  - String indexing/iterators (`len`, `char_at`, `Iter`, `slice_range`) and lazy `_Enumerable` splitting (`lines`, `split`).
     

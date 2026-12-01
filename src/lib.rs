@@ -5,7 +5,7 @@ pub mod model;
 pub mod syntax;
 
 use std::cell::RefCell;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -13,11 +13,14 @@ pub use diag::{SourceMap, Span, Trap, TrapKind, Warning};
 use eval::{Completion, Evaluator};
 use syntax::{lex, parse};
 
-/// Abstraction over host standard I/O used by `_print`, `_write`, `_input`, and `_inject_stdin`.
+/// Abstraction over host standard I/O used by `_print`, `_write`, `_input`, `std/io`, and `_inject_stdin`.
 pub trait IoHandler {
     fn print(&mut self, text: &str);
     fn write(&mut self, text: &str);
+    fn eprint(&mut self, text: &str);
+    fn ewrite(&mut self, text: &str);
     fn input(&mut self) -> Result<String, String>;
+    fn read_all(&mut self) -> Result<String, String>;
     fn inject_stdin(&mut self, _text: &str) {}
 }
 
@@ -56,9 +59,18 @@ impl InjectedStdin {
         };
         Some(line.to_string())
     }
+
+    fn read_all(&mut self) -> Option<String> {
+        if !self.has_injected {
+            return None;
+        }
+        let rest = self.buf[self.cursor..].to_string();
+        self.cursor = self.buf.len();
+        Some(rest)
+    }
 }
 
-/// Default host I/O handler backed by process stdout/stdin (with optional `_inject_stdin` buffer).
+/// Default host I/O handler backed by process stdout/stderr/stdin (with optional `_inject_stdin` buffer).
 #[derive(Debug, Default)]
 pub struct StdIo {
     injected: InjectedStdin,
@@ -80,6 +92,15 @@ impl IoHandler for StdIo {
         let _ = io::stdout().flush();
     }
 
+    fn eprint(&mut self, text: &str) {
+        eprintln!("{text}");
+    }
+
+    fn ewrite(&mut self, text: &str) {
+        eprint!("{text}");
+        let _ = io::stderr().flush();
+    }
+
     fn input(&mut self) -> Result<String, String> {
         if let Some(line) = self.injected.next_line() {
             return Ok(line);
@@ -99,6 +120,19 @@ impl IoHandler for StdIo {
         Ok(line)
     }
 
+    fn read_all(&mut self) -> Result<String, String> {
+        if let Some(text) = self.injected.read_all() {
+            return Ok(text);
+        }
+        let stdin = io::stdin();
+        let mut out = String::new();
+        stdin
+            .lock()
+            .read_to_string(&mut out)
+            .map_err(|e| format!("failed to read from stdin: {e}"))?;
+        Ok(out)
+    }
+
     fn inject_stdin(&mut self, text: &str) {
         self.injected.push(text);
     }
@@ -108,6 +142,7 @@ impl IoHandler for StdIo {
 #[derive(Debug, Default, Clone)]
 pub struct CapturedIo {
     pub stdout: String,
+    pub stderr: String,
     pub stdin_lines: Vec<String>,
     stdin_cursor: usize,
     injected: InjectedStdin,
@@ -121,6 +156,7 @@ impl CapturedIo {
     pub fn with_stdin(lines: Vec<String>) -> Self {
         Self {
             stdout: String::new(),
+            stderr: String::new(),
             stdin_lines: lines,
             stdin_cursor: 0,
             injected: InjectedStdin::default(),
@@ -138,6 +174,15 @@ impl IoHandler for CapturedIo {
         self.stdout.push_str(text);
     }
 
+    fn eprint(&mut self, text: &str) {
+        self.stderr.push_str(text);
+        self.stderr.push('\n');
+    }
+
+    fn ewrite(&mut self, text: &str) {
+        self.stderr.push_str(text);
+    }
+
     fn input(&mut self) -> Result<String, String> {
         if self.stdin_cursor < self.stdin_lines.len() {
             let line = self.stdin_lines[self.stdin_cursor].clone();
@@ -148,6 +193,19 @@ impl IoHandler for CapturedIo {
         } else {
             Ok(String::new())
         }
+    }
+
+    fn read_all(&mut self) -> Result<String, String> {
+        let mut out = String::new();
+        while self.stdin_cursor < self.stdin_lines.len() {
+            out.push_str(&self.stdin_lines[self.stdin_cursor]);
+            out.push('\n');
+            self.stdin_cursor += 1;
+        }
+        if let Some(rest) = self.injected.read_all() {
+            out.push_str(&rest);
+        }
+        Ok(out)
     }
 
     fn inject_stdin(&mut self, text: &str) {

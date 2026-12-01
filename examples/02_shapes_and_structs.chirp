@@ -1,0 +1,40 @@
+// Natures vs. constraints, closed structs with invariants, open shapes, and enums.
+let io = _import("std/io");
+
+// Refined constraint: all integers except zero.
+let nonzero = int \ {0};
+let safe_div(pos num: int, pos den: nonzero): int => num / den;
+
+// Enum with label-set matching.
+let Color = enum { red, green, blue };
+let color_name(pos c: Color): string => match (c) {
+    .red   => "red",
+    .green => "green",
+    .blue  => "blue",
+};
+
+// Closed struct with defaults and a whole-record invariant.
+let Rect = struct {
+    width: int = 1,
+    height: int = 1,
+    color: Color = Color.blue,
+    | width > 0 && height > 0
+};
+
+// Open structural shape: accepts any record or struct that has `width` and `height`.
+let Sized = has { width: >=0, height: >=0 };
+let area(pos item: Sized): int => item.width * item.height;
+
+let box = Rect(width=6, height=4, color=Color.green);
+let plain_record = { width = 3, height = 5, label = "extra field is fine" };
+
+io.write("box (");
+io.write(color_name(box.color));
+io.write(") area = ");
+io.print(area(box));
+
+io.write("record area = ");
+io.print(area(plain_record));
+
+io.write("42 / 7 = ");
+io.print(safe_div(42, 7));

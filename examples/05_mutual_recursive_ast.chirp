@@ -1,0 +1,26 @@
+// Recursive algebraic data via `mutual` groups and closed-struct unions.
+let io = _import("std/io");
+
+let calc = mutual {
+    Add = struct { left: Expr, right: Expr },
+    Mul = struct { left: Expr, right: Expr },
+    Neg = struct { inner: Expr },
+
+    Expr = int ∪ Add ∪ Mul ∪ Neg,
+
+    eval : fn((pos e: Expr) -> int) = fn(pos e: Expr) => match (e) {
+        int => e,
+        Add => eval(e.left) + eval(e.right),
+        Mul => eval(e.left) * eval(e.right),
+        Neg => -eval(e.inner),
+    },
+};
+
+// Represent: (3 + 4) * (-2 + 8) = 42
+let expr = calc.Mul(
+    left = calc.Add(left=3, right=4),
+    right = calc.Add(left=calc.Neg(inner=2), right=8),
+);
+
+io.write("(3 + 4) * (-2 + 8) = ");
+io.print(calc.eval(expr));

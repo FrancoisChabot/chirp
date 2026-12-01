@@ -1,8 +1,14 @@
 # Chirp examples
 
-The lexer samples that used to live here have moved:
+Runnable examples showcasing Dynamic Chirp v0.1. Run any example from the repository root with `cargo run -- examples/<file>.chirp` (or `chirp examples/<file>.chirp`):
 
-- The proposal-syntax lexer is now the [lexer design target](../docs/design_targets/lexer.chirp). Check its syntax with `chirp --ast-dump docs/design_targets/lexer.chirp`.
-- The adopted-syntax and older-design lexers were retired. They remain in git history before commit `67424dd` ("Proposals reorg").
+| File | Highlights |
+|---|---|
+| [01_fizzbuzz.chirp](01_fizzbuzz.chirp) | Predicate sets, set intersection (`∩`), set-based `match`, and ordered range iteration (`∈ 1..=30`). |
+| [02_shapes_and_structs.chirp](02_shapes_and_structs.chirp) | Natures vs. constraints, closed `struct` invariants and defaults, open `has` shapes, enums, and `int \ {0}`. |
+| [03_traits_and_dispatch.chirp](03_traits_and_dispatch.chirp) | Operator protocols (`_Add`, `_Orderable`), custom traits, and value-dispatched trait calls with pipes (`|>`). |
+| [04_custom_enumerable.chirp](04_custom_enumerable.chirp) | Pure lazy iteration by implementing `_Enumerable`, `_Cursor`, and `_Dereferenceable`. |
+| [05_mutual_recursive_ast.chirp](05_mutual_recursive_ast.chirp) | Recursive algebraic data via `mutual` groups and closed-struct unions (`int ∪ Add ∪ Mul ∪ Neg`). |
+| [06_csv_summary.chirp](06_csv_summary.chirp) | End-to-end CLI script using `std/io`, `std/sys`, and lazy `std/string` (`lines`, `split`) on [data/scores.csv](data/scores.csv). |
 
-For draft programs showing how Chirp code should read, see [docs/design_targets/](../docs/design_targets/README.md).
+For larger draft programs targeting post-v0.1 standard library modules, see [docs/design_targets/](../docs/design_targets/README.md).

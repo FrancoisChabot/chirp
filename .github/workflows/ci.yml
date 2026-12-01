@@ -49,3 +49,17 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked --no-fail-fast
+
+      - name: Run examples
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          examples=(examples/*.chirp)
+          if [ "${#examples[@]}" -eq 0 ]; then
+            echo "No examples found under examples/" >&2
+            exit 1
+          fi
+          for file in "${examples[@]}"; do
+            echo "==> $file"
+            cargo run --locked --quiet -- "$file"
+          done

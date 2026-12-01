@@ -372,3 +372,34 @@ pub fn exec_io_input(eval: &mut Evaluator, span: Option<Span>) -> EvalResult {
         &line,
     ))))
 }
+
+pub fn exec_io_read_stdin(eval: &mut Evaluator, span: Option<Span>) -> EvalResult {
+    let text = eval
+        .io
+        .borrow_mut()
+        .read_all()
+        .map_err(|e| eval.trap_error(e, span))?;
+    Ok(Completion::Value(Value::String(ChirpString::from_str(
+        &text,
+    ))))
+}
+
+pub fn exec_io_read_file(eval: &mut Evaluator, rec: &Record, span: Option<Span>) -> EvalResult {
+    let Some(Value::String(path)) = rec.0.get("path") else {
+        return Err(eval.trap_error("`_io_read_file` expects a `string` path", span));
+    };
+    let path_str = path.to_string();
+    match std::fs::read_to_string(&path_str) {
+        Ok(content) => Ok(Completion::Value(Value::String(ChirpString::from_str(
+            &content,
+        )))),
+        Err(e) => {
+            let mut fields = BTreeMap::new();
+            fields.insert(
+                "error".to_string(),
+                Value::String(ChirpString::from_str(&format!("{path_str}: {e}"))),
+            );
+            Ok(Completion::Value(Value::Record(Rc::new(Record(fields)))))
+        }
+    }
+}

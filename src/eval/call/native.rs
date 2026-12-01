@@ -453,6 +453,18 @@ pub(super) fn invoke_native(
             Ok(Completion::NoValue)
         }
 
+        NativeId::IoEprint => {
+            let v = rec.0.values().next().unwrap();
+            eval.io.borrow_mut().eprint(&v.to_string());
+            Ok(Completion::NoValue)
+        }
+
+        NativeId::IoEwrite => {
+            let v = rec.0.values().next().unwrap();
+            eval.io.borrow_mut().ewrite(&v.to_string());
+            Ok(Completion::NoValue)
+        }
+
         NativeId::OriginsMint => Ok(Completion::Value(Value::Origin(eval.mint_origin(span)))),
         NativeId::ShapesMake => {
             let fields = rec.0.get("fields").unwrap().clone();
@@ -837,6 +849,8 @@ pub(super) fn invoke_native(
             Ok(crate::boot::intrinsics::exec_is_range_producer(eval, rec)?)
         }
         NativeId::IoInput => crate::boot::intrinsics::exec_io_input(eval, span),
+        NativeId::IoReadStdin => crate::boot::intrinsics::exec_io_read_stdin(eval, span),
+        NativeId::IoReadFile => crate::boot::intrinsics::exec_io_read_file(eval, rec, span),
         NativeId::TestingExpect => {
             let Some(Value::Bool(cond)) = rec.0.get("cond") else {
                 return Err(eval.trap_error("`_expect` requires a bool", span));

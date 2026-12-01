@@ -1,0 +1,45 @@
+// Minimal standard stream and whole-file text I/O.
+
+// Closed nominal error struct for I/O failures.
+let pub IoError = struct {
+    error: string,
+};
+
+let pub ReadResult = string ∪ IoError;
+
+// Standard output destinations.
+let pub Output = enum {
+    stdout,
+    stderr,
+};
+
+let pub stdout = Output.stdout;
+let pub stderr = Output.stderr;
+
+// Standard output and error streams.
+let pub print(pos v, to: Output = stdout) {
+    match (to) {
+        .stdout => _io_print(v),
+        .stderr => _io_eprint(v),
+    }
+}
+
+let pub write(pos v, to: Output = stdout) {
+    match (to) {
+        .stdout => _io_write(v),
+        .stderr => _io_ewrite(v),
+    }
+}
+
+// Standard input.
+let pub read_line(): string => _io_read_line();
+let pub read_stdin(): string => _io_read_stdin();
+
+// Whole-file UTF-8 text reading.
+let pub read_file(pos path: string): ReadResult => do {
+    let res = _io_read_file(path);
+    match (res) {
+        string => res,
+        has { error: string } => IoError(error=res.error),
+    }
+};

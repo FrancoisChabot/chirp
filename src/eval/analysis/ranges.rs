@@ -270,7 +270,19 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::SetsNaturesInSet => Value::UniversalSet,
         NativeId::TraitsInterface => Value::Nature(Nature::Computation),
         NativeId::TraitsInterfaceCurried => Value::Nature(Nature::Nature),
-        NativeId::IoInput => Value::Nature(Nature::String),
+        NativeId::IoInput | NativeId::IoReadStdin => Value::Nature(Nature::String),
+        NativeId::IoReadFile => {
+            let mut err_fields = BTreeMap::new();
+            err_fields.insert("error".to_string(), Value::Nature(Nature::String));
+            let err_shape = Value::Shape(Rc::new(Shape {
+                fields: err_fields,
+                predicate: None,
+            }));
+            Value::ComposedSet(Rc::new(ComposedSet::Union(
+                Value::Nature(Nature::String),
+                err_shape,
+            )))
+        }
         NativeId::SysArgs => Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
             Nature::String,
         )))),
@@ -283,6 +295,8 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::SysExit
         | NativeId::IoPrint
         | NativeId::IoWrite
+        | NativeId::IoEprint
+        | NativeId::IoEwrite
         | NativeId::TestingExpect
         | NativeId::TestingExpectStdout
         | NativeId::TestingExpectStderr

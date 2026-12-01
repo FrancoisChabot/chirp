@@ -1,0 +1,3 @@
+// `std/string.split` rejects an empty separator via its `non_empty_string` constraint.
+let str = _import("std/string");
+let bad = str.split("abc", "");

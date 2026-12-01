@@ -1,0 +1,29 @@
+// `std/io` stream output (`stdout`/`stderr`), input (`read_line`/`read_stdin`), and purity.
+let io = _import("std/io");
+
+_expect(!_is_pure(io.print));
+_expect(!_is_pure(io.write));
+_expect(!_is_pure(io.read_line));
+_expect(!_is_pure(io.read_stdin));
+_expect(!_is_pure(io.read_file));
+_expect(!_is_pure(_io_eprint));
+_expect(!_is_pure(_io_ewrite));
+_expect(!_is_pure(_io_read_stdin));
+_expect(!_is_pure(_io_read_file));
+
+_inject_stdin("first line\nsecond line\nthird line");
+let first = io.read_line();
+let rest = io.read_stdin();
+
+_expect(first == "first line");
+_expect(rest == "second line\nthird line");
+
+io.write("out:");
+io.print(first);
+io.print(rest, to=io.stdout);
+
+io.write("err:", to=io.stderr);
+io.print("oops", to=io.stderr);
+
+_expect_stdout("out:first line\nsecond line\nthird line\n");
+_expect_stderr("err:oops\n");
