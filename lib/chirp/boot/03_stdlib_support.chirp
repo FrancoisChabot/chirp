@@ -1,4 +1,7 @@
 // Bootstrap intrinsics backing `std/` modules.
 
+let pub _str_len = _import(key="str.len", format="__chirp_boot");
+let pub _str_slice = _import(key="str.slice", format="__chirp_boot");
+
 let pub final _sys_args = _import(key="sys.args", format="__chirp_boot");
 let pub final _sys_exit = _import(key="sys.exit", format="__chirp_boot");

@@ -1,0 +1,11 @@
+// Pre-defined ranges that match the usual suspects. Very important for forcing code into a machine-emittable shape.
+
+let pub final i8 = -128..=127;
+let pub final i16 = -32768..=32767;
+let pub final i32 = -2147483648..=2147483647;
+let pub final i64 = -9223372036854775808..=9223372036854775807;
+
+let pub final u8 = 0..=255;
+let pub final u16 = 0..=65535;
+let pub final u32 = 0..=4294967295;
+let pub final u64 = 0..=18446744073709551615;

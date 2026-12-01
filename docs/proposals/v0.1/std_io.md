@@ -4,7 +4,7 @@ Status — READY.
 
 Target — v0.1.
 
-Add a small `std/io` module providing standard stream I/O (`print`, `write`, `read_line`, `read_stdin`) and whole-file UTF-8 text reading (`read_file`), backed by interpreter intrinsics in `03_stdlib_support.chirp` (see [bootstrap_stages.md](bootstrap_stages.md)).
+Add a small `std/io` module providing standard stream I/O (`print`, `write`, `read_line`, `read_stdin`) and whole-file UTF-8 text reading (`read_file`), backed by interpreter intrinsics in [03_stdlib_support.chirp](../../../lib/chirp/boot/03_stdlib_support.chirp).
 
 ## Motivation
 

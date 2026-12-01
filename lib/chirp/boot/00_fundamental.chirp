@@ -143,7 +143,7 @@ let pub _make_dependent_signature = _import(key="compute.make_dependent_signatur
 let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
 let pub final _signature = _nature_of(fn(()));
 
-// ------------------ Order and arithmetic protocols ------------------ //
+// ------------------ Order protocol ------------------ //
 
 let int_le = _import(key="math.int_le", format="__chirp_boot");
 let char_le = _import(key="math.char_le", format="__chirp_boot");
@@ -178,108 +178,6 @@ _implement(
 );
 
 register(key="traits.orderable", value=_Orderable);
-
-let int_add = _import(key="math.int_add", format="__chirp_boot");
-let int_sub = _import(key="math.int_sub", format="__chirp_boot");
-let int_mul = _import(key="math.int_mul", format="__chirp_boot");
-let int_div = _import(key="math.int_div", format="__chirp_boot");
-let int_rem = _import(key="math.int_rem", format="__chirp_boot");
-let int_neg = _import(key="math.int_neg", format="__chirp_boot");
-
-let pub _Add = _make_trait(fn(Self: _nature) => struct {
-    rhs_domain: _Set,
-    add:        _pure_fn ∩ _Callable,
-    | add ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
-});
-
-let pub _Sub = _make_trait(fn(Self: _nature) => struct {
-    rhs_domain: _Set,
-    sub:        _pure_fn ∩ _Callable,
-    | sub ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
-});
-
-let pub _Mul = _make_trait(fn(Self: _nature) => struct {
-    rhs_domain: _Set,
-    mul:        _pure_fn ∩ _Callable,
-    | mul ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
-});
-
-let pub _Div = _make_trait(fn(Self: _nature) => struct {
-    rhs_domain: _Set,
-    div:        _pure_fn ∩ _Callable,
-    | div ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
-});
-
-let pub _Rem = _make_trait(fn(Self: _nature) => struct {
-    rhs_domain: _Set,
-    rem:        _pure_fn ∩ _Callable,
-    | rem ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
-});
-
-let pub _Neg = _make_trait(fn(Self: _nature) => struct {
-    neg: _pure_fn ∩ _Callable,
-    | neg ∈ fn((pos self: Self) -> _any)
-});
-
-_implement(
-    trait=_Add,
-    on=int,
-    impl=_interface_of(_Add)(int)(
-        rhs_domain = int,
-        add = int_add,
-    )
-);
-
-_implement(
-    trait=_Sub,
-    on=int,
-    impl=_interface_of(_Sub)(int)(
-        rhs_domain = int,
-        sub = int_sub,
-    )
-);
-
-_implement(
-    trait=_Mul,
-    on=int,
-    impl=_interface_of(_Mul)(int)(
-        rhs_domain = int,
-        mul = int_mul,
-    )
-);
-
-_implement(
-    trait=_Div,
-    on=int,
-    impl=_interface_of(_Div)(int)(
-        rhs_domain = int \ {0},
-        div = int_div,
-    )
-);
-
-_implement(
-    trait=_Rem,
-    on=int,
-    impl=_interface_of(_Rem)(int)(
-        rhs_domain = int \ {0},
-        rem = int_rem,
-    )
-);
-
-_implement(
-    trait=_Neg,
-    on=int,
-    impl=_interface_of(_Neg)(int)(
-        neg = int_neg,
-    )
-);
-
-register(key="traits.add", value=_Add);
-register(key="traits.sub", value=_Sub);
-register(key="traits.mul", value=_Mul);
-register(key="traits.div", value=_Div);
-register(key="traits.rem", value=_Rem);
-register(key="traits.neg", value=_Neg);
 
 // ------------------ Dereference and indexing protocols ------------------ //
 
@@ -346,20 +244,5 @@ _implement(
 let pub _seq_len = _import(key="seq.len", format="__chirp_boot");
 let pub _seq_of = _import(key="seq.of", format="__chirp_boot");
 
-let pub _str_len = _import(key="str.len", format="__chirp_boot");
-let pub _str_slice = _import(key="str.slice", format="__chirp_boot");
 let pub final _range = _import(key="natures.range", format="__chirp_boot");
 let pub _describe_range = _import(key="sets.describe_range", format="__chirp_boot");
-
-
-
-// pre-defined ranges that match the usual suspects. Very important for forcing code into a machine-emittable shape.
-let pub final i8 = -128..=127;
-let pub final i16 = -32768..=32767;
-let pub final i32 = -2147483648..=2147483647;
-let pub final i64 = -9223372036854775808..=9223372036854775807;
-
-let pub final u8 = 0..=255;
-let pub final u16 = 0..=65535;
-let pub final u32 = 0..=4294967295;
-let pub final u64 = 0..=18446744073709551615;
