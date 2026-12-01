@@ -294,7 +294,7 @@ pub(super) fn known_no_normal_return(
         return matches!(
             computation,
             Computation::Native {
-                id: NativeId::ComputePanic,
+                id: NativeId::ComputePanic | NativeId::SysExit,
                 ..
             }
         );
@@ -312,6 +312,7 @@ pub(super) fn known_no_normal_return(
                     Some(Value::Bool(true))
                 ) && matches!(&body.kind, StmtKind::Block { entries, .. } if entries.is_empty())
             }
+
             _ => false,
         }
     }
@@ -332,9 +333,10 @@ pub(super) fn known_no_normal_return(
                     && matches!(
                         eval_static_const(eval, callee, scope),
                         Some(Value::Computation(comp)) if matches!(comp.as_ref(),
-                            Computation::Native { id: NativeId::ComputePanic, .. })
+                            Computation::Native { id: NativeId::ComputePanic | NativeId::SysExit, .. })
                     )
             }
+
             ExprKind::DoBlock { entries, tail, .. } => match entries.first() {
                 Some(statement) => terminal_stmt(eval, statement, scope),
                 None => tail
@@ -400,6 +402,7 @@ fn known_belonging(eval: &Evaluator, value: &Value, set: &Value) -> Option<bool>
                 None
             }
         }
+
         _ => None,
     }
 }
@@ -688,6 +691,7 @@ fn prove_result_stmt(
             }
             Some(true)
         }
+
         StmtKind::If {
             cond,
             then_branch,
@@ -710,6 +714,7 @@ fn prove_result_stmt(
             }
             Some(yes_continues || no_continues)
         }
+
         StmtKind::Let {
             modifiers,
             name,
@@ -731,6 +736,7 @@ fn prove_result_stmt(
             facts.env.insert(name.clone(), range);
             Some(true)
         }
+
         _ => None,
     }
 }
@@ -763,6 +769,7 @@ fn prove_result_expr(
                 None => Some(true),
             }
         }
+
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -777,14 +784,17 @@ fn prove_result_expr(
             let no_continues = prove_result_expr(eval, else_expr, target, &mut no, tail)?;
             Some(yes_continues || no_continues)
         }
+
         ExprKind::Call { callee, args } => {
             let Value::Computation(comp) = eval_static_const(eval, callee, &facts.env)? else {
                 return None;
             };
             if let Computation::Native { id, .. } = comp.as_ref() {
-                if *id == NativeId::ComputePanic || (*id == NativeId::ComputePromise && !tail) {
+                if matches!(id, NativeId::ComputePanic | NativeId::SysExit)
+                    || (*id == NativeId::ComputePromise && !tail)
+                {
                     let (_space, fields) = proof_call_fields(eval, &comp, args, facts)?;
-                    if *id == NativeId::ComputePanic {
+                    if matches!(id, NativeId::ComputePanic | NativeId::SysExit) {
                         return Some(false);
                     }
                     for (_, expression) in fields.values() {
@@ -807,6 +817,7 @@ fn prove_result_expr(
                     return Some(false);
                 }
             }
+
             // A recursive knot's explicit contract is an induction hypothesis.
             // Its guarantee applies only to records admitted by that signature.
             if let Some(contract) = comp.declared_constraint() {
@@ -817,6 +828,7 @@ fn prove_result_expr(
             }
             None
         }
+
         _ => {
             let range = proof_operand_range(eval, expr, facts)?;
             if !tail {
@@ -954,6 +966,7 @@ fn proves_recursive_call(
                 .collect();
             proves_call_result(eval, result, &projected, target, facts)
         }
+
         Value::ComposedSet(set) => match set.as_ref() {
             ComposedSet::Intersection(a, b) => {
                 proves_recursive_call(eval, a, fields, defaults, target, facts)
@@ -1018,6 +1031,7 @@ fn proof_operand_range(eval: &mut Evaluator, expr: &Expr, facts: &ResultFacts) -
                 proof_operand_range(eval, item, facts)?;
             }
         }
+
         _ => return None,
     }
     Some(expr_range(eval, expr, &mut facts.env.clone(), 16))

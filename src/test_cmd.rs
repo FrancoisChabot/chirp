@@ -46,12 +46,14 @@ fn parse_test_args(args: impl Iterator<Item = String>) -> Result<TestArgs, Strin
                     .ok_or_else(|| "missing argument for --filter".to_string())?;
                 out.filter = Some(val);
             }
+
             "--boot-dir" => {
                 let val = args
                     .next()
                     .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
                 out.boot_dir = Some(PathBuf::from(val));
             }
+
             _ if arg.starts_with('-') => {
                 return Err(format!("unknown option for test: {arg}"));
             }
@@ -230,6 +232,7 @@ impl<'a> JsonParser<'a> {
                     Err("invalid literal in JSON".to_string())
                 }
             }
+
             b'f' => {
                 if self.bytes[self.pos..].starts_with(b"false") {
                     self.pos += 5;
@@ -238,6 +241,7 @@ impl<'a> JsonParser<'a> {
                     Err("invalid literal in JSON".to_string())
                 }
             }
+
             b'n' => {
                 if self.bytes[self.pos..].starts_with(b"null") {
                     self.pos += 4;
@@ -246,6 +250,7 @@ impl<'a> JsonParser<'a> {
                     Err("invalid literal in JSON".to_string())
                 }
             }
+
             b'-' | b'0'..=b'9' => self.parse_number(),
             _ => Err(format!("unexpected byte in JSON: {}", b as char)),
         }
@@ -347,6 +352,7 @@ impl<'a> JsonParser<'a> {
                             .ok_or_else(|| "invalid Unicode scalar in \\u escape".to_string())?;
                         out.push(ch);
                     }
+
                     _ => return Err("invalid JSON escape sequence".to_string()),
                 }
             } else {
@@ -444,6 +450,7 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
                     parsed.warning_codes.push(code.to_string());
                 }
             }
+
             (1, "expectations") => {
                 if let Some(v) = obj.get("expected_stdout") {
                     parsed.expected_stdout = match v {
@@ -487,6 +494,7 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
                 }
                 stage = 2;
             }
+
             (2, "expectation_checks") => {
                 let _count = obj
                     .get("count")
@@ -494,6 +502,7 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
                     .ok_or_else(|| "expectation_checks missing count".to_string())?;
                 stage = 3;
             }
+
             (3, "outcome") => {
                 let outcome = obj
                     .get("outcome")
@@ -502,6 +511,7 @@ fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
                 parsed.outcome = Some(outcome.to_string());
                 stage = 4;
             }
+
             _ => {
                 return Err(format!(
                     "unexpected or out-of-order run report event '{event}' at stage {stage}"

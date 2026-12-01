@@ -1,0 +1,2 @@
+// `_replace_args` validates its argument against `_seq_of(string)`.
+_replace_args([1, 2]);

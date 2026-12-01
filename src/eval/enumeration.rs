@@ -244,6 +244,7 @@ pub(super) fn invoke_builtin(
             }
             live(eval, receiver, span).map(Value::Bool)
         }
+
         NativeId::BuiltinCursorCanDeref => live(eval, receiver, span).map(Value::Bool),
         NativeId::BuiltinCursorDeref => read(eval, receiver, span),
         NativeId::BuiltinCursorNext => advance(eval, receiver, span),
@@ -313,6 +314,7 @@ fn builtin_finite(
                         && analysis::normal_belonging_over(eval, left, right)
                 }
             }
+
             ComposedSet::Complement(_) => false,
         },
         _ => false,
@@ -404,11 +406,13 @@ fn pull_stream(
             *index += usize::from(next.is_some());
             next
         }
+
         Stream::String { string, index } => {
             let next = string.get(*index).map(Value::Char);
             *index += usize::from(next.is_some());
             next
         }
+
         Stream::Integers {
             current,
             upper,
@@ -421,6 +425,7 @@ fn pull_stream(
             *current = current.add(&ChirpInt::from_i64(if *descending { -1 } else { 1 }));
             Some(value)
         }
+
         Stream::AllIntegers(current) => {
             let value = Value::Int(current.clone());
             *current = if *current <= ChirpInt::from_i64(0) {
@@ -430,6 +435,7 @@ fn pull_stream(
             };
             Some(value)
         }
+
         Stream::Characters { current, upper } => {
             if *current > *upper {
                 return Ok(None);
@@ -438,6 +444,7 @@ fn pull_stream(
             *current += 1;
             Some(value)
         }
+
         Stream::Filter { input, test } => {
             while let Some(item) = pull_operand(eval, input, span)? {
                 if sets::belongs(eval, &item, &test.0, span)? {
@@ -446,6 +453,7 @@ fn pull_stream(
             }
             None
         }
+
         Stream::Union {
             operands,
             turn,
@@ -505,6 +513,7 @@ fn builtin_stream(
             sets::sort_if_uniform_orderable(eval, &mut values, span)?;
             items(values)
         }
+
         Value::Nature(Nature::Bool) => items(vec![Value::Bool(false), Value::Bool(true)]),
         Value::Nature(Nature::Enum(def)) => items(
             def.symbols
@@ -538,6 +547,7 @@ fn builtin_stream(
                 None => Stream::End,
             }
         }
+
         Value::RangeSet(range) if matches!(range.bound_nature(), Nature::Int) => {
             let bound = |bound: &crate::model::RangeBound, delta| {
                 let Value::Int(value) = &bound.value else {
@@ -563,6 +573,7 @@ fn builtin_stream(
                 }
             }
         }
+
         Value::TupleShape(shape) if shape.0.is_empty() => items(vec![Value::Seq(Rc::from([]))]),
         Value::SeqOfSet(set) if set.0.is_empty_enumerated_set() => {
             items(vec![Value::Seq(Rc::from([]))])
@@ -583,12 +594,14 @@ fn builtin_stream(
                     test: SameKey(right.clone()),
                 }
             }
+
             ComposedSet::Intersection(left, right) if is_finite(eval, right, span)? => {
                 Stream::Filter {
                     input: operand(right),
                     test: SameKey(left.clone()),
                 }
             }
+
             _ => return Err(eval.trap_error("set is not enumerable", span)),
         },
         _ => {

@@ -1,0 +1,8 @@
+// Process and host runtime operations.
+
+// Returns the arguments forwarded to the script (everything after `--`).
+let pub args(): _seq_of(string) => _sys_args();
+
+// Terminates execution cleanly with the given exit status code.
+// Diverges (empty result space `{}`).
+let pub exit(pos code: u8 = 0): {} => _sys_exit(code);

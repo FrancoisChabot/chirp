@@ -104,6 +104,9 @@ pub enum NativeId {
     IoWrite,
     IoInput,
 
+    SysArgs,
+    SysExit,
+
     TestingExpect,
     TestingExpectStdout,
     TestingExpectStderr,
@@ -111,6 +114,7 @@ pub enum NativeId {
     TestingExpectTestFailure,
     TestingExpectWarning,
     TestingInjectStdin,
+    TestingReplaceArgs,
 
     BuiltinSetBelongs,
     BuiltinSetBelongsRange,
@@ -134,13 +138,16 @@ impl NativeId {
             | NativeId::IoPrint
             | NativeId::IoWrite
             | NativeId::IoInput
+            | NativeId::SysArgs
+            | NativeId::SysExit
             | NativeId::TestingExpect
             | NativeId::TestingExpectStdout
             | NativeId::TestingExpectStderr
             | NativeId::TestingExpectExit
             | NativeId::TestingExpectTestFailure
             | NativeId::TestingExpectWarning
-            | NativeId::TestingInjectStdin => false,
+            | NativeId::TestingInjectStdin
+            | NativeId::TestingReplaceArgs => false,
 
             NativeId::ComputeInvoke => false, // depends on target callable
 
@@ -216,6 +223,7 @@ impl NativeId {
     pub fn is_terminating(self) -> bool {
         match self {
             NativeId::Import | NativeId::IoInput | NativeId::ComputeInvoke => false,
+
             // Interface resolution or custom set belonging inside sets.* / traits.* might call user code
             NativeId::TraitsInterface
             | NativeId::TraitsInterfaceCurried
@@ -249,6 +257,7 @@ impl NativeId {
                 | NativeId::TestingExpectTestFailure
                 | NativeId::TestingExpectWarning
                 | NativeId::TestingInjectStdin
+                | NativeId::TestingReplaceArgs
         )
     }
 
@@ -332,6 +341,8 @@ impl NativeId {
             NativeId::IoPrint => "_print",
             NativeId::IoWrite => "_write",
             NativeId::IoInput => "_input",
+            NativeId::SysArgs => "_sys_args",
+            NativeId::SysExit => "_sys_exit",
             NativeId::TestingExpect => "_expect",
             NativeId::TestingExpectStdout => "_expect_stdout",
             NativeId::TestingExpectStderr => "_expect_stderr",
@@ -339,6 +350,7 @@ impl NativeId {
             NativeId::TestingExpectTestFailure => "_expect_test_failure",
             NativeId::TestingExpectWarning => "_expect_warning",
             NativeId::TestingInjectStdin => "_inject_stdin",
+            NativeId::TestingReplaceArgs => "_replace_args",
             NativeId::BuiltinSetBelongs => "builtin_set.belongs",
             NativeId::BuiltinSetBelongsRange => "builtin_set.belongs_range",
         }
@@ -426,6 +438,7 @@ impl Computation {
                 };
                 Some(upgrade_value_knots(dc))
             }
+
             _ => None,
         }
     }
@@ -443,6 +456,7 @@ impl Computation {
                 };
                 Some(t.clone())
             }
+
             _ => None,
         }
     }
@@ -557,6 +571,7 @@ fn try_upgrade_struct_def(def: &Rc<StructDef>) -> Option<Rc<StructDef>> {
                 param_order: param_order.clone(),
             }))
         }
+
         StructDef::Recursive { key, group, index } => {
             let uk = try_upgrade_recursive_key(key);
             let ug = if group.is_weak() {
@@ -610,6 +625,7 @@ fn try_upgrade_shape(shape: &Rc<Shape>) -> Option<Rc<Shape>> {
                 Some(p.clone())
             }
         }
+
         None => None,
     };
     changed.then(|| {
@@ -652,6 +668,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 index: *index,
             }))
         }
+
         Computation::UserLambda {
             origin,
             param_space,
@@ -682,6 +699,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 body: body.clone(),
             }))
         }
+
         Computation::PredicateLambda {
             origin,
             param_space,
@@ -702,6 +720,7 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 expr: expr.clone(),
             }))
         }
+
         Computation::Native {
             id,
             origin,
@@ -797,6 +816,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
                 }))
             })
         }
+
         Value::Trait(tr) => try_upgrade_computation(&tr.factory).map(|f| {
             Value::Trait(Rc::new(Trait {
                 origin: tr.origin,
@@ -826,6 +846,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
             }
             changed.then(|| Value::EnumeratedSet(Rc::new(EnumeratedSet(out))))
         }
+
         Value::Shape(sh) => try_upgrade_shape(sh).map(Value::Shape),
         Value::TupleShape(ts) => {
             let mut changed = false;
@@ -840,6 +861,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
             }
             changed.then(|| Value::TupleShape(Rc::new(TupleShape(out))))
         }
+
         Value::SeqOfSet(sos) => {
             try_upgrade_value(&sos.0).map(|u| Value::SeqOfSet(Rc::new(SeqOfSet(u))))
         }
@@ -855,6 +877,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
                 result: ur.or_else(|| sig.result.clone()),
             })))
         }
+
         Value::PredicateSet(ps) => try_upgrade_shape(&ps.shape)
             .map(|s| Value::PredicateSet(Rc::new(PredicateSet { shape: s }))),
         Value::ComposedSet(cs) => match cs.as_ref() {
@@ -869,6 +892,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
                     ub.unwrap_or_else(|| b.clone()),
                 ))))
             }
+
             ComposedSet::Intersection(a, b) => {
                 let ua = try_upgrade_value(a);
                 let ub = try_upgrade_value(b);
@@ -880,6 +904,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
                     ub.unwrap_or_else(|| b.clone()),
                 ))))
             }
+
             ComposedSet::Complement(a) => try_upgrade_value(a)
                 .map(|ua| Value::ComposedSet(Rc::new(ComposedSet::Complement(ua)))),
         },
@@ -904,6 +929,7 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
                 upper: uu.or_else(|| rs.upper.clone()),
             })))
         }
+
         Value::StructInputSet(sis) => try_upgrade_struct_def(&sis.0)
             .map(|d| Value::StructInputSet(Rc::new(StructInputSet(d)))),
         Value::DerefSet(ds) => {
@@ -1045,6 +1071,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+
             Value::EnumerationCursor(_) => write!(f, "<enumeration cursor>"),
             Value::Seq(items) => {
                 write!(f, "[")?;
@@ -1056,6 +1083,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "]")
             }
+
             Value::StructValue(s) => {
                 write!(f, "{}{{", Nature::Struct(s.def.clone()))?;
                 for (idx, (k, v)) in s.members.iter().enumerate() {
@@ -1066,6 +1094,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+
             Value::EnumValue(e) => write!(f, "{}.{}", Nature::Enum(e.def.clone()), e.symbol),
             Value::FiniteValue(fv) => write!(f, "finite#{}[{}]", fv.nature.id.0, fv.index),
             Value::Nature(n) => write!(f, "{n}"),
@@ -1089,6 +1118,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+
             Value::Shape(sh) => {
                 write!(f, "has {{")?;
                 for (idx, (k, v)) in sh.fields.iter().enumerate() {
@@ -1102,6 +1132,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "}}")
             }
+
             Value::TupleShape(ts) => {
                 write!(f, "has [")?;
                 for (idx, c) in ts.0.iter().enumerate() {
@@ -1112,6 +1143,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, "]")
             }
+
             Value::SeqOfSet(sos) => write!(f, "_seq_of({})", sos.0),
             Value::Signature(sig) => {
                 write!(f, "fn((")?;
@@ -1134,6 +1166,7 @@ impl fmt::Display for Value {
                 }
                 write!(f, ")")
             }
+
             Value::PredicateSet(ps) => {
                 write!(f, "{{ {}: {} | <pred> }}", ps.field_name(), ps.domain())
             }

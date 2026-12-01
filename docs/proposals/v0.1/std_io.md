@@ -1,10 +1,10 @@
 # Minimal `std/io` module for v0.1
 
-Status — Draft.
+Status — READY.
 
 Target — v0.1.
 
-Add a small `std/io` module providing standard stream I/O (`print`, `println`, `eprint`, `eprintln`, `read_line`, `read_stdin`) and whole-file UTF-8 text reading (`read_file`), backed by interpreter intrinsics in `03_stdlib_support.chirp` (see [bootstrap_stages.md](bootstrap_stages.md)).
+Add a small `std/io` module providing standard stream I/O (`print`, `write`, `read_line`, `read_stdin`) and whole-file UTF-8 text reading (`read_file`), backed by interpreter intrinsics in `03_stdlib_support.chirp` (see [bootstrap_stages.md](bootstrap_stages.md)).
 
 ## Motivation
 
@@ -12,7 +12,7 @@ Today, a Chirp program can only read `stdin` and write `stdout` through temporar
 
 ## Scope and separation of concerns
 
-- Provides standard output, standard error, and standard input helpers (`print`, `println`, `eprint`, `eprintln`, `read_line`, `read_stdin`).
+- Provides standard output, standard error, and standard input helpers (`print`, `write`, `read_line`, `read_stdin`), routing output via `to=` (`stdout` by default, or `stderr`).
 - Provides whole-file UTF-8 text reading (`read_file`) as a one-shot, value-returning operation (no open file handles).
 - Richer filesystem operations (`write_file`, directory traversal, scoped temp files) remain post-v0.1 (e.g., in `std/fs`).
 - Existing bootstrap bindings `_print`, `_write`, and `_input` in [99_dev_compromises.chirp](../../../lib/chirp/boot/99_dev_compromises.chirp) remain intact in v0.1 for backward compatibility with existing conformance tests, and can be deprecated once tests migrate to `std/io`.
@@ -29,11 +29,18 @@ let pub IoError = struct {
 
 let pub ReadResult = string ∪ IoError;
 
+// Standard output destinations.
+let pub Output = enum {
+    stdout,
+    stderr,
+};
+
+let pub stdout = Output.stdout;
+let pub stderr = Output.stderr;
+
 // Standard output and error streams.
-let pub print(pos v) { ... }          // writes display form of v to stdout (no newline)
-let pub println(pos v = "") { ... }   // writes display form of v + '\n' to stdout
-let pub eprint(pos v) { ... }         // writes display form of v to stderr (no newline)
-let pub eprintln(pos v = "") { ... }  // writes display form of v + '\n' to stderr
+let pub print(pos v, to: Output = stdout) { ... }  // writes display form of v + '\n'
+let pub write(pos v, to: Output = stdout) { ... }  // writes display form of v (no newline)
 
 // Standard input.
 let pub read_line(): string => ...;   // reads one line from stdin (without trailing newline)
@@ -44,6 +51,8 @@ let pub read_file(pos path: string): ReadResult => ...;
 ```
 
 Notes:
+- `print` writes with a trailing newline and `write` writes raw without a newline, matching the existing `_print` / `_write` convention. Both default to `to = stdout` and accept `to = stderr`.
+- Exporting `stdout` and `stderr` as values (backed by `Output` in v0.1) keeps call sites like `io.print(msg, to=io.stderr)` forward-compatible if `to:` later widens to a `Writer` trait.
 - `read_file(path)` reads the file at `path` as UTF-8 text and returns either the file's contents (`string`) on success or `IoError(error=<diagnostic message>)` on failure (missing file, permission denied, invalid UTF-8, etc.).
 
 ### Example usage
@@ -56,11 +65,11 @@ let res = io.read_file("notes.txt");
 let text: string = match (res) {
     string => res,
     io.IoError => do {
-        io.eprintln(res.error);
+        io.print(res.error, to=io.stderr);
         sys.exit(1);
     },
 };
-io.print(text);
+io.write(text);
 ```
 
 ## Error representation and Static Chirp erasure
@@ -92,11 +101,11 @@ Returning plain record literals (`{ value = s }` vs. `{ error = msg }`) under an
 ### Intrinsic plumbing and purity
 
 - `_import(key=..., format="__chirp_boot")` remains restricted to `lib/chirp/boot/`.
-- Raw `_`-prefixed intrinsics (`_io_eprint`, `_io_eprintln`, `_io_read_line`, `_io_read_stdin`, `_io_read_file`, alongside `_io_print` / `_io_write` or existing `_print`/`_write`) live in `lib/chirp/boot/03_stdlib_support.chirp` and are wrapped by `lib/chirp/std/io.chirp`.
+- Raw `_`-prefixed intrinsics (`_io_eprint`, `_io_ewrite`, `_io_read_line`, `_io_read_stdin`, `_io_read_file`, alongside `_io_print` / `_io_write` or existing `_print`/`_write`) live in `lib/chirp/boot/03_stdlib_support.chirp` and are wrapped by `lib/chirp/std/io.chirp`.
 - All new intrinsics are **impure**:
   - Calling them inside a set predicate (`belongs`, `belongs_range`), a `mutual` Phase 1 formation context, or any other pure-only context traps with an **error**.
   - `_is_pure` evaluates to `false` for all of them.
-- `IoHandler` in Rust gains `eprint` / `eprintln` (stderr) and `read_all` (stdin) hooks alongside existing `print` / `write` / `input`, so tests can capture `stderr` and inject `stdin` cleanly.
+- `IoHandler` in Rust gains `eprint` / `ewrite` (stderr) and `read_all` (stdin) hooks alongside existing `print` / `write` / `input`, so tests can capture `stderr` and inject `stdin` cleanly.
 
 ## Out of scope for v0.1
 

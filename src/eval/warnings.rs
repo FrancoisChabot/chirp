@@ -64,6 +64,7 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
             }
             collect_assigned_vars_expr_deep(init, out);
         }
+
         StmtKind::LetDestructure { items, init, .. } => {
             for item in items {
                 if let Some(c) = &item.constraint {
@@ -72,6 +73,7 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
             }
             collect_assigned_vars_expr_deep(init, out);
         }
+
         StmtKind::Assign {
             target,
             path,
@@ -86,12 +88,14 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
             }
             collect_assigned_vars_expr_deep(value, out);
         }
+
         StmtKind::Expr(e) => collect_assigned_vars_expr_deep(e, out),
         StmtKind::Block { entries, .. } => {
             for s in entries {
                 collect_assigned_vars_stmt_deep(s, out);
             }
         }
+
         StmtKind::While { cond, body, .. } => {
             collect_assigned_vars_expr_deep(cond, out);
             collect_assigned_vars_stmt_deep(body, out);
@@ -111,6 +115,7 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
                 collect_assigned_vars_stmt_deep(el, out);
             }
         }
+
         StmtKind::Match { subject, arms } => {
             collect_assigned_vars_expr_deep(subject, out);
             for a in arms {
@@ -118,6 +123,7 @@ fn collect_assigned_vars_stmt_deep(stmt: &Stmt, out: &mut Vec<String>) {
                 collect_assigned_vars_stmt_deep(&a.body, out);
             }
         }
+
         StmtKind::Impl(imp) => {
             collect_assigned_vars_expr_deep(&imp.trait_expr, out);
             collect_assigned_vars_expr_deep(&imp.target_expr, out);
@@ -168,6 +174,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
+
                 CallArgs::Positional { unnamed, named } => {
                     for arg in unnamed {
                         collect_assigned_vars_expr_deep(arg, out);
@@ -176,6 +183,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                         collect_assigned_vars_expr_deep(&f.value, out);
                     }
                 }
+
                 CallArgs::Spread { base, overrides } => {
                     collect_assigned_vars_expr_deep(base, out);
                     for f in overrides {
@@ -184,6 +192,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                 }
             }
         }
+
         ExprKind::Pipe {
             lhs,
             callee,
@@ -200,6 +209,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                 collect_assigned_vars_expr_deep(&f.value, out);
             }
         }
+
         ExprKind::EnumeratedSet(items)
         | ExprKind::TupleLit(items)
         | ExprKind::TupleShapeExpr(items) => {
@@ -207,17 +217,20 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                 collect_assigned_vars_expr_deep(item, out);
             }
         }
+
         ExprKind::RecordLit(fields) => {
             for f in fields {
                 collect_assigned_vars_expr_deep(&f.value, out);
             }
         }
+
         ExprKind::RecordUpdate { base, overrides } => {
             collect_assigned_vars_expr_deep(base, out);
             for f in overrides {
                 collect_assigned_vars_expr_deep(&f.value, out);
             }
         }
+
         ExprKind::DoBlock {
             constraint,
             entries,
@@ -234,6 +247,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
                 collect_assigned_vars_expr_deep(t, out);
             }
         }
+
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -243,6 +257,7 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
             collect_assigned_vars_expr_deep(then_expr, out);
             collect_assigned_vars_expr_deep(else_expr, out);
         }
+
         ExprKind::MatchExpr { subject, arms } => {
             collect_assigned_vars_expr_deep(subject, out);
             for a in arms {
@@ -269,6 +284,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 .filter(|b| !b.is_mut)
                 .map(|b| b.value.clone())
         }
+
         ExprKind::IntLit(digits) => ChirpInt::from_decimal_str(digits).ok().map(Value::Int),
         ExprKind::LabelSet(name) => Some(Value::LabelSet(Rc::new(LabelSet(name.clone())))),
         ExprKind::CharLit(c) => Some(Value::Char(crate::model::CodePoint::from_char(*c))),
@@ -287,6 +303,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 _ => None,
             }
         }
+
         ExprKind::Unary {
             op: UnaryOp::Neg,
             expr: inner,
@@ -323,6 +340,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
             let single = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])));
             Some(Value::ComposedSet(Rc::new(ComposedSet::Complement(single))))
         }
+
         ExprKind::Unary {
             op: op @ (UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe),
             expr: inner,
@@ -340,6 +358,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
             };
             Some(Value::RangeSet(Rc::new(rs)))
         }
+
         ExprKind::Binary {
             op: BinaryOp::RangeHalf | BinaryOp::RangeClosed,
             left,
@@ -365,6 +384,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 None
             }
         }
+
         ExprKind::Binary {
             op: op @ (BinaryOp::Union | BinaryOp::Intersect | BinaryOp::Diff),
             left,
@@ -385,6 +405,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 _ => unreachable!(),
             })
         }
+
         ExprKind::EnumeratedSet(items) => {
             let mut vals = Vec::with_capacity(items.len());
             for item in items {
@@ -394,6 +415,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 vals,
             ))))
         }
+
         ExprKind::Signature {
             params,
             param_predicate: None,
@@ -409,6 +431,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                         }
                         v
                     }
+
                     None => Value::UniversalSet,
                 };
                 fields.insert(p.name.clone(), c);
@@ -422,6 +445,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                     }
                     Some(crate::model::ResultConstraint::Fixed(v))
                 }
+
                 None => None,
             };
             let param_order: Vec<String> = params
@@ -438,6 +462,7 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                 result: res,
             })))
         }
+
         _ => None,
     }
 }
@@ -466,6 +491,7 @@ fn refine_lex_condition(eval: &Evaluator, cond: &Expr, branch: bool, env: &mut L
                 refine_lex_condition(eval, right, true, env);
             }
         }
+
         ExprKind::Binary {
             op: BinaryOp::Or,
             left,
@@ -476,6 +502,7 @@ fn refine_lex_condition(eval: &Evaluator, cond: &Expr, branch: bool, env: &mut L
                 refine_lex_condition(eval, right, false, env);
             }
         }
+
         ExprKind::Binary {
             op: op @ (BinaryOp::In | BinaryOp::NotIn),
             left,
@@ -497,6 +524,7 @@ fn refine_lex_condition(eval: &Evaluator, cond: &Expr, branch: bool, env: &mut L
                 }
             }
         }
+
         ExprKind::Binary {
             op: op @ (BinaryOp::Eq | BinaryOp::Ne),
             left,
@@ -520,6 +548,7 @@ fn refine_lex_condition(eval: &Evaluator, cond: &Expr, branch: bool, env: &mut L
                 refine_lex_var(eval, env, var, fact);
             }
         }
+
         _ => {}
     }
 }
@@ -580,6 +609,7 @@ fn check_disjoint_natures(
                 eval.emit_warning("analysis", "disjoint-natures", msg, Some(span));
             }
         }
+
         BinaryOp::In | BinaryOp::NotIn => {
             let Value::EnumeratedSet(rhs_sets) = rhs_range else {
                 return;
@@ -622,6 +652,7 @@ fn check_disjoint_natures(
             };
             eval.emit_warning("analysis", "disjoint-natures", msg, Some(span));
         }
+
         _ => {}
     }
 }
@@ -658,6 +689,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             );
             is_empty_range(eval, &init_range)
         }
+
         StmtKind::LetDestructure { items, init, .. } => {
             let init_range = analyze_expr(eval, init, env, depth - 1);
             for item in items {
@@ -676,6 +708,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             }
             is_empty_range(eval, &init_range)
         }
+
         StmtKind::Assign {
             target,
             path,
@@ -691,6 +724,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, std::slice::from_ref(target));
             false
         }
+
         StmtKind::Block { entries, .. } => {
             let mut inner = env.clone();
             let mut unreachable = false;
@@ -709,6 +743,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             analysis::stmt_always_diverges(stmt)
         }
+
         StmtKind::If {
             cond,
             then_branch,
@@ -751,6 +786,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
 
             else_branch.is_some() && then_div && else_div
         }
+
         StmtKind::While { cond, body, .. } => {
             let mut assigned = Vec::new();
             collect_assigned_vars_expr_deep(cond, &mut assigned);
@@ -766,6 +802,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             false
         }
+
         StmtKind::For {
             var, source, body, ..
         } => {
@@ -794,6 +831,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             false
         }
+
         StmtKind::Impl(imp) => {
             let _ = analyze_expr(eval, &imp.trait_expr, env, depth - 1);
             let _ = analyze_expr(eval, &imp.target_expr, env, depth - 1);
@@ -802,6 +840,7 @@ fn analyze_stmt(eval: &mut Evaluator, stmt: &Stmt, env: &mut LexEnv, depth: usiz
             }
             false
         }
+
         StmtKind::Match { subject, arms } => {
             let _ = analyze_expr(eval, subject, env, depth - 1);
             let subj_var = match &subject.kind {
@@ -869,6 +908,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 LabelSet(name.clone()),
             ))])))
         }
+
         ExprKind::CharLit(c) => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Char(
             crate::model::CodePoint::from_char(*c),
         )]))),
@@ -877,6 +917,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 crate::model::ChirpString::from_str(s),
             )])))
         }
+
         ExprKind::Ident(name) => lookup_binding(eval, env, name)
             .map(|b| b.refined)
             .unwrap_or(Value::UniversalSet),
@@ -896,6 +937,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                     }
                     Value::Nature(Nature::Int)
                 }
+
                 UnaryOp::Not => Value::Nature(Nature::Bool),
                 UnaryOp::Complement => {
                     if let Some(v) = eval_lex_const(eval, expr, env) {
@@ -903,12 +945,14 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                     }
                     Value::Nature(Nature::ComposedSet)
                 }
+
                 UnaryOp::DerefSet => {
                     if let Some(v) = eval_lex_const(eval, expr, env) {
                         return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])));
                     }
                     Value::Nature(Nature::DerefSet)
                 }
+
                 UnaryOp::Deref => Value::UniversalSet,
                 UnaryOp::CmpEq => {
                     if let Value::EnumeratedSet(es) = &inner_r {
@@ -920,6 +964,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                     }
                     Value::Nature(Nature::EnumeratedSet)
                 }
+
                 UnaryOp::CmpNe => {
                     if let Value::EnumeratedSet(es) = &inner_r {
                         if es.0.len() == 1 {
@@ -931,6 +976,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                     }
                     Value::Nature(Nature::ComposedSet)
                 }
+
                 UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe => {
                     if let Some(v) = eval_lex_const(eval, expr, env) {
                         return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])));
@@ -939,6 +985,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 }
             }
         }
+
         ExprKind::Binary { op, left, right } => match op {
             BinaryOp::And => {
                 let lr = analyze_expr(eval, left, env, depth - 1);
@@ -952,6 +999,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 }
                 Value::Nature(Nature::Bool)
             }
+
             BinaryOp::Or => {
                 let lr = analyze_expr(eval, left, env, depth - 1);
                 if singleton_bool(&lr) != Some(true) {
@@ -964,6 +1012,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 }
                 Value::Nature(Nature::Bool)
             }
+
             _ => {
                 let lhs_r = analyze_expr(eval, left, env, depth - 1);
                 let rhs_r = analyze_expr(eval, right, env, depth - 1);
@@ -989,6 +1038,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             Value::Nature(Nature::ComposedSet)
                         }
                     }
+
                     BinaryOp::RangeHalf | BinaryOp::RangeClosed => {
                         if let Some(v) = eval_lex_const(eval, expr, env) {
                             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v])))
@@ -996,6 +1046,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             Value::Nature(Nature::RangeSet)
                         }
                     }
+
                     BinaryOp::Add
                     | BinaryOp::Sub
                     | BinaryOp::Mul
@@ -1010,6 +1061,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             Value::UniversalSet
                         }
                     }
+
                     BinaryOp::And | BinaryOp::Or => unreachable!(),
                 }
             }
@@ -1026,6 +1078,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                                 ])));
                             }
                         }
+
                         Value::StructValue(sv) => {
                             if let Some(fv) = sv.members.get(field) {
                                 return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
@@ -1033,6 +1086,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                                 ])));
                             }
                         }
+
                         Value::Nature(Nature::Struct(sd)) => {
                             if let Some(sh) = sd.try_shape() {
                                 if let Some(fc) = sh.fields.get(field) {
@@ -1040,6 +1094,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                                 }
                             }
                         }
+
                         Value::Nature(Nature::Enum(ed)) if ed.symbols.contains(field) => {
                             return Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
                                 Value::EnumValue(Rc::new(EnumValue {
@@ -1048,6 +1103,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                                 })),
                             ])));
                         }
+
                         _ => {}
                     }
                 }
@@ -1066,11 +1122,13 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::UniversalSet
         }
+
         ExprKind::Index { object, index } => {
             let _ = analyze_expr(eval, object, env, depth - 1);
             let _ = analyze_expr(eval, index, env, depth - 1);
             Value::UniversalSet
         }
+
         ExprKind::Call { callee, args } => {
             let callee_r = analyze_expr(eval, callee, env, depth - 1);
             match args {
@@ -1080,6 +1138,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
+
                 CallArgs::Positional { unnamed, named } => {
                     for arg in unnamed {
                         let _ = analyze_expr(eval, arg, env, depth - 1);
@@ -1088,6 +1147,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         let _ = analyze_expr(eval, &f.value, env, depth - 1);
                     }
                 }
+
                 CallArgs::Spread { base, overrides } => {
                     let _ = analyze_expr(eval, base, env, depth - 1);
                     for f in overrides {
@@ -1105,6 +1165,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         return res.clone();
                     }
                 }
+
                 Value::EnumeratedSet(es) if es.0.len() == 1 => match &es.0[0] {
                     Value::Computation(c) => {
                         if let Computation::UserLambda {
@@ -1120,6 +1181,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             return r;
                         }
                     }
+
                     Value::Nature(n) => return Value::Nature(n.clone()),
                     _ => {}
                 },
@@ -1127,6 +1189,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::UniversalSet
         }
+
         ExprKind::Pipe {
             lhs,
             callee,
@@ -1152,6 +1215,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         return res.clone();
                     }
                 }
+
                 Value::EnumeratedSet(es) if es.0.len() == 1 => match &es.0[0] {
                     Value::Computation(c) => {
                         if let Computation::UserLambda {
@@ -1167,6 +1231,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                             return r;
                         }
                     }
+
                     Value::Nature(n) => return Value::Nature(n.clone()),
                     _ => {}
                 },
@@ -1174,6 +1239,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::UniversalSet
         }
+
         ExprKind::EnumeratedSet(items) => {
             let mut singletons = Vec::new();
             let mut all_const = true;
@@ -1197,12 +1263,14 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                 Value::Nature(Nature::EnumeratedSet)
             }
         }
+
         ExprKind::RecordLit(fields) => {
             for f in fields {
                 let _ = analyze_expr(eval, &f.value, env, depth - 1);
             }
             Value::Nature(Nature::Record)
         }
+
         ExprKind::RecordUpdate { base, overrides } => {
             let _ = analyze_expr(eval, base, env, depth - 1);
             for f in overrides {
@@ -1210,18 +1278,21 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Record)
         }
+
         ExprKind::TupleLit(items) => {
             for item in items {
                 let _ = analyze_expr(eval, item, env, depth - 1);
             }
             Value::Nature(Nature::Seq)
         }
+
         ExprKind::TupleShapeExpr(items) => {
             for item in items {
                 let _ = analyze_expr(eval, item, env, depth - 1);
             }
             Value::Nature(Nature::TupleShape)
         }
+
         ExprKind::PredicateSet {
             var,
             domain,
@@ -1237,6 +1308,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             analyze_predicate_clause(eval, predicate, &[(var.clone(), dom_val)], env, depth);
             Value::Nature(Nature::PredicateSet)
         }
+
         ExprKind::ShapeExpr { fields, predicate } => {
             let mut field_bindings = Vec::with_capacity(fields.len());
             for f in fields {
@@ -1251,6 +1323,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Shape)
         }
+
         ExprKind::StructDef {
             slots, predicate, ..
         } => {
@@ -1270,6 +1343,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Nature)
         }
+
         ExprKind::Mutual(m) => {
             let mut inner_env = env.clone();
             for e in &m.entries {
@@ -1289,6 +1363,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Record)
         }
+
         ExprKind::TraitDef(td) => {
             let mut inner_env = env.clone();
             inner_env.insert(
@@ -1314,6 +1389,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Trait)
         }
+
         ExprKind::Lambda {
             params,
             param_predicate,
@@ -1355,6 +1431,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             let _ = analyze_stmt(eval, body, &mut body_env, depth - 1);
             Value::Nature(Nature::Computation)
         }
+
         ExprKind::Signature {
             params,
             param_predicate,
@@ -1380,6 +1457,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             }
             Value::Nature(Nature::Signature)
         }
+
         ExprKind::DoBlock {
             constraint,
             entries,
@@ -1418,12 +1496,14 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             out
         }
+
         ExprKind::Return { value } | ExprKind::Break { value, .. } => {
             if let Some(v) = value {
                 let _ = analyze_expr(eval, v, env, depth - 1);
             }
             Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
         }
+
         ExprKind::Continue { .. } => Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())),
         ExprKind::IfExpr {
             cond,
@@ -1456,6 +1536,7 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             invalidate_vars(eval, env, &assigned);
             analysis::union_ranges(then_r, else_r)
         }
+
         ExprKind::MatchExpr { subject, arms } => {
             let _ = analyze_expr(eval, subject, env, depth - 1);
             let subj_var = match &subject.kind {

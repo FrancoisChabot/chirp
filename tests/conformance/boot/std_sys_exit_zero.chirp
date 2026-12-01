@@ -1,0 +1,8 @@
+// `std/sys.exit()` defaults to exit code 0 and stops execution cleanly.
+let sys = _import("std/sys");
+
+_expect_stdout("before\n");
+_print("before");
+sys.exit();
+_print("after");
+_expect(false);

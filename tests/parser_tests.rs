@@ -29,13 +29,24 @@ fn parses_bootstrap_files() {
         .join("chirp")
         .join("boot");
 
-    for file in ["00_fundamental.chirp", "99_dev_compromises.chirp"] {
-        let path = root.join(file);
+    let mut boot_files: Vec<_> = fs::read_dir(&root)
+        .expect("read boot dir")
+        .map(|e| e.expect("boot dir entry").path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("chirp"))
+        .collect();
+    boot_files.sort();
+    assert!(
+        !boot_files.is_empty(),
+        "boot dir should contain .chirp files"
+    );
+
+    for path in boot_files {
         let src = fs::read_to_string(&path).expect("read boot file");
         let module = parse_src(&src);
         assert!(
             !module.entries.is_empty(),
-            "{file} should produce statements"
+            "{} should produce statements",
+            path.display()
         );
         let dumped = dump_ast(&module);
         assert!(dumped.contains("Module(id=0)"));

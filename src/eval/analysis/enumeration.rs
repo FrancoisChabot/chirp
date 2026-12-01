@@ -50,6 +50,7 @@ fn normally_belongs(eval: &Evaluator, test: &Value, candidates: &Value, budget: 
                     normal_predicate(eval, predicate, &fields, budget)
                 })
         }
+
         Value::Shape(shape) => {
             shape
                 .fields
@@ -59,6 +60,7 @@ fn normally_belongs(eval: &Evaluator, test: &Value, candidates: &Value, budget: 
                     normal_predicate(eval, predicate, &shape.fields, budget)
                 })
         }
+
         _ => false,
     }
 }
@@ -101,6 +103,7 @@ fn candidate_nature(range: &Value) -> Option<Nature> {
                 .all(|value| same_nature(&nature, &value.nature()))
                 .then_some(nature)
         }
+
         Value::PredicateSet(set) => candidate_nature(set.domain()),
         Value::ComposedSet(set) => match set.as_ref() {
             ComposedSet::Intersection(a, b) => candidate_nature(a).or_else(|| candidate_nature(b)),
@@ -131,6 +134,7 @@ fn normally_yields(
                 return Some(range.clone());
             }
         }
+
         ExprKind::Unary {
             op: UnaryOp::Not,
             expr,
@@ -166,6 +170,7 @@ fn normally_yields(
                         && sets::is_orderable_nature(eval, &nature))
                     .then(boolean_range);
                 }
+
                 BinaryOp::In | BinaryOp::NotIn => {
                     let set = eval_static_const(eval, right, scope)?;
                     return normally_belongs(eval, &set, &left_range, budget).then(boolean_range);
@@ -181,9 +186,11 @@ fn normally_yields(
                     }
                     return Some(int_binary_arith_range(*op, &left_range, &right_range));
                 }
+
                 _ => {}
             }
         }
+
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -197,6 +204,7 @@ fn normally_yields(
             }
             return Some(union_ranges(yields(then_expr)?, yields(else_expr)?));
         }
+
         ExprKind::DoBlock {
             label: None,
             constraint: None,
@@ -222,6 +230,7 @@ fn normally_yields(
             }
             return normally_yields(eval, tail, &local, budget);
         }
+
         _ => {}
     }
     eval_static_const(eval, expr, scope)

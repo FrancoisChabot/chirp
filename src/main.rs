@@ -23,6 +23,7 @@ struct CliArgs {
     max_depth: Option<usize>,
     test: bool,
     run_report: Option<PathBuf>,
+    script_args: Vec<String>,
 }
 
 fn parse_args() -> Result<CliArgs, String> {
@@ -38,10 +39,15 @@ fn parse_args() -> Result<CliArgs, String> {
         max_depth: None,
         test: false,
         run_report: None,
+        script_args: Vec::new(),
     };
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--" => {
+                out.script_args.extend(args);
+                break;
+            }
             "-h" | "--help" => {
                 print_usage();
                 process::exit(0);
@@ -56,18 +62,21 @@ fn parse_args() -> Result<CliArgs, String> {
                     .ok_or_else(|| "missing argument for --run-report".to_string())?;
                 out.run_report = Some(PathBuf::from(val));
             }
+
             "-e" | "--eval" => {
                 let val = args
                     .next()
                     .ok_or_else(|| format!("missing argument for {arg}"))?;
                 out.eval_expr = Some(val);
             }
+
             "--boot-dir" => {
                 let val = args
                     .next()
                     .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
                 out.boot_dir = Some(PathBuf::from(val));
             }
+
             "--proof-budget" => {
                 let val = args
                     .next()
@@ -77,6 +86,7 @@ fn parse_args() -> Result<CliArgs, String> {
                     .map_err(|_| format!("invalid --proof-budget value: {val}"))?;
                 out.proof_budget = Some(parsed);
             }
+
             "--max-depth" => {
                 let val = args
                     .next()
@@ -86,6 +96,7 @@ fn parse_args() -> Result<CliArgs, String> {
                     .map_err(|_| format!("invalid --max-depth value: {val}"))?;
                 out.max_depth = Some(parsed);
             }
+
             _ if arg.starts_with('-') => {
                 return Err(format!("unknown option: {arg}"));
             }
@@ -113,13 +124,14 @@ fn parse_args() -> Result<CliArgs, String> {
 
 fn print_usage() {
     eprintln!(
-        "Usage: chirp [OPTIONS] <file> | -e <code>\n\
+        "Usage: chirp [OPTIONS] <file> [-- <arg>...]\n\
+         \x20      chirp [OPTIONS] -e <code> [-- <arg>...]\n\
          \x20      chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
          \x20      chirp test [OPTIONS] [<path>...]\n\
          \n\
          Options:\n\
          \x20 -e, --eval <code>      Execute inline Chirp source\n\
-         \x20 --test                 Enable test harness directives (`_expect*`, `_inject_stdin`)\n\
+         \x20 --test                 Enable test harness directives (`_expect*`, `_inject_stdin`, `_replace_args`)\n\
          \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v4`) to <path>\n\
          \x20 --tokens               Print lexed token stream and exit\n\
          \x20 --ast-dump             Print parsed AST and exit\n\
@@ -174,6 +186,7 @@ fn parse_fmt_args(args: impl Iterator<Item = String>) -> Result<FmtArgs, String>
                     .ok_or_else(|| format!("missing argument for {arg}"))?;
                 out.eval_expr = Some(val);
             }
+
             "-" => out.stdin = true,
             _ if arg.starts_with('-') => {
                 return Err(format!("unknown option for fmt: {arg}"));
@@ -456,6 +469,7 @@ fn main() {
         cfg.max_call_depth = depth;
     }
     cfg.testing_enabled = cli.test;
+    cfg.args = cli.script_args;
 
     let io = Rc::new(RefCell::new(StdIo::new()));
     let mut engine = match Engine::new(cfg, io) {
@@ -521,8 +535,9 @@ fn main() {
             if let Some(val) = outcome.last_value {
                 println!("{val}");
             }
-            ("success", 0)
+            ("success", i32::from(outcome.exit_code.unwrap_or(0)))
         }
+
         Err(pe) => {
             eprintln!("{}", pe.trap.render(engine.sources()));
             let diag_file = pe

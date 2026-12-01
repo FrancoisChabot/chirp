@@ -1,0 +1,4 @@
+// `std/sys` intrinsics are impure and must trap in pure-only contexts such as set predicates.
+let sys = _import("std/sys");
+let bad = { x: int | _seq_len(sys.args()) == x };
+let _check = 0 ∈ bad;

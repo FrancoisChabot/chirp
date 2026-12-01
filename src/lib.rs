@@ -48,6 +48,7 @@ impl InjectedStdin {
                 let s = &rest[..idx];
                 s.strip_suffix('\r').unwrap_or(s)
             }
+
             None => {
                 self.cursor = self.buf.len();
                 rest.strip_suffix('\r').unwrap_or(rest)
@@ -165,6 +166,7 @@ pub struct EngineConfig {
     pub library_root: PathBuf,
     pub entry_base_dir: Option<PathBuf>,
     pub testing_enabled: bool,
+    pub args: Vec<String>,
 }
 
 impl Default for EngineConfig {
@@ -185,6 +187,7 @@ impl Default for EngineConfig {
             library_root: default_lib,
             entry_base_dir: None,
             testing_enabled: false,
+            args: Vec::new(),
         }
     }
 }
@@ -221,6 +224,7 @@ pub struct PhaseError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunOutcome {
     pub last_value: Option<String>,
+    pub exit_code: Option<u8>,
 }
 
 /// The Dynamic Chirp execution engine.
@@ -280,8 +284,16 @@ impl Engine {
         match self.evaluator.eval_module(&module) {
             Ok(Completion::Value(v)) => Ok(RunOutcome {
                 last_value: Some(v.to_string()),
+                exit_code: None,
             }),
-            Ok(Completion::NoValue) => Ok(RunOutcome { last_value: None }),
+            Ok(Completion::NoValue) => Ok(RunOutcome {
+                last_value: None,
+                exit_code: None,
+            }),
+            Err(eval::Signal::Exit(code)) => Ok(RunOutcome {
+                last_value: None,
+                exit_code: Some(code),
+            }),
             Err(sig) => Err(PhaseError {
                 phase: RunPhase::Eval,
                 trap: self.evaluator.finish_trap(sig),
@@ -294,13 +306,7 @@ impl Engine {
     }
 
     pub fn run_file_phased(&mut self, path: &Path) -> Result<RunOutcome, PhaseError> {
-        let completion = self.evaluator.run_entry_file(path)?;
-        Ok(RunOutcome {
-            last_value: match completion {
-                Completion::Value(v) => Some(v.to_string()),
-                Completion::NoValue => None,
-            },
-        })
+        self.evaluator.run_entry_file(path)
     }
 
     pub fn run_file(&mut self, path: &Path) -> Result<RunOutcome, Trap> {

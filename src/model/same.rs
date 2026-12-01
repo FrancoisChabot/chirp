@@ -50,6 +50,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
                     .zip(y.members.iter())
                     .all(|((ka, va), (kb, vb))| ka == kb && same(va, vb))
         }
+
         (Value::EnumValue(x), Value::EnumValue(y)) => {
             x.symbol == y.symbol && same_enum_def(&x.def, &y.def)
         }
@@ -78,6 +79,7 @@ pub fn same(a: &Value, b: &Value) -> bool {
                     _ => false,
                 }
         }
+
         (Value::PredicateSet(x), Value::PredicateSet(y)) => same_shape(&x.shape, &y.shape),
         (Value::ComposedSet(x), Value::ComposedSet(y)) => match (x.as_ref(), y.as_ref()) {
             (ComposedSet::Union(a1, b1), ComposedSet::Union(a2, b2))
@@ -263,6 +265,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                     _ => false,
                 }
         }
+
         (
             Computation::PredicateLambda {
                 origin: oa,
@@ -285,6 +288,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                     .zip(cb.iter())
                     .all(|((na, va), (nb, vb))| na == nb && same(va, vb))
         }
+
         (
             Computation::Native {
                 id: ida,
@@ -311,6 +315,7 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 && ca.len() == cb.len()
                 && ca.iter().zip(cb.iter()).all(|(va, vb)| same(va, vb))
         }
+
         (
             Computation::RecursiveKnot { key: ka, .. },
             Computation::RecursiveKnot { key: kb, .. },
@@ -349,6 +354,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                 same_hash(item, state);
             }
         }
+
         Value::EnumerationCursor(cursor) => {
             29u8.hash(state);
             cursor.hash(state);
@@ -362,16 +368,19 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                 same_hash(val, state);
             }
         }
+
         Value::EnumValue(e) => {
             8u8.hash(state);
             hash_enum_def(&e.def, state);
             e.symbol.hash(state);
         }
+
         Value::FiniteValue(f) => {
             9u8.hash(state);
             f.nature.id.hash(state);
             f.index.hash(state);
         }
+
         Value::Nature(n) => {
             10u8.hash(state);
             hash_nature(n, state);
@@ -381,12 +390,14 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             t.origin.hash(state);
             hash_computation(&t.factory, state);
         }
+
         Value::TraitDispatcher(t, field) => {
             28u8.hash(state);
             t.origin.hash(state);
             hash_computation(&t.factory, state);
             field.hash(state);
         }
+
         Value::Computation(c) => {
             12u8.hash(state);
             hash_computation(c, state);
@@ -398,11 +409,13 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
         Value::EnumeratedSet(s) => {
             13u8.hash(state);
             s.0.len().hash(state);
+
             // Encode unordered entries in canonical order, including nested sets.
             let mut keys: Vec<_> = s.0.iter().map(canonical_key).collect();
             keys.sort_unstable();
             keys.hash(state);
         }
+
         Value::Shape(sh) => {
             14u8.hash(state);
             hash_shape(sh, state);
@@ -413,6 +426,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             cs.param_order.hash(state);
             hash_result(&cs.result, state);
         }
+
         Value::PredicateSet(ps) => {
             16u8.hash(state);
             hash_shape(&ps.shape, state);
@@ -425,17 +439,20 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                     same_hash(a, state);
                     same_hash(b, state);
                 }
+
                 ComposedSet::Intersection(a, b) => {
                     1u8.hash(state);
                     same_hash(a, state);
                     same_hash(b, state);
                 }
+
                 ComposedSet::Complement(s) => {
                     2u8.hash(state);
                     same_hash(s, state);
                 }
             }
         }
+
         Value::RangeSet(r) => {
             18u8.hash(state);
             match &r.lower {
@@ -455,6 +472,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                 }
             }
         }
+
         Value::StructInputSet(s) => {
             19u8.hash(state);
             hash_struct_def(&s.0, state);
@@ -479,6 +497,7 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
                 same_hash(c, state);
             }
         }
+
         Value::SeqOfSet(sos) => {
             27u8.hash(state);
             same_hash(&sos.0, state);
@@ -566,6 +585,7 @@ fn hash_struct_def<H: Hasher>(s: &StructDef, state: &mut H) {
             hash_record(defaults, state);
             param_order.hash(state);
         }
+
         StructDef::Recursive { key, .. } => {
             1u8.hash(state);
             hash_recursive_key(key, state);
@@ -623,6 +643,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             }
             hash_result(result_constraint, state);
         }
+
         Computation::PredicateLambda {
             param_space,
             captures,
@@ -636,6 +657,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
                 same_hash(v, state);
             }
         }
+
         Computation::Native {
             id,
             param_space,
@@ -654,6 +676,7 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
                 same_hash(v, state);
             }
         }
+
         Computation::RecursiveKnot { key, .. } => {
             3u8.hash(state);
             hash_recursive_key(key, state);

@@ -9,3 +9,4 @@ let pub final _expect_exit = _import(key="testing.expect_exit", format="__chirp_
 let pub final _expect_test_failure = _import(key="testing.expect_test_failure", format="__chirp_boot");
 let pub final _expect_warning = _import(key="testing.expect_warning", format="__chirp_boot");
 let pub final _inject_stdin = _import(key="testing.inject_stdin", format="__chirp_boot");
+let pub final _replace_args = _import(key="testing.replace_args", format="__chirp_boot");

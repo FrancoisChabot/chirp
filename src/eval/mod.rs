@@ -56,6 +56,7 @@ pub enum Signal {
     Return(Box<ReturnSignal>),
     Break(Box<BreakSignal>),
     Continue(Box<ContinueSignal>),
+    Exit(u8),
     Trap(Trap),
 }
 
@@ -176,6 +177,7 @@ impl Evaluator {
                 }
                 t
             }
+
             Signal::Return(r) => Trap::error("`return` used outside lambda", Some(r.span)),
             Signal::Break(b) => match b.label {
                 None => Trap::error("`break` used outside loop", Some(b.span)),
@@ -188,6 +190,10 @@ impl Evaluator {
                     Some(c.span),
                 ),
             },
+            Signal::Exit(code) => Trap::error(
+                format!("unexpected process exit ({code}) in non-exitable context"),
+                None,
+            ),
         }
     }
 
@@ -237,6 +243,7 @@ impl Evaluator {
                 },
             );
         }
+
         // Seed `_print`, `_same`, `_nature_of`, `_coextensive`, etc. for `--no-boot` core language tests.
         let one_any = |field: &str| {
             let mut m = std::collections::BTreeMap::new();
@@ -350,6 +357,7 @@ impl Evaluator {
         let label_seq_set = Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
             Nature::LabelSet,
         ))));
+
         // Seed constructive factories and `_mint_origin` with their default sentinels.
         let factories = [
             (
@@ -461,6 +469,7 @@ impl Evaluator {
                 },
             );
         }
+
         // `_implement` takes 3 args: trait, on, impl
         let mut impl_fields = std::collections::BTreeMap::new();
         impl_fields.insert("trait".to_string(), Value::UniversalSet);
@@ -763,6 +772,7 @@ impl Evaluator {
                             ));
                         }
                     }
+
                     other => {
                         return Err(self.trap_error(
                             format!(
@@ -895,6 +905,7 @@ impl Evaluator {
         let arg_rec = Value::Record(Rc::new(Record(rec)));
 
         self.registry.push_resolving(tr.clone(), nat.clone());
+
         // Fresh interface resolution must be registry-stable!
         self.stability.push(stability::StabilityMode::Strict);
         let res = call::invoke_computation_raw(self, &tr.factory, arg_rec, span);

@@ -103,6 +103,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Pipe
                     }
                 }
+
                 '+' => {
                     if self.starts_with("+=") {
                         self.pos += 2;
@@ -112,6 +113,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Plus
                     }
                 }
+
                 '*' => {
                     if self.starts_with("*=") {
                         self.pos += 2;
@@ -121,6 +123,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Star
                     }
                 }
+
                 '/' => {
                     if self.starts_with("/=") {
                         self.pos += 2;
@@ -130,6 +133,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Slash
                     }
                 }
+
                 '%' => {
                     if self.starts_with("%=") {
                         self.pos += 2;
@@ -139,6 +143,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Percent
                     }
                 }
+
                 '~' => {
                     self.pos += 1;
                     TokenKind::Tilde
@@ -162,6 +167,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Dot
                     }
                 }
+
                 '=' => {
                     if self.starts_with("=>") {
                         self.pos += 2;
@@ -174,6 +180,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Eq
                     }
                 }
+
                 '-' => {
                     if self.starts_with("->") {
                         self.pos += 2;
@@ -186,6 +193,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Minus
                     }
                 }
+
                 '!' => {
                     if self.starts_with("!=") {
                         self.pos += 2;
@@ -195,6 +203,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Bang
                     }
                 }
+
                 '<' => {
                     if self.starts_with("<=") {
                         self.pos += 2;
@@ -204,6 +213,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Lt
                     }
                 }
+
                 '>' => {
                     if self.starts_with(">=") {
                         self.pos += 2;
@@ -213,6 +223,7 @@ impl<'a> Lexer<'a> {
                         TokenKind::Gt
                     }
                 }
+
                 '&' => {
                     if self.starts_with("&&") {
                         self.pos += 2;
@@ -224,6 +235,7 @@ impl<'a> Lexer<'a> {
                         ));
                     }
                 }
+
                 '≤' => {
                     self.pos += ch.len_utf8();
                     TokenKind::Le
@@ -418,6 +430,7 @@ impl<'a> Lexer<'a> {
                     Some(self.span(start, self.pos)),
                 ));
             }
+
             Some('\'') => {
                 self.pos += 1;
                 return Err(Trap::error(
@@ -425,6 +438,7 @@ impl<'a> Lexer<'a> {
                     Some(self.span(start, self.pos)),
                 ));
             }
+
             Some('\\') => self.lex_escape(start)?,
             Some(c) => {
                 self.pos += c.len_utf8();
@@ -453,6 +467,7 @@ impl<'a> Lexer<'a> {
                         Some(self.span(start, self.pos)),
                     ));
                 }
+
                 Some('"') => {
                     self.pos += 1;
                     return Ok(TokenKind::String(out));
@@ -526,6 +541,7 @@ impl<'a> Lexer<'a> {
                     )
                 })
             }
+
             other => Err(Trap::error(
                 format!("unknown escape sequence `\\{other}`"),
                 Some(self.span(esc_start, self.pos)),

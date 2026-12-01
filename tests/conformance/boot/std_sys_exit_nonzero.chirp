@@ -1,0 +1,11 @@
+// `std/sys.exit(code)` unwinds cleanly with the requested status code and has empty result space `{}`.
+_expect_exit(42);
+let sys = _import("std/sys");
+
+let fail_with(pos code: u8): {} => sys.exit(code);
+
+let value: string = match (true) {
+    {true} => fail_with(42),
+    {false} => "ok",
+};
+_expect(value == "unreachable");

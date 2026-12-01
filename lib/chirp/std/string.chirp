@@ -24,56 +24,31 @@ let pub advance(pos it: Iter, count: u64): Iter => do {
 
 let pub next(pos it: Iter): Iter => advance(it=it, count=1);
 
-let iter_can_deref(pos self: Iter): bool => self.pos < len(self.src);
-let iter_deref(pos self: Iter): char => char_at(src=self.src, index=self.pos);
+impl _Dereferenceable for Iter {
+    can_deref(pos self: Iter): bool => self.pos < len(self.src),
+    deref(pos self: Iter): char => char_at(src=self.src, index=self.pos),
+}
 
-_implement(
-    trait=_Dereferenceable,
-    on=Iter,
-    impl=_interface_of(_Dereferenceable)(Iter)(
-        can_deref = iter_can_deref,
-        deref = iter_deref,
-    )
-);
+impl _Indexable for Iter {
+    can_index(pos self: Iter, pos index): bool =>
+        index ∈ u64 && self.pos + index < len(self.src),
+    index(pos self: Iter, pos index): char =>
+        char_at(src=self.src, index=self.pos + index),
+}
 
-let iter_can_index(pos self: Iter, pos index): bool =>
-    index ∈ u64 && self.pos + index < len(self.src);
+impl _Orderable for Iter {
+    le(pos left: Iter, pos right: Iter): bool =>
+        if (left.src == right.src) {
+            left.pos <= right.pos
+        } else {
+            left.src <= right.src
+        },
+}
 
-let iter_index(pos self: Iter, pos index): char =>
-    char_at(src=self.src, index=self.pos + index);
-
-_implement(
-    trait=_Indexable,
-    on=Iter,
-    impl=_interface_of(_Indexable)(Iter)(
-        can_index = iter_can_index,
-        index = iter_index,
-    )
-);
-
-let iter_le(pos left: Iter, pos right: Iter): bool =>
-    if (left.src == right.src) {
-        left.pos <= right.pos
-    } else {
-        left.src <= right.src
-    };
-
-_implement(
-    trait=_Orderable,
-    on=Iter,
-    impl=_interface_of(_Orderable)(Iter)(
-        le = iter_le,
-    )
-);
-
-_implement(
-    trait=_Add,
-    on=Iter,
-    impl=_interface_of(_Add)(Iter)(
-        rhs_domain = u64,
-        add = fn(pos self: Iter, pos rhs: u64): Iter => advance(it=self, count=rhs),
-    )
-);
+impl _Add for Iter {
+    rhs_domain = u64,
+    add(pos self: Iter, pos rhs: u64): Iter => advance(it=self, count=rhs),
+}
 
 let pub has_prefix_at(pos it: Iter, pos prefix: string): bool => do {
     let plen = len(prefix);

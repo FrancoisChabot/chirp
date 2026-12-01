@@ -1,0 +1,46 @@
+{
+  "name": "chirp-lang",
+  "displayName": "Chirp",
+  "description": "Syntax highlighting and language configuration for the Chirp programming language",
+  "version": "0.1.0",
+  "publisher": "François Chabot",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "chirp",
+        "aliases": [
+          "Chirp",
+          "chirp"
+        ],
+        "extensions": [
+          ".chirp"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "chirp",
+        "scopeName": "source.chirp",
+        "path": "./syntaxes/chirp.tmLanguage.json"
+      },
+      {
+        "scopeName": "markdown.chirp.codeblock",
+        "path": "./syntaxes/chirp-markdown.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.chirp": "chirp"
+        }
+      }
+    ]
+  }
+}

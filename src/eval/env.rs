@@ -45,6 +45,7 @@ impl Env {
     pub fn new() -> Self {
         Self {
             globals: HashMap::new(),
+
             // Start with one top-level frame containing one module scope.
             frames: vec![vec![Scope::default()]],
         }

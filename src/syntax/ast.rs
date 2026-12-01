@@ -434,6 +434,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("init:\n");
             dump_expr(init, depth + 2, out);
         }
+
         StmtKind::LetDestructure {
             modifiers,
             items,
@@ -459,6 +460,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("init:\n");
             dump_expr(init, depth + 2, out);
         }
+
         StmtKind::Assign {
             target,
             path,
@@ -487,6 +489,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             }
             dump_expr(value, depth + 1, out);
         }
+
         StmtKind::Expr(e) => {
             out.push_str("ExprStmt\n");
             dump_expr(e, depth + 1, out);
@@ -501,6 +504,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
                 dump_stmt(s, depth + 1, out);
             }
         }
+
         StmtKind::While { label, cond, body } => {
             if let Some(lbl) = label {
                 out.push_str(&format!("While(#{lbl})\n"));
@@ -514,6 +518,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
+
         StmtKind::For {
             label,
             var,
@@ -535,6 +540,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
+
         StmtKind::Impl(imp) => {
             out.push_str("Impl\n");
             indent(depth + 1, out);
@@ -549,6 +555,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
                 dump_expr(&e.value, depth + 2, out);
             }
         }
+
         StmtKind::If {
             cond,
             then_branch,
@@ -567,6 +574,7 @@ fn dump_stmt(stmt: &Stmt, depth: usize, out: &mut String) {
                 dump_stmt(el, depth + 2, out);
             }
         }
+
         StmtKind::Match { subject, arms } => {
             out.push_str("MatchStmt\n");
             dump_expr(subject, depth + 1, out);
@@ -599,6 +607,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             dump_expr(left, depth + 1, out);
             dump_expr(right, depth + 1, out);
         }
+
         ExprKind::Member { object, field } => {
             out.push_str(&format!("Member(.{field})\n"));
             dump_expr(object, depth + 1, out);
@@ -608,6 +617,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             dump_expr(object, depth + 1, out);
             dump_expr(index, depth + 1, out);
         }
+
         ExprKind::Call { callee, args } => {
             out.push_str("Call\n");
             dump_expr(callee, depth + 1, out);
@@ -623,6 +633,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
+
                 CallArgs::Positional { unnamed, named } => {
                     for arg in unnamed {
                         indent(depth + 1, out);
@@ -635,6 +646,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                         dump_expr(&f.value, depth + 2, out);
                     }
                 }
+
                 CallArgs::Spread { base, overrides } => {
                     indent(depth + 1, out);
                     out.push_str("spread:\n");
@@ -647,6 +659,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 }
             }
         }
+
         ExprKind::Pipe {
             lhs,
             callee,
@@ -672,12 +685,14 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&f.value, depth + 2, out);
             }
         }
+
         ExprKind::EnumeratedSet(items) => {
             out.push_str("EnumeratedSet\n");
             for item in items {
                 dump_expr(item, depth + 1, out);
             }
         }
+
         ExprKind::RecordLit(fields) => {
             out.push_str("RecordLit\n");
             for f in fields {
@@ -686,6 +701,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&f.value, depth + 2, out);
             }
         }
+
         ExprKind::RecordUpdate { base, overrides } => {
             out.push_str("RecordUpdate\n");
             indent(depth + 1, out);
@@ -697,6 +713,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&f.value, depth + 2, out);
             }
         }
+
         ExprKind::PredicateSet {
             var,
             domain,
@@ -715,6 +732,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             out.push_str("predicate:\n");
             dump_expr(&predicate.expr, depth + 2, out);
         }
+
         ExprKind::StructDef {
             origin,
             slots,
@@ -737,6 +755,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&p.expr, depth + 2, out);
             }
         }
+
         ExprKind::TraitDef(td) => {
             let TraitDef {
                 trait_origin,
@@ -766,11 +785,13 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&p.expr, depth + 2, out);
             }
         }
+
         ExprKind::EnumDef { origin, symbols } => {
             out.push_str(&format!(
                 "EnumDef(origin={origin:?}, symbols={symbols:?})\n"
             ));
         }
+
         ExprKind::ShapeExpr { fields, predicate } => {
             out.push_str("Shape\n");
             for f in fields {
@@ -784,18 +805,21 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&p.expr, depth + 2, out);
             }
         }
+
         ExprKind::TupleLit(items) => {
             out.push_str("TupleLit\n");
             for item in items {
                 dump_expr(item, depth + 1, out);
             }
         }
+
         ExprKind::TupleShapeExpr(items) => {
             out.push_str("TupleShape\n");
             for item in items {
                 dump_expr(item, depth + 1, out);
             }
         }
+
         ExprKind::Lambda {
             origin,
             params,
@@ -831,6 +855,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             out.push_str("body:\n");
             dump_stmt(body, depth + 2, out);
         }
+
         ExprKind::Signature {
             params,
             param_predicate,
@@ -855,6 +880,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(r, depth + 2, out);
             }
         }
+
         ExprKind::Mutual(m) => {
             let MutualDef {
                 origin,
@@ -875,6 +901,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(&entry.value, depth + 3, out);
             }
         }
+
         ExprKind::DoBlock {
             label,
             constraint,
@@ -900,12 +927,14 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(t, depth + 2, out);
             }
         }
+
         ExprKind::Return { value } => {
             out.push_str("Return\n");
             if let Some(v) = value {
                 dump_expr(v, depth + 1, out);
             }
         }
+
         ExprKind::Break { label, value } => {
             if let Some(lbl) = label {
                 out.push_str(&format!("Break(#{lbl})\n"));
@@ -916,6 +945,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 dump_expr(v, depth + 1, out);
             }
         }
+
         ExprKind::Continue { label } => {
             if let Some(lbl) = label {
                 out.push_str(&format!("Continue(#{lbl})\n"));
@@ -923,6 +953,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 out.push_str("Continue\n");
             }
         }
+
         ExprKind::IfExpr {
             cond,
             then_expr,
@@ -933,6 +964,7 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             dump_expr(then_expr, depth + 1, out);
             dump_expr(else_expr, depth + 1, out);
         }
+
         ExprKind::MatchExpr { subject, arms } => {
             out.push_str("MatchExpr\n");
             dump_expr(subject, depth + 1, out);

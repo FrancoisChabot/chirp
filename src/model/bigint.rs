@@ -84,6 +84,7 @@ impl BigInt {
                     None
                 }
             }
+
             _ => None,
         }
     }
@@ -111,6 +112,7 @@ impl BigInt {
                 val = val * 10 + (b - b'0') as u64;
                 pow10 *= 10;
             }
+
             // acc = acc * pow10 + val
             let mut carry = val;
             for limb in &mut acc {
@@ -148,6 +150,7 @@ impl BigInt {
                 }
                 Ordering::Equal
             }
+
             ord => ord,
         }
     }
@@ -234,6 +237,7 @@ impl BigInt {
             if carry != 0 {
                 r.push(carry);
             }
+
             // Set lowest bit of r from bit `bit` of `a`
             let limb_idx = bit / 32;
             let bit_idx = bit % 32;
@@ -521,6 +525,7 @@ impl Ord for ChirpInt {
                     Ordering::Less
                 }
             }
+
             (Self::Big(a), Self::Small(_)) => {
                 if a.is_negative() {
                     Ordering::Less

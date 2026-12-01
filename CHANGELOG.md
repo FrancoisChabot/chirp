@@ -34,4 +34,9 @@ This is the initial reference release. Not everything will be listed in the chan
 - `chirp test [<path>...]` runs Chirp test files.
 
 ## Standard Library
-- TBD, probably a sampling from the proposed [baseline stdlib](docs/proposals/post-v0.1/baseline_stdlib.md) (starting with `std/string`).
+- `std/sys`
+  - `args()` lets you access argv
+  - `exit()` lets you exit
+- `std/string`
+  - A somewhat random set of string utilities. Will likely change.
+    

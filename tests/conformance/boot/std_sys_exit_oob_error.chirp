@@ -1,0 +1,3 @@
+// `std/sys.exit` constrains `code` to `u8` (0..=255).
+let sys = _import("std/sys");
+sys.exit(256);

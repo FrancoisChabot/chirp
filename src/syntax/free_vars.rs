@@ -61,6 +61,7 @@ impl FreeVarCollector {
                 self.visit_expr(init);
                 self.declare(name);
             }
+
             StmtKind::LetDestructure { items, init, .. } => {
                 for item in &mut *items {
                     if let Some(c) = &mut item.constraint {
@@ -72,6 +73,7 @@ impl FreeVarCollector {
                     self.declare(&item.local);
                 }
             }
+
             StmtKind::Assign {
                 target,
                 path,
@@ -86,6 +88,7 @@ impl FreeVarCollector {
                 }
                 self.visit_expr(value);
             }
+
             StmtKind::Expr(e) => self.visit_expr(e),
             StmtKind::Block { entries, .. } => {
                 self.push_scope();
@@ -94,12 +97,14 @@ impl FreeVarCollector {
                 }
                 self.pop_scope();
             }
+
             StmtKind::While { cond, body, .. } => {
                 self.visit_expr(cond);
                 self.push_scope();
                 self.visit_stmt(body);
                 self.pop_scope();
             }
+
             StmtKind::Impl(imp) => {
                 self.visit_expr(&mut imp.trait_expr);
                 self.visit_expr(&mut imp.target_expr);
@@ -107,6 +112,7 @@ impl FreeVarCollector {
                     self.visit_expr(&mut entry.value);
                 }
             }
+
             StmtKind::For {
                 var, source, body, ..
             } => {
@@ -116,6 +122,7 @@ impl FreeVarCollector {
                 self.visit_stmt(body);
                 self.pop_scope();
             }
+
             StmtKind::If {
                 cond,
                 then_branch,
@@ -131,6 +138,7 @@ impl FreeVarCollector {
                     self.pop_scope();
                 }
             }
+
             StmtKind::Match { subject, arms } => {
                 self.visit_expr(subject);
                 for arm in arms {
@@ -160,6 +168,7 @@ impl FreeVarCollector {
         self.scopes = saved_scopes;
 
         clause.free_vars = captured.iter().cloned().collect();
+
         // Propagate any free vars not bound in the enclosing local scope outward.
         for name in captured {
             self.record_ref(&name);
@@ -211,6 +220,7 @@ impl FreeVarCollector {
                             self.visit_expr(&mut f.value);
                         }
                     }
+
                     CallArgs::Positional { unnamed, named } => {
                         for arg in unnamed {
                             self.visit_expr(arg);
@@ -219,6 +229,7 @@ impl FreeVarCollector {
                             self.visit_expr(&mut f.value);
                         }
                     }
+
                     CallArgs::Spread { base, overrides } => {
                         self.visit_expr(base);
                         for f in overrides {
@@ -227,6 +238,7 @@ impl FreeVarCollector {
                     }
                 }
             }
+
             ExprKind::Pipe {
                 lhs,
                 callee,
@@ -243,6 +255,7 @@ impl FreeVarCollector {
                     self.visit_expr(&mut f.value);
                 }
             }
+
             ExprKind::EnumeratedSet(items)
             | ExprKind::TupleLit(items)
             | ExprKind::TupleShapeExpr(items) => {
@@ -250,17 +263,20 @@ impl FreeVarCollector {
                     self.visit_expr(item);
                 }
             }
+
             ExprKind::RecordLit(fields) => {
                 for f in fields {
                     self.visit_expr(&mut f.value);
                 }
             }
+
             ExprKind::RecordUpdate { base, overrides } => {
                 self.visit_expr(base);
                 for f in overrides {
                     self.visit_expr(&mut f.value);
                 }
             }
+
             ExprKind::PredicateSet {
                 var,
                 domain,
@@ -271,6 +287,7 @@ impl FreeVarCollector {
                 }
                 self.visit_predicate_clause(std::slice::from_ref(var), predicate);
             }
+
             ExprKind::StructDef {
                 slots, predicate, ..
             } => {
@@ -286,6 +303,7 @@ impl FreeVarCollector {
                     self.visit_predicate_clause(&names, p);
                 }
             }
+
             ExprKind::TraitDef(td) => {
                 let saved_scopes = std::mem::take(&mut self.scopes);
                 let mut trait_scope = BTreeSet::new();
@@ -313,6 +331,7 @@ impl FreeVarCollector {
                     self.record_ref(&name);
                 }
             }
+
             ExprKind::EnumDef { .. } => {}
             ExprKind::ShapeExpr { fields, predicate } => {
                 let mut names = Vec::with_capacity(fields.len());
@@ -324,6 +343,7 @@ impl FreeVarCollector {
                     self.visit_predicate_clause(&names, p);
                 }
             }
+
             ExprKind::Lambda {
                 params,
                 param_predicate,
@@ -368,6 +388,7 @@ impl FreeVarCollector {
                     self.record_ref(&name);
                 }
             }
+
             ExprKind::Signature {
                 params,
                 param_predicate,
@@ -387,6 +408,7 @@ impl FreeVarCollector {
                     self.visit_result_clause(&param_names, r);
                 }
             }
+
             ExprKind::Mutual(m) => {
                 let saved_scopes = std::mem::take(&mut self.scopes);
                 let mut mutual_scope = BTreeSet::new();
@@ -411,6 +433,7 @@ impl FreeVarCollector {
                     self.record_ref(&name);
                 }
             }
+
             ExprKind::DoBlock {
                 constraint,
                 entries,
@@ -429,11 +452,13 @@ impl FreeVarCollector {
                 }
                 self.pop_scope();
             }
+
             ExprKind::Return { value } | ExprKind::Break { value, .. } => {
                 if let Some(v) = value {
                     self.visit_expr(v);
                 }
             }
+
             ExprKind::Continue { .. } => {}
             ExprKind::IfExpr {
                 cond,
@@ -444,6 +469,7 @@ impl FreeVarCollector {
                 self.visit_expr(then_expr);
                 self.visit_expr(else_expr);
             }
+
             ExprKind::MatchExpr { subject, arms } => {
                 self.visit_expr(subject);
                 for arm in arms {

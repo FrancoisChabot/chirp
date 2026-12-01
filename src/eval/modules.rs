@@ -97,6 +97,17 @@ impl Modules {
     }
 }
 
+enum ModuleInitError {
+    Exit(u8),
+    Phase(PhaseError),
+}
+
+impl From<PhaseError> for ModuleInitError {
+    fn from(err: PhaseError) -> Self {
+        Self::Phase(err)
+    }
+}
+
 impl Evaluator {
     pub(super) fn check_registry_authority(
         &self,
@@ -129,7 +140,7 @@ impl Evaluator {
         Err(self.trap_error("sealing requires the trait owner or entry module", span))
     }
 
-    pub(crate) fn run_entry_file(&mut self, path: &Path) -> Result<Completion, PhaseError> {
+    pub(crate) fn run_entry_file(&mut self, path: &Path) -> Result<crate::RunOutcome, PhaseError> {
         self.modules.record_entry_cwd();
         let canonical = fs::canonicalize(path).map_err(|e| PhaseError {
             phase: RunPhase::Load,
@@ -137,8 +148,20 @@ impl Evaluator {
         })?;
         let id = self.module_id_for_path(&canonical);
         self.modules.entry.get_or_insert(Owner::Module(id));
-        self.initialize_file(&canonical, &path.display().to_string(), None)
-            .map(|module| module.completion)
+        match self.initialize_file(&canonical, &path.display().to_string(), None) {
+            Ok(module) => Ok(crate::RunOutcome {
+                last_value: match module.completion {
+                    Completion::Value(v) => Some(v.to_string()),
+                    Completion::NoValue => None,
+                },
+                exit_code: None,
+            }),
+            Err(ModuleInitError::Exit(code)) => Ok(crate::RunOutcome {
+                last_value: None,
+                exit_code: Some(code),
+            }),
+            Err(ModuleInitError::Phase(err)) => Err(err),
+        }
     }
 
     pub(crate) fn import_chirp_module(
@@ -160,7 +183,10 @@ impl Evaluator {
         })?;
         self.initialize_file(&path, &path.display().to_string(), span)
             .map(|module| module.exports)
-            .map_err(|error| Signal::Trap(error.trap))
+            .map_err(|error| match error {
+                ModuleInitError::Exit(code) => Signal::Exit(code),
+                ModuleInitError::Phase(pe) => Signal::Trap(pe.trap),
+            })
     }
 
     fn resolve_module_path(&self, key: &str, span: Option<Span>) -> Option<PathBuf> {
@@ -234,31 +260,35 @@ impl Evaluator {
         path: &Path,
         display_name: &str,
         site: Option<Span>,
-    ) -> Result<InitializedModule, PhaseError> {
+    ) -> Result<InitializedModule, ModuleInitError> {
         if let Some(cached) = self.modules.loaded.get(path) {
             return Ok(cached.clone());
         }
         if self.modules.active.contains(path) {
-            return Err(PhaseError {
+            return Err(ModuleInitError::Phase(PhaseError {
                 phase: RunPhase::Eval,
                 trap: self.finish_trap(self.trap_error(
                     format!("cyclic module import detected for `{}`", path.display()),
                     site,
                 )),
-            });
+            }));
         }
-        let bytes = fs::read(path).map_err(|e| PhaseError {
-            phase: RunPhase::Load,
-            trap: self.finish_trap(
-                self.trap_error(format!("could not read {}: {e}", path.display()), site),
-            ),
+        let bytes = fs::read(path).map_err(|e| {
+            ModuleInitError::Phase(PhaseError {
+                phase: RunPhase::Load,
+                trap: self.finish_trap(
+                    self.trap_error(format!("could not read {}: {e}", path.display()), site),
+                ),
+            })
         })?;
-        let src = String::from_utf8(bytes).map_err(|e| PhaseError {
-            phase: RunPhase::Syntax,
-            trap: Trap::error(
-                format!("invalid UTF-8 in {}: {}", path.display(), e.utf8_error()),
-                site,
-            ),
+        let src = String::from_utf8(bytes).map_err(|e| {
+            ModuleInitError::Phase(PhaseError {
+                phase: RunPhase::Syntax,
+                trap: Trap::error(
+                    format!("invalid UTF-8 in {}: {}", path.display(), e.utf8_error()),
+                    site,
+                ),
+            })
         })?;
         let file = self
             .sources
@@ -273,6 +303,7 @@ impl Evaluator {
         let module = parse(id, &tokens).map_err(syntax_error)?;
 
         self.modules.active.insert(path.to_path_buf());
+
         // During bootstrap the public prelude still lives in the bootstrap frame.
         let saved_globals = self.modules.bootstrapping.then(|| {
             let mut visible = self.env.globals.clone();
@@ -297,9 +328,12 @@ impl Evaluator {
             self.env.globals = globals;
         }
         self.modules.active.remove(path);
-        let initialized = result.map_err(|signal| PhaseError {
-            phase: RunPhase::Eval,
-            trap: self.finish_trap(signal),
+        let initialized = result.map_err(|signal| match signal {
+            Signal::Exit(code) => ModuleInitError::Exit(code),
+            other => ModuleInitError::Phase(PhaseError {
+                phase: RunPhase::Eval,
+                trap: self.finish_trap(other),
+            }),
         })?;
         self.modules
             .loaded

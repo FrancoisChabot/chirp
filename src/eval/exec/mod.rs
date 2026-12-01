@@ -1,3 +1,7 @@
+mod defs;
+mod mutual;
+mod ops;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -44,6 +48,7 @@ impl Evaluator {
                         sets::require_set(self, &c_val, Some(c_expr.span))?;
                         Some(c_val)
                     }
+
                     None => None,
                 };
                 let val = self.eval_value(init)?;
@@ -92,6 +97,7 @@ impl Evaluator {
                 )?;
                 Ok(Completion::NoValue)
             }
+
             StmtKind::LetDestructure {
                 modifiers,
                 items,
@@ -107,6 +113,7 @@ impl Evaluator {
                         ));
                     }
                 }
+
                 // 2. Evaluate each present constraint in source order.
                 let mut constraints = Vec::with_capacity(items.len());
                 for item in items {
@@ -116,12 +123,15 @@ impl Evaluator {
                             sets::require_set(self, &c_val, Some(c_expr.span))?;
                             Some(c_val)
                         }
+
                         None => None,
                     };
                     constraints.push(c_opt);
                 }
+
                 // 3. Evaluate `init`.
                 let val = self.eval_value(init)?;
+
                 // 4. Extract values for every item (verifying all `src` exist before mutating env).
                 let mut extracted = Vec::with_capacity(items.len());
                 match &val {
@@ -139,6 +149,7 @@ impl Evaluator {
                             extracted.push(v.clone());
                         }
                     }
+
                     Value::StructValue(sv) => {
                         for item in items {
                             let v = sv.members.get(&item.src).ok_or_else(|| {
@@ -153,6 +164,7 @@ impl Evaluator {
                             extracted.push(v.clone());
                         }
                     }
+
                     Value::Nature(Nature::Enum(edef)) => {
                         for item in items {
                             if !edef.symbols.contains(&item.src) {
@@ -170,6 +182,7 @@ impl Evaluator {
                             })));
                         }
                     }
+
                     other => {
                         return Err(self.trap_error(
                             format!(
@@ -180,6 +193,7 @@ impl Evaluator {
                         ));
                     }
                 }
+
                 // 5. Validate every target before introducing any of them.
                 let mut bindings = Vec::with_capacity(items.len());
                 for ((item, explicit_constraint), item_val) in
@@ -236,6 +250,7 @@ impl Evaluator {
                 }
                 Ok(Completion::NoValue)
             }
+
             StmtKind::Assign {
                 target,
                 path,
@@ -284,6 +299,7 @@ impl Evaluator {
                                             )
                                         })?
                                     }
+
                                     other => {
                                         return Err(self.trap_error(
                                             format!(
@@ -297,6 +313,7 @@ impl Evaluator {
                                 intermediates.push(ResolvedStep::Field(cur, field.as_str()));
                                 cur = next;
                             }
+
                             ast::PathSegment::Index(idx_expr) => {
                                 let idx_val = self.eval_value(idx_expr)?;
                                 let Value::Seq(items) = &cur else {
@@ -358,6 +375,7 @@ impl Evaluator {
                                 map.insert(field.to_string(), rebuilt);
                                 Value::Record(Rc::new(Record(map)))
                             }
+
                             ResolvedStep::Field(Value::StructValue(sv), field) => {
                                 let mut members = sv.members.clone();
                                 members.insert(field.to_string(), rebuilt);
@@ -369,11 +387,13 @@ impl Evaluator {
                                 )?;
                                 Value::StructValue(new_sv)
                             }
+
                             ResolvedStep::Index(Value::Seq(items), idx) => {
                                 let mut vec = items.to_vec();
                                 vec[idx] = rebuilt;
                                 Value::Seq(Rc::from(vec))
                             }
+
                             _ => unreachable!(),
                         };
                     }
@@ -407,11 +427,13 @@ impl Evaluator {
                     .update_mut_value(target, new_root, Some(stmt.span))?;
                 Ok(Completion::NoValue)
             }
+
             StmtKind::Expr(expr) => {
                 // Statement context: evaluate and discard any yielded value.
                 let _ = self.eval_expr(expr)?;
                 Ok(Completion::NoValue)
             }
+
             StmtKind::Block { label, entries } => {
                 if let Some(lbl) = label {
                     if lbl.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
@@ -438,6 +460,7 @@ impl Evaluator {
                     other => other,
                 }
             }
+
             StmtKind::While { label, cond, body } => {
                 if let Some(lbl) = label {
                     if lbl.starts_with('_') && !self.modules.is_boot_site(Some(stmt.span)) {
@@ -486,6 +509,7 @@ impl Evaluator {
                 }
                 Ok(Completion::NoValue)
             }
+
             StmtKind::For {
                 label,
                 var,
@@ -579,6 +603,7 @@ impl Evaluator {
                 }
                 Ok(Completion::NoValue)
             }
+
             StmtKind::If {
                 cond,
                 then_branch,
@@ -598,6 +623,7 @@ impl Evaluator {
                 }
                 Ok(Completion::NoValue)
             }
+
             StmtKind::Match { subject, arms } => {
                 let subj = self.eval_value(subject)?;
                 for arm in arms {
@@ -614,79 +640,9 @@ impl Evaluator {
                     Some(stmt.span),
                 ))
             }
+
             StmtKind::Impl(imp) => self.eval_impl_stmt(imp, stmt.span),
         }
-    }
-
-    fn eval_impl_stmt(&mut self, imp: &ast::ImplStmt, span: Span) -> EvalResult {
-        let tr_val = self.eval_value(&imp.trait_expr)?;
-        let Value::Trait(tr) = tr_val else {
-            return Err(self.trap_error(
-                format!("`impl` trait must be a trait, got {}", tr_val.nature()),
-                Some(imp.trait_expr.span),
-            ));
-        };
-        let nat_val = self.eval_value(&imp.target_expr)?;
-        let Value::Nature(nat) = nat_val else {
-            return Err(self.trap_error(
-                format!("`impl` target must be a nature, got {}", nat_val.nature()),
-                Some(imp.target_expr.span),
-            ));
-        };
-        self.check_registry_authority(&tr, &nat, Some(span))?;
-        let iface = self.resolve_interface(&tr, &nat, Some(span))?;
-        let mut fields = BTreeMap::new();
-        for entry in &imp.entries {
-            let val = self.eval_value(&entry.value)?;
-            if fields.insert(entry.name.clone(), val).is_some() {
-                return Err(self.trap_error(
-                    format!("duplicate field `{}` in `impl` block", entry.name),
-                    Some(entry.span),
-                ));
-            }
-        }
-        let sv = call::construct_struct_from_fields(self, &iface, &fields, Some(span))?;
-        self.implement_trait(&tr, &nat, Value::StructValue(sv), Some(span))?;
-        Ok(Completion::NoValue)
-    }
-
-    fn eval_trait_def_expr(&mut self, td: &ast::TraitDef, span: Span) -> EvalResult {
-        self.env.check_declaration(
-            &td.self_param,
-            self.modules.is_boot_site(Some(span)),
-            Some(span),
-        )?;
-        let captures = self.capture_vars(&td.free_vars, span)?;
-        let mut field_map = BTreeMap::new();
-        field_map.insert(td.self_param.clone(), Value::Nature(Nature::Nature));
-        let param_space = Rc::new(Shape {
-            fields: field_map,
-            predicate: None,
-        });
-        let body = Rc::new(Stmt {
-            span,
-            kind: StmtKind::Expr(Expr {
-                span,
-                kind: ExprKind::StructDef {
-                    origin: td.struct_origin,
-                    slots: td.slots.clone(),
-                    predicate: td.predicate.clone(),
-                },
-            }),
-        });
-        let comp = Rc::new(crate::model::Computation::UserLambda {
-            origin: td.factory_origin,
-            param_space,
-            param_defaults: Rc::new(Record(BTreeMap::new())),
-            param_order: vec![td.self_param.clone()],
-            param_names: vec![td.self_param.clone()],
-            captures,
-            lexical_finals: self.env.lexical_finals(),
-            result_constraint: None,
-            body,
-        });
-        let tr = self.make_trait(Value::Computation(comp), Some(td.trait_origin), Some(span))?;
-        Ok(Completion::Value(Value::Trait(tr)))
     }
 
     /// Evaluates a lambda body statement, preserving its Completion (Value or NoValue).
@@ -705,6 +661,7 @@ impl Evaluator {
                 })?;
                 Ok(Completion::Value(b.value.clone()))
             }
+
             ExprKind::LabelSet(name) => Ok(Completion::Value(Value::LabelSet(Rc::new(LabelSet(
                 name.clone(),
             ))))),
@@ -713,6 +670,7 @@ impl Evaluator {
                     .map_err(|e| self.trap_error(e, Some(expr.span)))?;
                 Ok(Completion::Value(Value::Int(n)))
             }
+
             ExprKind::CharLit(ch) => Ok(Completion::Value(Value::Char(CodePoint::from_char(*ch)))),
             ExprKind::StringLit(s) => {
                 Ok(Completion::Value(Value::String(ChirpString::from_str(s))))
@@ -731,12 +689,14 @@ impl Evaluator {
                             ComposedSet::Complement(val),
                         ))))
                     }
+
                     UnaryOp::DerefSet => {
                         sets::require_set(self, &val, Some(inner.span))?;
                         Ok(Completion::Value(Value::DerefSet(Rc::new(
                             crate::model::set::DerefSet(val),
                         ))))
                     }
+
                     UnaryOp::Deref => self.eval_deref(val, expr.span),
                     UnaryOp::CmpEq => Ok(Completion::Value(Value::EnumeratedSet(Rc::new(
                         EnumeratedSet(vec![val]),
@@ -747,6 +707,7 @@ impl Evaluator {
                             ComposedSet::Complement(single),
                         ))))
                     }
+
                     UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe => {
                         if !sets::is_orderable_nature(self, &val.nature()) {
                             return Err(self.trap_error(
@@ -768,12 +729,14 @@ impl Evaluator {
                     }
                 }
             }
+
             ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right, expr.span),
             ExprKind::Member { object, field } => {
                 let obj = self.eval_value(object)?;
                 self.eval_member(&obj, field, expr.span)
                     .map(Completion::Value)
             }
+
             ExprKind::Index { object, index } => {
                 let obj = self.eval_value(object)?;
                 let idx_val = self.eval_value(index)?;
@@ -827,6 +790,7 @@ impl Evaluator {
                                 Some(expr.span),
                             ));
                         }
+
                         Completion::NoValue => {
                             return Err(self.trap_error(
                                 "`_Indexable.can_index` completed without returning a bool",
@@ -881,6 +845,7 @@ impl Evaluator {
                                 )
                             })
                     }
+
                     Value::String(s) => s
                         .get(idx)
                         .map(|cp| Completion::Value(Value::Char(cp)))
@@ -899,6 +864,7 @@ impl Evaluator {
                     )),
                 }
             }
+
             ExprKind::Call { callee, args } => self.eval_call_expr(callee, args, expr.span),
             ExprKind::Pipe {
                 lhs,
@@ -937,6 +903,7 @@ impl Evaluator {
                 }
                 Ok(Completion::Value(Value::Record(Rc::new(Record(map)))))
             }
+
             ExprKind::PredicateSet {
                 var,
                 domain,
@@ -1002,6 +969,7 @@ impl Evaluator {
                     value: val,
                 })))
             }
+
             ExprKind::Break { label, value } => {
                 let val = match value {
                     Some(v_expr) => Some(self.eval_value(v_expr)?),
@@ -1013,12 +981,14 @@ impl Evaluator {
                     value: val,
                 })))
             }
+
             ExprKind::Continue { label } => {
                 Err(Signal::Continue(Box::new(crate::eval::ContinueSignal {
                     span: expr.span,
                     label: label.clone(),
                 })))
             }
+
             ExprKind::IfExpr {
                 cond,
                 then_expr,
@@ -1034,6 +1004,7 @@ impl Evaluator {
                 self.env.pop_block();
                 res
             }
+
             ExprKind::MatchExpr { subject, arms } => {
                 let subj = self.eval_value(subject)?;
                 for arm in arms {
@@ -1052,43 +1023,6 @@ impl Evaluator {
         }
     }
 
-    fn capture_vars(
-        &self,
-        free_vars: &[String],
-        span: Span,
-    ) -> Result<Vec<(String, Value)>, Signal> {
-        let mut out = Vec::with_capacity(free_vars.len());
-        for name in free_vars {
-            let b = self.env.get(name).ok_or_else(|| {
-                self.trap_error(
-                    format!("cannot capture undefined outer binding `{name}`"),
-                    Some(span),
-                )
-            })?;
-            out.push((name.clone(), b.value.clone()));
-        }
-        Ok(out)
-    }
-
-    fn build_predicate_lambda(
-        &self,
-        fields: &BTreeMap<String, Value>,
-        clause: &PredicateClause,
-    ) -> Result<Rc<crate::model::Computation>, Signal> {
-        let captures = self.capture_vars(&clause.free_vars, clause.span)?;
-        let param_space = Rc::new(Shape {
-            fields: fields.clone(),
-            predicate: None,
-        });
-        Ok(Rc::new(crate::model::Computation::PredicateLambda {
-            origin: clause.origin,
-            param_space,
-            captures,
-            lexical_finals: self.env.lexical_finals(),
-            expr: Rc::new((*clause.expr).clone()),
-        }))
-    }
-
     fn eval_match_selector(
         &mut self,
         subject: &Value,
@@ -1100,340 +1034,8 @@ impl Evaluator {
         sets::belongs(self, subject, &set_val, Some(span))
     }
 
-    fn eval_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr, span: Span) -> EvalResult {
-        // Short-circuit boolean operators first (with registry-stability absence isolation).
-        if op == BinaryOp::And {
-            let cur_mode = self.stability.mode();
-            self.stability.push(cur_mode);
-            let lv_res = self.eval_value(left);
-            let frame_l = self.stability.pop();
-            let lv = lv_res?;
-            let lb = sets::check_is_bool(self, &lv, Some(left.span))?;
-            if !lb {
-                self.stability.merge_absences(frame_l.open_absences);
-                return Ok(Completion::Value(Value::Bool(false)));
-            }
-            self.stability.push(cur_mode);
-            let rv_res = self.eval_value(right);
-            let frame_r = self.stability.pop();
-            let rv = rv_res?;
-            let rb = sets::check_is_bool(self, &rv, Some(right.span))?;
-            if rb {
-                self.stability.merge_absences(frame_l.open_absences);
-            }
-            self.stability.merge_absences(frame_r.open_absences);
-            return Ok(Completion::Value(Value::Bool(rb)));
-        }
-        if op == BinaryOp::Or {
-            let cur_mode = self.stability.mode();
-            self.stability.push(cur_mode);
-            let lv_res = self.eval_value(left);
-            let frame_l = self.stability.pop();
-            let lv = lv_res?;
-            let lb = sets::check_is_bool(self, &lv, Some(left.span))?;
-            if lb {
-                self.stability.merge_absences(frame_l.open_absences);
-                return Ok(Completion::Value(Value::Bool(true)));
-            }
-            self.stability.push(cur_mode);
-            let rv_res = self.eval_value(right);
-            let frame_r = self.stability.pop();
-            let rv = rv_res?;
-            let rb = sets::check_is_bool(self, &rv, Some(right.span))?;
-            if !rb {
-                self.stability.merge_absences(frame_l.open_absences);
-            }
-            self.stability.merge_absences(frame_r.open_absences);
-            return Ok(Completion::Value(Value::Bool(rb)));
-        }
-
-        let lv = self.eval_value(left)?;
-        let rv = self.eval_value(right)?;
-
-        match op {
-            BinaryOp::Eq => Ok(Completion::Value(Value::Bool(same(&lv, &rv)))),
-            BinaryOp::Ne => Ok(Completion::Value(Value::Bool(!same(&lv, &rv)))),
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                let ord = sets::orderable_cmp(self, &lv, &rv, Some(span))?;
-                let b = match op {
-                    BinaryOp::Lt => ord == std::cmp::Ordering::Less,
-                    BinaryOp::Le => ord != std::cmp::Ordering::Greater,
-                    BinaryOp::Gt => ord == std::cmp::Ordering::Greater,
-                    BinaryOp::Ge => ord != std::cmp::Ordering::Less,
-                    _ => unreachable!(),
-                };
-                Ok(Completion::Value(Value::Bool(b)))
-            }
-            BinaryOp::In => {
-                sets::require_set(self, &rv, Some(right.span))?;
-                Ok(Completion::Value(Value::Bool(sets::belongs(
-                    self,
-                    &lv,
-                    &rv,
-                    Some(span),
-                )?)))
-            }
-            BinaryOp::NotIn => {
-                sets::require_set(self, &rv, Some(right.span))?;
-                Ok(Completion::Value(Value::Bool(!sets::belongs(
-                    self,
-                    &lv,
-                    &rv,
-                    Some(span),
-                )?)))
-            }
-            BinaryOp::Union => {
-                sets::require_set(self, &lv, Some(left.span))?;
-                sets::require_set(self, &rv, Some(right.span))?;
-                Ok(Completion::Value(Value::ComposedSet(Rc::new(
-                    ComposedSet::Union(lv, rv),
-                ))))
-            }
-            BinaryOp::Diff => {
-                sets::require_set(self, &lv, Some(left.span))?;
-                sets::require_set(self, &rv, Some(right.span))?;
-                let comp = Value::ComposedSet(Rc::new(ComposedSet::Complement(rv)));
-                Ok(Completion::Value(Value::ComposedSet(Rc::new(
-                    ComposedSet::Intersection(lv, comp),
-                ))))
-            }
-            BinaryOp::Intersect => {
-                sets::require_set(self, &lv, Some(left.span))?;
-                sets::require_set(self, &rv, Some(right.span))?;
-                Ok(Completion::Value(Value::ComposedSet(Rc::new(
-                    ComposedSet::Intersection(lv, rv),
-                ))))
-            }
-            BinaryOp::RangeHalf | BinaryOp::RangeClosed => {
-                if !same_nature(&lv.nature(), &rv.nature()) {
-                    return Err(self.trap_error(
-                        format!(
-                            "range bounds must have the same nature, got {} and {}",
-                            lv.nature(),
-                            rv.nature()
-                        ),
-                        Some(span),
-                    ));
-                }
-                if !sets::is_orderable_nature(self, &lv.nature()) {
-                    return Err(self.trap_error(
-                        format!(
-                            "range bounds nature {} does not implement `_Orderable`",
-                            lv.nature()
-                        ),
-                        Some(span),
-                    ));
-                }
-                let kind = if op == BinaryOp::RangeClosed {
-                    RangeKind::Closed
-                } else {
-                    RangeKind::HalfOpen
-                };
-                Ok(Completion::Value(Value::RangeSet(Rc::new(
-                    RangeSet::two_bounded(lv, rv, kind),
-                ))))
-            }
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                self.eval_binary_arith(op, lv, rv, span)
-            }
-            BinaryOp::And | BinaryOp::Or => unreachable!(),
-        }
-    }
-
-    fn eval_compound_op(&mut self, op: BinaryOp, lv: Value, rv: Value, span: Span) -> EvalResult {
-        match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                self.eval_binary_arith(op, lv, rv, span)
-            }
-            _ => unreachable!("invalid compound assignment operator"),
-        }
-    }
-
-    fn eval_binary_arith(&mut self, op: BinaryOp, lv: Value, rv: Value, span: Span) -> EvalResult {
-        let (trait_opt, trait_name, method_name) = match op {
-            BinaryOp::Add => (self.registry.add_trait.clone(), "_Add", "add"),
-            BinaryOp::Sub => (self.registry.sub_trait.clone(), "_Sub", "sub"),
-            BinaryOp::Mul => (self.registry.mul_trait.clone(), "_Mul", "mul"),
-            BinaryOp::Div => (self.registry.div_trait.clone(), "_Div", "div"),
-            BinaryOp::Mod => (self.registry.rem_trait.clone(), "_Rem", "rem"),
-            _ => unreachable!("non-arithmetic binary operator"),
-        };
-
-        // Pre-bootstrap or built-in `int` fast path when `int` implements the registered trait.
-        if let Value::Int(a) = &lv {
-            let int_enabled = match &trait_opt {
-                Some(tr) => self.registry.implements(tr, &Nature::Int),
-                None => true,
-            };
-            if int_enabled {
-                if let Value::Int(b) = &rv {
-                    let out = match op {
-                        BinaryOp::Add => a.add(b),
-                        BinaryOp::Sub => a.sub(b),
-                        BinaryOp::Mul => a.mul(b),
-                        BinaryOp::Div => a.div(b).ok_or_else(|| {
-                            self.trap_error("integer division by zero", Some(span))
-                        })?,
-                        BinaryOp::Mod => a.rem(b).ok_or_else(|| {
-                            self.trap_error("integer remainder by zero", Some(span))
-                        })?,
-                        _ => unreachable!(),
-                    };
-                    return Ok(Completion::Value(Value::Int(out)));
-                }
-                let expected = match op {
-                    BinaryOp::Div | BinaryOp::Mod => "`int \\ {0}`",
-                    _ => "`int`",
-                };
-                return Err(self.trap_error(
-                    format!(
-                        "`int` {trait_name} right-hand operand must belong to {expected}, got {}",
-                        rv.nature()
-                    ),
-                    Some(span),
-                ));
-            }
-        }
-
-        let Some(tr) = trait_opt else {
-            return Err(self.trap_error(
-                format!(
-                    "arithmetic operator requires `int` operands, got {} and {}",
-                    lv.nature(),
-                    rv.nature()
-                ),
-                Some(span),
-            ));
-        };
-
-        let nat = lv.nature();
-        let Some(impl_sv) = self.registry.get_implementation(&tr, &nat) else {
-            return Err(self.trap_error(
-                format!("nature {nat} does not implement `{trait_name}`"),
-                Some(span),
-            ));
-        };
-        let op_fn = impl_sv
-            .members
-            .get(method_name)
-            .ok_or_else(|| {
-                self.trap_error(
-                    format!("`{trait_name}` implementation missing `{method_name}`"),
-                    Some(span),
-                )
-            })?
-            .clone();
-
-        let mut args = BTreeMap::new();
-        args.insert("self".to_string(), lv);
-        args.insert("rhs".to_string(), rv);
-        let arg_rec = Value::Record(Rc::new(Record(args)));
-
-        match call::invoke_value_direct(self, &op_fn, arg_rec, Some(span))? {
-            Completion::Value(v) => Ok(Completion::Value(v)),
-            Completion::NoValue => Err(self.trap_error(
-                format!("`{trait_name}.{method_name}` completed without yielding a value"),
-                Some(span),
-            )),
-        }
-    }
-
-    fn eval_unary_neg(&mut self, val: Value, span: Span) -> EvalResult {
-        let trait_opt = self.registry.neg_trait.clone();
-
-        // Pre-bootstrap or built-in `int` fast path when `int` implements `_Neg`.
-        if let Value::Int(a) = &val {
-            let int_enabled = match &trait_opt {
-                Some(tr) => self.registry.implements(tr, &Nature::Int),
-                None => true,
-            };
-            if int_enabled {
-                return Ok(Completion::Value(Value::Int(a.neg())));
-            }
-        }
-
-        let Some(tr) = trait_opt else {
-            return Err(self.trap_error(
-                format!("unary `-` requires an `int`, got {}", val.nature()),
-                Some(span),
-            ));
-        };
-
-        let nat = val.nature();
-        let Some(impl_sv) = self.registry.get_implementation(&tr, &nat) else {
-            return Err(self.trap_error(
-                format!("nature {nat} does not implement `_Neg`"),
-                Some(span),
-            ));
-        };
-        let op_fn = impl_sv
-            .members
-            .get("neg")
-            .ok_or_else(|| self.trap_error("`_Neg` implementation missing `neg`", Some(span)))?
-            .clone();
-
-        let mut args = BTreeMap::new();
-        args.insert("self".to_string(), val);
-        let arg_rec = Value::Record(Rc::new(Record(args)));
-
-        match call::invoke_value_direct(self, &op_fn, arg_rec, Some(span))? {
-            Completion::Value(v) => Ok(Completion::Value(v)),
-            Completion::NoValue => {
-                Err(self.trap_error("`_Neg.neg` completed without yielding a value", Some(span)))
-            }
-        }
-    }
-
-    fn eval_deref(&mut self, value: Value, span: Span) -> EvalResult {
-        if !enumeration::live(self, &value, Some(span))? {
-            return Err(self.trap_error(
-                format!("cannot dereference value {value} (can_deref returned false)"),
-                Some(span),
-            ));
-        }
-        enumeration::read(self, &value, Some(span)).map(Completion::Value)
-    }
-}
-
-/// Dispatches `eval_stmt` preserving `Completion` when `stmt` is an `Expr` statement (for lambda bodies).
-impl Evaluator {
     pub fn eval_stmt_as_body(&mut self, stmt: &ast::Stmt) -> EvalResult {
         self.eval_lambda_body_stmt(stmt)
-    }
-
-    fn eval_member(&self, obj: &Value, field: &str, span: Span) -> Result<Value, Signal> {
-        match obj {
-            Value::Trait(tr) => Ok(Value::TraitDispatcher(tr.clone(), Rc::from(field))),
-            Value::Record(r) => r.0.get(field).cloned().ok_or_else(|| {
-                self.trap_error(format!("record has no field `{field}`"), Some(span))
-            }),
-            Value::StructValue(sv) => sv.members.get(field).cloned().ok_or_else(|| {
-                self.trap_error(
-                    format!(
-                        "struct-value of {} has no member `{field}`",
-                        Nature::Struct(sv.def.clone())
-                    ),
-                    Some(span),
-                )
-            }),
-            Value::Nature(Nature::Enum(ed)) => {
-                if ed.symbols.contains(field) {
-                    Ok(Value::EnumValue(Rc::new(EnumValue {
-                        def: ed.clone(),
-                        symbol: field.to_string(),
-                    })))
-                } else {
-                    Err(self.trap_error(format!("enum has no symbol `{field}`"), Some(span)))
-                }
-            }
-            other => Err(self.trap_error(
-                format!(
-                    "cannot access member `.{field}` on value of nature {}",
-                    other.nature()
-                ),
-                Some(span),
-            )),
-        }
     }
 
     #[inline(never)]
@@ -1459,6 +1061,7 @@ impl Evaluator {
                 sets::require_set(self, &c_val, Some(c_expr.span))?;
                 Some(c_val)
             }
+
             None => None,
         };
         self.env.push_block();
@@ -1480,6 +1083,7 @@ impl Evaluator {
                     None => Completion::NoValue,
                 }
             }
+
             Err(other) => return Err(other),
         };
         if let Some(rc) = explicit_constraint {
@@ -1492,6 +1096,7 @@ impl Evaluator {
                         Some(span),
                     ));
                 }
+
                 Completion::Value(v) => {
                     let is_transient = self.stability.mode() == StabilityMode::TransientPredicate;
                     if !is_transient {
@@ -1608,6 +1213,7 @@ impl Evaluator {
                 }
                 ResolvedCallArgs::Named(map)
             }
+
             CallArgs::Positional { unnamed, named } => {
                 let mut unnamed_vals = Vec::with_capacity(unnamed.len());
                 for arg in unnamed {
@@ -1629,6 +1235,7 @@ impl Evaluator {
                     named: map,
                 }
             }
+
             CallArgs::Spread { base, overrides } => {
                 let base_val = self.eval_value(base)?;
                 let mut map = match &base_val {
@@ -1715,831 +1322,5 @@ impl Evaluator {
             named: map,
         };
         call::call_from_syntax(self, &callee_val, resolved, Some(span))
-    }
-
-    #[inline(never)]
-    fn eval_tuple_lit(&mut self, items: &[Expr]) -> Result<Completion, Signal> {
-        let mut vals = Vec::with_capacity(items.len());
-        for item in items {
-            vals.push(self.eval_value(item)?);
-        }
-        Ok(Completion::Value(Value::Seq(vals.into())))
-    }
-
-    #[inline(never)]
-    fn eval_tuple_shape_expr(&mut self, items: &[Expr]) -> Result<Completion, Signal> {
-        let mut constraints = Vec::with_capacity(items.len());
-        for item in items {
-            let c = self.eval_value(item)?;
-            sets::require_set(self, &c, Some(item.span))?;
-            constraints.push(c);
-        }
-        Ok(Completion::Value(Value::TupleShape(Rc::new(TupleShape(
-            constraints,
-        )))))
-    }
-
-    fn eval_shape_expr(
-        &mut self,
-        fields: &[ast::ShapeField],
-        predicate: Option<&PredicateClause>,
-    ) -> EvalResult {
-        let mut map = BTreeMap::new();
-        for f in fields {
-            if map.contains_key(&f.name) {
-                return Err(self.trap_error(
-                    format!("duplicate field `{}` in shape", f.name),
-                    Some(f.span),
-                ));
-            }
-            let c = self.eval_value(&f.constraint)?;
-            sets::require_set(self, &c, Some(f.constraint.span))?;
-            map.insert(f.name.clone(), c);
-        }
-        let pred_comp = match predicate {
-            Some(p) => Some(self.build_predicate_lambda(&map, p)?),
-            None => None,
-        };
-        Ok(Completion::Value(Value::Shape(Rc::new(Shape {
-            fields: map,
-            predicate: pred_comp,
-        }))))
-    }
-
-    #[inline(never)]
-    fn eval_enumerated_set_expr(&mut self, items: &[Expr]) -> EvalResult {
-        let mut vals = Vec::with_capacity(items.len());
-        for item in items {
-            vals.push(self.eval_value(item)?);
-        }
-        Ok(Completion::Value(Value::EnumeratedSet(Rc::new(
-            EnumeratedSet::from_values(vals),
-        ))))
-    }
-
-    #[inline(never)]
-    fn eval_record_lit_expr(&mut self, fields: &[ast::FieldAssign]) -> EvalResult {
-        let mut map = BTreeMap::new();
-        for f in fields {
-            if map.contains_key(&f.name) {
-                return Err(self.trap_error(
-                    format!("duplicate field `{}` in record literal", f.name),
-                    Some(f.span),
-                ));
-            }
-            let v = self.eval_value(&f.value)?;
-            map.insert(f.name.clone(), v);
-        }
-        Ok(Completion::Value(Value::Record(Rc::new(Record(map)))))
-    }
-
-    #[inline(never)]
-    fn eval_predicate_set_expr(
-        &mut self,
-        var: &str,
-        domain: Option<&Expr>,
-        predicate: &PredicateClause,
-    ) -> EvalResult {
-        let dom_val = match domain {
-            Some(d) => {
-                let v = self.eval_value(d)?;
-                sets::require_set(self, &v, Some(d.span))?;
-                v
-            }
-            None => Value::UniversalSet,
-        };
-        let mut fields = BTreeMap::new();
-        fields.insert(var.to_string(), dom_val);
-        let pred_comp = self.build_predicate_lambda(&fields, predicate)?;
-        let shape = Rc::new(Shape {
-            fields,
-            predicate: Some(pred_comp),
-        });
-        Ok(Completion::Value(Value::PredicateSet(Rc::new(
-            PredicateSet { shape },
-        ))))
-    }
-
-    #[inline(never)]
-    fn eval_enum_def_expr(
-        &mut self,
-        origin: crate::syntax::OriginId,
-        symbols: &[String],
-        span: Span,
-    ) -> EvalResult {
-        let mut set = BTreeSet::new();
-        for sym in symbols {
-            if !set.insert(sym.clone()) {
-                return Err(self.trap_error(format!("duplicate enum symbol `{sym}`"), Some(span)));
-            }
-        }
-        Ok(Completion::Value(Value::Nature(Nature::Enum(Rc::new(
-            EnumDef {
-                origin,
-                symbols: set,
-            },
-        )))))
-    }
-
-    #[inline(never)]
-    fn eval_struct_def_expr(
-        &mut self,
-        origin: crate::syntax::OriginId,
-        slots: &[ast::StructSlot],
-        predicate: Option<&PredicateClause>,
-    ) -> EvalResult {
-        let mut field_map = BTreeMap::new();
-        for s in slots {
-            if field_map.contains_key(&s.name) {
-                return Err(self.trap_error(
-                    format!("duplicate slot `{}` in struct", s.name),
-                    Some(s.span),
-                ));
-            }
-            let c = self.eval_value(&s.constraint)?;
-            sets::require_set(self, &c, Some(s.constraint.span))?;
-            field_map.insert(s.name.clone(), c);
-        }
-        let mut defaults_map = BTreeMap::new();
-        for s in slots {
-            if let Some(d_expr) = &s.default {
-                let d_val = self.eval_value(d_expr)?;
-                let c = field_map.get(&s.name).unwrap();
-                self.stability.push(StabilityMode::Strict);
-                let ok = sets::belongs(self, &d_val, c, Some(d_expr.span));
-                let stab = self.stability.finish_strict(Some(d_expr.span));
-                if !ok? {
-                    return Err(self.trap_error(
-                        format!(
-                            "default value {d_val} for slot `{}` does not belong to its constraint {c}",
-                            s.name
-                        ),
-                        Some(d_expr.span),
-                    ));
-                }
-                stab?;
-                defaults_map.insert(s.name.clone(), d_val);
-            }
-        }
-        let pred_comp = match predicate {
-            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-            None => None,
-        };
-        let shape = Rc::new(Shape {
-            fields: field_map,
-            predicate: pred_comp,
-        });
-        let param_order: Vec<String> = slots
-            .iter()
-            .filter(|s| s.is_pos)
-            .map(|s| s.name.clone())
-            .collect();
-        let def = Rc::new(StructDef::standard_with_order(
-            origin,
-            shape,
-            Rc::new(Record(defaults_map)),
-            param_order,
-        ));
-        Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
-    }
-
-    fn eval_struct_descriptor_unvalidated(
-        &mut self,
-        slots: &[ast::StructSlot],
-        predicate: Option<&PredicateClause>,
-    ) -> Result<StructDescriptorParts, Signal> {
-        let mut field_map = BTreeMap::new();
-        let mut param_order = Vec::new();
-        for s in slots {
-            if field_map.contains_key(&s.name) {
-                return Err(self.trap_error(
-                    format!("duplicate slot `{}` in struct", s.name),
-                    Some(s.span),
-                ));
-            }
-            let c = self.eval_value(&s.constraint)?;
-            sets::require_set(self, &c, Some(s.constraint.span))?;
-            field_map.insert(s.name.clone(), c);
-            if s.is_pos {
-                param_order.push(s.name.clone());
-            }
-        }
-        let mut defaults_map = BTreeMap::new();
-        for s in slots {
-            if let Some(d_expr) = &s.default {
-                let d_val = self.eval_value(d_expr)?;
-                defaults_map.insert(s.name.clone(), d_val);
-            }
-        }
-        let pred_comp = match predicate {
-            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-            None => None,
-        };
-        let shape = Rc::new(Shape {
-            fields: field_map,
-            predicate: pred_comp,
-        });
-        Ok((shape, Rc::new(Record(defaults_map)), param_order))
-    }
-
-    fn is_behavioral_callable_constraint(&self, c: &Value) -> bool {
-        match c {
-            Value::Signature(_) => true,
-            Value::Trait(tr) => self
-                .registry
-                .callable_trait
-                .as_ref()
-                .is_some_and(|ct| crate::model::same::same_trait(tr, ct)),
-            Value::ComposedSet(cs) => match cs.as_ref() {
-                ComposedSet::Intersection(a, b) => {
-                    self.is_behavioral_callable_constraint(a)
-                        && self.is_behavioral_callable_constraint(b)
-                }
-                _ => false,
-            },
-            other => self
-                .env
-                .globals
-                .get("_pure_fn")
-                .is_some_and(|b| same(other, &b.value)),
-        }
-    }
-
-    fn build_inline_result_behavioral_constraint(
-        comp: &crate::model::Computation,
-        result_constraint: ResultConstraint,
-    ) -> Value {
-        let ps = comp
-            .try_param_space()
-            .expect("target user lambda always has param_space");
-        let pd = comp
-            .try_param_defaults()
-            .unwrap_or_else(|| Rc::new(Record::empty()));
-        let po = comp.try_param_order().unwrap_or_default();
-        let base_sig = Value::Signature(Rc::new(Signature {
-            input: ps.clone(),
-            param_order: po.clone(),
-            result: Some(result_constraint.clone()),
-        }));
-        if matches!(result_constraint, ResultConstraint::Dependent(_))
-            || pd.0.is_empty()
-            || ps.predicate.is_some()
-        {
-            return base_sig;
-        }
-        let mut required_fields = BTreeMap::new();
-        for (k, v) in &ps.fields {
-            if !pd.0.contains_key(k) {
-                required_fields.insert(k.clone(), v.clone());
-            }
-        }
-        if required_fields.len() == ps.fields.len() {
-            return base_sig;
-        }
-        // Longest prefix of `po` whose labels all belong to `required_fields`.
-        let req_order: Vec<String> = po
-            .iter()
-            .take_while(|label| required_fields.contains_key(*label))
-            .cloned()
-            .collect();
-        let req_sig = Value::Signature(Rc::new(Signature {
-            input: Rc::new(Shape {
-                fields: required_fields,
-                predicate: None,
-            }),
-            param_order: req_order,
-            result: Some(result_constraint),
-        }));
-        Value::ComposedSet(Rc::new(ComposedSet::Intersection(base_sig, req_sig)))
-    }
-
-    #[inline(never)]
-    fn eval_mutual_expr(
-        &mut self,
-        origin: crate::syntax::OriginId,
-        entries: &[ast::MutualEntry],
-        free_vars: &[String],
-        span: Span,
-    ) -> EvalResult {
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        enum EntryKind {
-            StructNature,
-            Lambda,
-            Set,
-        }
-
-        enum KnotHandle {
-            Struct(Rc<StructDef>),
-            Lambda(Rc<crate::model::Computation>),
-            Set(Rc<crate::model::RecursiveSet>),
-        }
-
-        enum Phase1Desc {
-            Struct(Rc<Shape>, Rc<Record>, Vec<String>),
-            Lambda(Option<Value>, Rc<crate::model::Computation>),
-            Set(Option<Value>, Value),
-        }
-
-        // 0. Static entry classification.
-        let mut kinds = Vec::with_capacity(entries.len());
-        for entry in entries {
-            self.env.check_declaration(
-                &entry.name,
-                self.modules.is_boot_site(Some(entry.span)),
-                Some(entry.span),
-            )?;
-            let kind = match &entry.value.kind {
-                ExprKind::StructDef { .. } => {
-                    if entry.constraint.is_some() {
-                        return Err(self.trap_error(
-                            format!(
-                                "`_struct_nature` entry `{}` in `mutual` group must not declare a constraint",
-                                entry.name
-                            ),
-                            Some(entry.span),
-                        ));
-                    }
-                    EntryKind::StructNature
-                }
-                ExprKind::Lambda { .. } => EntryKind::Lambda,
-                _ => EntryKind::Set,
-            };
-            kinds.push(kind);
-        }
-
-        // 1. Capture outer bindings by value and mint unresolved knots backed by a shared
-        //    `MutualGroup`. Internal knots in the `mutual` frame hold `GroupRef::Weak` so
-        //    captured back-references do not form strong reference cycles; external handles
-        //    yielded in Step 5 are upgraded to `GroupRef::Strong`.
-        let captures = Rc::new(self.capture_vars(free_vars, span)?);
-        let group = Rc::new(crate::model::MutualGroup::default());
-        let mut knots = Vec::with_capacity(entries.len());
-        let mut knot_values = Vec::with_capacity(entries.len());
-
-        for (index, (entry, &kind)) in entries.iter().zip(kinds.iter()).enumerate() {
-            let key = crate::model::RecursiveKey {
-                group_origin: origin,
-                field: entry.name.clone(),
-                captures: captures.clone(),
-            };
-            let weak_ref = crate::model::GroupRef::Weak(Rc::downgrade(&group));
-            match kind {
-                EntryKind::StructNature => {
-                    group
-                        .entries
-                        .borrow_mut()
-                        .push(crate::model::MutualEntrySlot::Struct {
-                            body: None,
-                            validating: false,
-                        });
-                    let def = Rc::new(StructDef::new_recursive(key, weak_ref, index));
-                    knot_values.push(Value::Nature(Nature::Struct(def.clone())));
-                    knots.push(KnotHandle::Struct(def));
-                }
-                EntryKind::Lambda => {
-                    group
-                        .entries
-                        .borrow_mut()
-                        .push(crate::model::MutualEntrySlot::Computation {
-                            target: None,
-                            declared_constraint: None,
-                        });
-                    let comp = Rc::new(crate::model::Computation::new_recursive_knot(
-                        key, weak_ref, index,
-                    ));
-                    knot_values.push(Value::Computation(comp.clone()));
-                    knots.push(KnotHandle::Lambda(comp));
-                }
-                EntryKind::Set => {
-                    group
-                        .entries
-                        .borrow_mut()
-                        .push(crate::model::MutualEntrySlot::Set { target: None });
-                    let rs = Rc::new(crate::model::RecursiveSet::new(key, weak_ref, index));
-                    knot_values.push(Value::RecursiveSet(rs.clone()));
-                    knots.push(KnotHandle::Set(rs));
-                }
-            }
-        }
-
-        // Push fresh inner frame containing captured outer bindings and minted knots (shadowing outer names).
-        self.env.push_lexical_frame(self.env.lexical_finals());
-        for (cname, cval) in captures.iter() {
-            let constraint = self
-                .env
-                .globals
-                .get(cname)
-                .map(|b| b.constraint.clone())
-                .unwrap_or_else(|| Value::Nature(cval.nature()));
-            self.env.declare_internal(
-                cname.clone(),
-                Binding {
-                    value: cval.clone(),
-                    constraint,
-                    is_mut: false,
-                    is_final: false,
-                    is_pub: false,
-                },
-            );
-        }
-        for (entry, kval) in entries.iter().zip(knot_values.iter()) {
-            self.env.declare_internal(
-                entry.name.clone(),
-                Binding {
-                    value: kval.clone(),
-                    constraint: Value::Nature(kval.nature()),
-                    is_mut: false,
-                    is_final: false,
-                    is_pub: false,
-                },
-            );
-        }
-
-        let result = (|| -> Result<Value, Signal> {
-            // 2. Phase 1 — Evaluate formation descriptors (pure and registry-stable).
-            let pending_purity_start = self.pending_result_purity.len();
-            self.pure_eval_depth += 1;
-            self.result_formation_depth += 1;
-            self.stability.push(StabilityMode::Strict);
-            let phase1_res: Result<Vec<Phase1Desc>, Signal> = (|| {
-                let mut descs = Vec::with_capacity(entries.len());
-                for (entry, &kind) in entries.iter().zip(kinds.iter()) {
-                    match kind {
-                        EntryKind::StructNature => {
-                            let ExprKind::StructDef {
-                                slots, predicate, ..
-                            } = &entry.value.kind
-                            else {
-                                unreachable!()
-                            };
-                            let (shape, defaults, param_order) =
-                                self.eval_struct_descriptor_unvalidated(slots, predicate.as_ref())?;
-                            descs.push(Phase1Desc::Struct(shape, defaults, param_order));
-                        }
-                        EntryKind::Set => {
-                            let c_val = match &entry.constraint {
-                                Some(ce) => {
-                                    let v = self.eval_value(ce)?;
-                                    sets::require_set(self, &v, Some(ce.span))?;
-                                    Some(v)
-                                }
-                                None => None,
-                            };
-                            let rhs_val = self.eval_value(&entry.value)?;
-                            sets::require_set(self, &rhs_val, Some(entry.value.span))?;
-                            descs.push(Phase1Desc::Set(c_val, rhs_val));
-                        }
-                        EntryKind::Lambda => {
-                            let c_val = match &entry.constraint {
-                                Some(ce) => {
-                                    let v = self.eval_value(ce)?;
-                                    sets::require_set(self, &v, Some(ce.span))?;
-                                    if !self.is_behavioral_callable_constraint(&v) {
-                                        return Err(self.trap_error(
-                                            format!(
-                                                "constraint on `_lambda` entry `{}` in `mutual` group must be a behavioral callable constraint (`_Callable`, `_pure_fn`, a signature, or their intersection)",
-                                                entry.name
-                                            ),
-                                            Some(ce.span),
-                                        ));
-                                    }
-                                    Some(v)
-                                }
-                                None => None,
-                            };
-                            let rhs_val = self.eval_value(&entry.value)?;
-                            let Value::Computation(target_comp) = rhs_val else {
-                                return Err(self.trap_error(
-                                    format!(
-                                        "`_lambda` entry `{}` did not evaluate to a computation",
-                                        entry.name
-                                    ),
-                                    Some(entry.value.span),
-                                ));
-                            };
-                            descs.push(Phase1Desc::Lambda(c_val, target_comp));
-                        }
-                    }
-                }
-                Ok(descs)
-            })();
-            self.pure_eval_depth -= 1;
-            self.result_formation_depth -= 1;
-            let pending_purity = self.pending_result_purity.split_off(pending_purity_start);
-            let stab_res = self.stability.finish_strict(Some(span));
-            let descs = phase1_res?;
-            stab_res?;
-
-            // 3. Phase 2 — Resolve and validate structs and sets.
-            for (knot, desc) in knots.iter().zip(descs.iter()) {
-                match (knot, desc) {
-                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults, param_order)) => {
-                        def.resolve_recursive(shape.clone(), defaults.clone(), param_order.clone());
-                    }
-                    (KnotHandle::Set(rs), Phase1Desc::Set(_, target)) => {
-                        rs.resolve(target.clone());
-                    }
-                    _ => {}
-                }
-            }
-
-            for ((entry, knot), desc) in entries.iter().zip(knots.iter()).zip(descs.iter()) {
-                match (knot, desc) {
-                    (KnotHandle::Struct(def), Phase1Desc::Struct(shape, defaults, _)) => {
-                        def.set_validating(true);
-                        let val_res: Result<(), Signal> = (|| {
-                            for (slot_name, d_val) in &defaults.0 {
-                                let c = shape.fields.get(slot_name).unwrap();
-                                self.stability.push(StabilityMode::Strict);
-                                let ok = sets::belongs(self, d_val, c, Some(entry.span));
-                                let stab = self.stability.finish_strict(Some(entry.span));
-                                if !ok? {
-                                    return Err(self.trap_error(
-                                        format!(
-                                            "default value {d_val} for slot `{slot_name}` of `{}` does not belong to its constraint {c}",
-                                            entry.name
-                                        ),
-                                        Some(entry.span),
-                                    ));
-                                }
-                                stab?;
-                            }
-                            Ok(())
-                        })();
-                        def.set_validating(false);
-                        val_res?;
-                    }
-                    (KnotHandle::Set(rs), Phase1Desc::Set(Some(c_val), _)) => {
-                        self.stability.push(StabilityMode::Strict);
-                        let ok = sets::belongs(
-                            self,
-                            &Value::RecursiveSet(rs.clone()),
-                            c_val,
-                            Some(entry.span),
-                        );
-                        let stab = self.stability.finish_strict(Some(entry.span));
-                        if !ok? {
-                            return Err(self.trap_error(
-                                format!(
-                                    "recursive set `{}` does not belong to declared constraint {c_val}",
-                                    entry.name
-                                ),
-                                Some(entry.span),
-                            ));
-                        }
-                        stab?;
-                    }
-                    _ => {}
-                }
-            }
-
-            // 4. Phase 3 — Resolve and validate computations.
-            let mut declared_constraints: Vec<Option<Value>> = Vec::with_capacity(entries.len());
-            for (knot, desc) in knots.iter().zip(descs.iter()) {
-                match (knot, desc) {
-                    (KnotHandle::Lambda(knot_comp), Phase1Desc::Lambda(c_opt, target_comp)) => {
-                        knot_comp.resolve_knot(target_comp.clone());
-                        let eff_c = if let Some(c) = c_opt {
-                            Some(c.clone())
-                        } else {
-                            target_comp.result_constraint().map(|rc| {
-                                Self::build_inline_result_behavioral_constraint(target_comp, rc)
-                            })
-                        };
-                        knot_comp.set_declared_constraint(eff_c.clone());
-                        declared_constraints.push(eff_c);
-                    }
-                    _ => declared_constraints.push(None),
-                }
-            }
-
-            for (result, site) in pending_purity {
-                if self.result_formation_depth > 0 {
-                    self.pending_result_purity.push((result, site));
-                } else if !super::analysis::is_comp_pure(self, &result) {
-                    return Err(
-                        self.trap_error("dependent result expression must be pure", Some(site))
-                    );
-                }
-            }
-
-            for ((entry, desc), eff_c) in entries
-                .iter()
-                .zip(descs.iter())
-                .zip(declared_constraints.iter())
-            {
-                if let (Phase1Desc::Lambda(_, target_comp), Some(c_val)) = (desc, eff_c) {
-                    if let Some(ResultConstraint::Dependent(result)) =
-                        target_comp.result_constraint()
-                    {
-                        super::analysis::validate_recursive_dependent_result(
-                            self,
-                            target_comp,
-                            &result,
-                            Some(entry.span),
-                        )?;
-                    }
-                    self.stability.push(StabilityMode::Strict);
-                    let ok = sets::belongs(
-                        self,
-                        &Value::Computation(target_comp.clone()),
-                        c_val,
-                        Some(entry.span),
-                    );
-                    let stab = self.stability.finish_strict(Some(entry.span));
-                    if !ok? {
-                        return Err(self.trap_error(
-                            format!(
-                                "recursive computation `{}` does not satisfy its declared constraint {c_val}",
-                                entry.name
-                            ),
-                            Some(entry.span),
-                        ));
-                    }
-                    stab?;
-                }
-            }
-
-            // 5. Yield record mapping each entry identifier to its strongly-rooted knot value.
-            let mut out = BTreeMap::new();
-            for (entry, kval) in entries.iter().zip(knot_values) {
-                out.insert(entry.name.clone(), crate::model::upgrade_value_knots(&kval));
-            }
-            Ok(Value::Record(Rc::new(Record(out))))
-        })();
-
-        self.env.pop_frame();
-        result.map(Completion::Value)
-    }
-
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn eval_lambda_expr(
-        &mut self,
-        origin: crate::syntax::OriginId,
-        params: &[ast::LambdaParam],
-        param_predicate: Option<&PredicateClause>,
-        result_constraint: Option<&ast::ResultClause>,
-        body: &Stmt,
-        free_vars: &[String],
-        span: Span,
-    ) -> EvalResult {
-        let mut field_map = BTreeMap::new();
-        let mut defaults_map = BTreeMap::new();
-        let mut param_names = Vec::with_capacity(params.len());
-        for p in params {
-            self.env.check_declaration(
-                &p.name,
-                self.modules.is_boot_site(Some(p.span)),
-                Some(p.span),
-            )?;
-            if field_map.contains_key(&p.name) {
-                return Err(self.trap_error(
-                    format!("duplicate parameter `{}` in lambda", p.name),
-                    Some(p.span),
-                ));
-            }
-            let c = match &p.constraint {
-                Some(ce) => {
-                    let cv = self.eval_value(ce)?;
-                    sets::require_set(self, &cv, Some(ce.span))?;
-                    cv
-                }
-                None => Value::UniversalSet,
-            };
-            if let Some(d_expr) = &p.default {
-                let d_val = self.eval_value(d_expr)?;
-                self.stability.push(StabilityMode::Strict);
-                let ok = sets::belongs(self, &d_val, &c, Some(d_expr.span));
-                let stab = self.stability.finish_strict(Some(d_expr.span));
-                if !ok? {
-                    return Err(self.trap_error(
-                        format!(
-                            "default value {d_val} for parameter `{}` does not belong to its constraint {c}",
-                            p.name
-                        ),
-                        Some(d_expr.span),
-                    ));
-                }
-                stab?;
-                defaults_map.insert(p.name.clone(), d_val);
-            }
-            field_map.insert(p.name.clone(), c);
-            param_names.push(p.name.clone());
-        }
-        let pred_comp = match param_predicate {
-            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-            None => None,
-        };
-        let param_space = Rc::new(Shape {
-            fields: field_map,
-            predicate: pred_comp,
-        });
-        let evaluated_result_constraint =
-            self.form_result_constraint(result_constraint, &param_space)?;
-        let captures = self.capture_vars(free_vars, span)?;
-        let param_order: Vec<String> = params
-            .iter()
-            .filter(|p| p.is_pos)
-            .map(|p| p.name.clone())
-            .collect();
-        let comp = Rc::new(crate::model::Computation::UserLambda {
-            origin,
-            param_space,
-            param_defaults: Rc::new(Record(defaults_map)),
-            param_order,
-            param_names,
-            captures,
-            lexical_finals: self.env.lexical_finals(),
-            result_constraint: evaluated_result_constraint,
-            body: Rc::new(body.clone()),
-        });
-        Ok(Completion::Value(Value::Computation(comp)))
-    }
-
-    #[inline(never)]
-    fn eval_signature_expr(
-        &mut self,
-        params: &[ast::SignatureParam],
-        param_predicate: Option<&PredicateClause>,
-        result: Option<&ast::ResultClause>,
-    ) -> EvalResult {
-        let mut field_map = BTreeMap::new();
-        let mut param_order = Vec::new();
-        for p in params {
-            if field_map.contains_key(&p.name) {
-                return Err(self.trap_error(
-                    format!("duplicate parameter `{}` in signature", p.name),
-                    Some(p.span),
-                ));
-            }
-            let c = match &p.constraint {
-                Some(ce) => {
-                    let cv = self.eval_value(ce)?;
-                    sets::require_set(self, &cv, Some(ce.span))?;
-                    cv
-                }
-                None => Value::UniversalSet,
-            };
-            field_map.insert(p.name.clone(), c);
-            if p.is_pos {
-                param_order.push(p.name.clone());
-            }
-        }
-        let pred_comp = match param_predicate {
-            Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
-            None => None,
-        };
-        let input = Rc::new(Shape {
-            fields: field_map,
-            predicate: pred_comp,
-        });
-        let result = self.form_result_constraint(result, &input)?;
-        Ok(Completion::Value(Value::Signature(Rc::new(Signature {
-            input,
-            param_order,
-            result,
-        }))))
-    }
-
-    fn form_result_constraint(
-        &mut self,
-        clause: Option<&ast::ResultClause>,
-        input: &Rc<Shape>,
-    ) -> Result<Option<ResultConstraint>, Signal> {
-        let Some(clause) = clause else {
-            return Ok(None);
-        };
-        if !clause.dependent {
-            let value = self.eval_value(&clause.expr)?;
-            sets::require_set(self, &value, Some(clause.span))?;
-            return Ok(Some(ResultConstraint::Fixed(value)));
-        }
-        let computation = Rc::new(crate::model::Computation::UserLambda {
-            origin: clause.origin,
-            param_space: input.clone(),
-            param_defaults: Rc::new(Record::empty()),
-            param_order: Vec::new(),
-            param_names: input.fields.keys().cloned().collect(),
-            captures: self.capture_vars(&clause.captures, clause.span)?,
-            lexical_finals: self.env.lexical_finals(),
-            result_constraint: None,
-            body: Rc::new(Stmt {
-                span: clause.span,
-                kind: StmtKind::Expr(clause.expr.clone()),
-            }),
-        });
-        if self.result_formation_depth > 0 {
-            self.pending_result_purity
-                .push((computation.clone(), clause.span));
-        } else if !super::analysis::is_comp_pure(self, &computation) {
-            return Err(self.trap_error(
-                "dependent result expression must be pure",
-                Some(clause.span),
-            ));
-        }
-        Ok(Some(ResultConstraint::Dependent(DependentResult::new(
-            computation,
-        ))))
     }
 }

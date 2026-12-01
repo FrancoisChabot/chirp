@@ -1,0 +1,24 @@
+// `std/sys.args()`, `_replace_args(...)`, and purity properties.
+let sys = _import("std/sys");
+
+_expect(!_is_pure(sys.args));
+_expect(!_is_pure(sys.exit));
+_expect(!_is_pure(_sys_args));
+_expect(!_is_pure(_sys_exit));
+_expect(!_is_pure(_replace_args));
+
+let initial = sys.args();
+_expect(initial ∈ _seq_of(string));
+_expect(_seq_len(initial) == 0);
+
+_replace_args(["alpha", "--flag", "42"]);
+let argv = sys.args();
+_expect(argv ∈ _seq_of(string));
+_expect(_seq_len(argv) == 3);
+_expect(argv[0] == "alpha");
+_expect(argv[1] == "--flag");
+_expect(argv[2] == "42");
+
+// Replacing again overwrites the previous sequence.
+_replace_args([]);
+_expect(_seq_len(sys.args()) == 0);

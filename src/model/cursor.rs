@@ -147,6 +147,7 @@ impl Stream {
                     test: new_test.unwrap_or_else(|| test.clone()),
                 })
             }
+
             Self::Union {
                 operands,
                 turn,
@@ -167,6 +168,7 @@ impl Stream {
                     seen: upgraded_seen.or_else(|| seen.clone()),
                 })
             }
+
             _ => None,
         }
     }
