@@ -41,9 +41,9 @@ let make(): fn((x: int)) {
 }
 _expect(make() ∈ fn((x: int)));
 
-// Exact-value match arm on a procedure signature
+// Singleton match arm on a procedure signature
 let matched = match (fn((x: int))) {
-    fn((x: int)) -> "proc sig",
+    ==fn((x: int)) => "proc sig",
     _any => "other",
 };
 _expect(matched == "proc sig");

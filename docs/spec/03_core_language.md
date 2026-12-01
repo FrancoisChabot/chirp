@@ -409,12 +409,12 @@ let callback: fn((pos a: int, pos b: int) -> bool) = compare;
 
 An `if` or `else` branch and a `while` or `for` body each require a *control body* (`{ ... }` or a nested `if`, `while`, `for`, `match`, or `do`), and `else` associates with the nearest eligible `if`. Because every *control body* ends in `}`, a value-producing `if` expression ends at its closing `}` and any following postfix or binary operator binds outside it.
 
-A `match` arm MUST use either a set arrow (`selector => statement`) or an exact-value arrow (`selector -> statement`), where `selector` is parsed as `<disjunction>`. An exact-value arm `expr -> statement` lowers to `{expr} => statement`, matching when the saved subject is the *same* as the *value* yielded by `expr`. Evaluate the `match` subject once in a value context and save the resulting *value*. Visit arms in source order:
+A `match` arm MUST have the form `selector => statement`, where `selector` is parsed as `<disjunction>`. Evaluate the `match` subject once in a value context and save the resulting *value*. Visit arms in source order:
 
-- Evaluate each reached `selector` once in a value context. For a set arm (`=>`), `selector` MUST yield a *set*; for an exact-value arm (`->`), `selector` may yield any *value* (forming the singleton *enumerated set* `{expr}`).
+- Evaluate each reached `selector` once in a value context; it MUST yield a *set* (write `{expr} => ...` or `==expr => ...` to match a single *value* by *sameness*).
 - Test the saved subject *value* against that *set* once. On `true`, evaluate the arm body and end the search. On `false`, proceed to the next arm.
 
-A successful exact-value arm narrows the saved subject to the selector's *value-range* at evaluation, just as a [comparison-set selector](#comparison-sets) does. The arms must be exhaustive over the subject's constraint. Reaching the end without a match is an **error** in Dynamic Chirp.
+The arms must be exhaustive over the subject's *constraint*. Reaching the end without a match is an **error** in Dynamic Chirp.
 
 Cover `if` expressions and statements, `while` loops, and the targets of `break` and `continue`.
 

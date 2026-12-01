@@ -2,8 +2,6 @@
 
 Status — Draft.
 
-Depends on: returning `match` arms to set-only `=>` (removing the exact-value `->` arm arrow) so `->` is unambiguous in expression position.
-
 Introduce a first-class *parameter space* expression `( ... )` (with `()` as the empty parameter space) and a right-associative binary `->` operator that constructs a *signature* from a default-free parameter space and a result constraint.
 
 ```chirp
@@ -61,9 +59,7 @@ Lambdas and structs share the exact `(shape, order, defaults)` triple carried by
 
 ## Syntax and grammar
 
-### Prerequisite: set-only `match` arms
-
-Removing the exact-value `->` arrow from `match` arms (leaving only `selector => statement`, with `{v} =>` or `==v =>` for single values) frees `->` to act as a binary operator inside `<disjunction>` without ambiguity in `match` selectors such as `(pos x: int) -> int => ...`. [Conditional evaluation and iteration](../../spec/03_core_language.md#conditional-evaluation-and-iteration)
+Because `match` arms use set-only `=>` ([Conditional evaluation and iteration](../../spec/03_core_language.md#conditional-evaluation-and-iteration)), `->` is free to act as a binary operator inside `<disjunction>` without ambiguity in `match` selectors such as `(pos x: int) -> int => ...`.
 
 ### Parameter-space expressions vs. parenthesized expressions
 

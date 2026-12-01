@@ -46,7 +46,7 @@ let timeout_default = if (process.platform == "windows") { 15 } else { 5 };
 let Jobs = (int ∩ (>=1)) ∪ {"auto"};
 
 let worker_count(pos jobs: Jobs) => match (jobs) {
-    "auto" -> process.cpu_count(default=2),
+    {"auto"} => process.cpu_count(default=2),
     _any => jobs,
 };
 
@@ -189,10 +189,10 @@ let Result = struct { status: Status, detail: string = "" };
 
 let classify(pos issues: _seq_of(string), xfail: bool = false): Result {
     let status = match ([issues == [], xfail]) {
-        [true, false] -> Status.pass,
-        [true, true] -> Status.xpass,
-        [false, true] -> Status.xfail,
-        [false, false] -> Status.fail,
+        ==[true, false] => Status.pass,
+        ==[true, true] => Status.xpass,
+        ==[false, true] => Status.xfail,
+        ==[false, false] => Status.fail,
     };
     Result(status=status, detail=text.join(issues, sep="\n"))
 }

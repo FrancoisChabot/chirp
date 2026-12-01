@@ -67,9 +67,8 @@
 <mixed-arms> ::= <action-arm> | <action-arm> "," <arms> | <value-arm> "," <mixed-arms>
 <arms> ::= <value-arms> | <mixed-arms>
 <match-selector> ::= <disjunction>
-<match-arrow> ::= "->" | "=>"
-<value-arm> ::= <match-selector> <match-arrow> <expression>
-<action-arm> ::= <match-selector> <match-arrow> <action>
+<value-arm> ::= <match-selector> "=>" <expression>
+<action-arm> ::= <match-selector> "=>" <action>
 
 <expression> ::= <disjunction> | <arrow-lambda-literal>
 <disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>

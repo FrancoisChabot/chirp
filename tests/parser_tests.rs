@@ -784,8 +784,9 @@ fn label_sets_and_set_based_match_selectors() {
         other => panic!("expected let member, got {other:?}"),
     }
 
-    // Legacy `:` match selector prefix, unparenthesized arrow lambda selector, and bare `.` must fail.
+    // Legacy `:` match selector prefix, `->` match arrow, unparenthesized arrow lambda selector, and bare `.` must fail.
     assert_parse_fails("match (x) { : _any => 1 };");
+    assert_parse_fails("match (x) { 1 -> 2, _any => 3 };");
     assert_parse_fails("match (x) { fn(y) => y => 1 };");
     assert_parse_fails("let bad = .;");
     assert_parse_fails("let bad = .123;");
@@ -1023,7 +1024,7 @@ fn fn_signature_syntax_and_reclaimed_sig_identifier() {
         let l2 = fn(x: int) => x;
         let sig = fn(x: int) => x;
         let r = { sig = sig };
-        let m = match (s2) { fn((x: int)) -> 1, _any => 0 };
+        let m = match (s2) { ==fn((x: int)) => 1, _any => 0 };
     "#,
     );
     assert_eq!(m.entries.len(), 14);
