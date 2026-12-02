@@ -1,7 +1,8 @@
+let io = _import("std/io");
 let add_one(pos x: int) => do {
     let one: int = 1;
     x + one
 };
 
 _expect_stdout("8\n");
-_print(add_one(7));
+io.print(add_one(7));

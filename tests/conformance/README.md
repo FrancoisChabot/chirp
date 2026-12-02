@@ -26,7 +26,7 @@ All seven directives are ordinary `pub final` bindings in the bootstrapped envir
 - `_expect_exit(code: u8)` — overrides the expected process exit code (`0..=255`) without changing the expected report outcome.
 - `_expect_test_failure()` — marks the fixture as an expected failure (`XFAIL`). Passing unexpectedly is reported as `XPASS` and fails the run.
 - `_expect_warning(code: string)` — records one expected warning with the given diagnostic `code` string.
-- `_inject_stdin(text: string)` — appends `text` to the buffered standard input stream read by `_input()`.
+- `_inject_stdin(text: string)` — appends `text` to the buffered standard input stream read by `std/io` (`read_line` / `read_stdin`).
 
 ## Path-Based Outcome Routing
 

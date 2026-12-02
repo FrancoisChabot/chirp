@@ -1,2 +1,3 @@
-let noisy(x) => do { _print(x); int };
+let io = _import("std/io");
+let noisy(x) => do { io.print(x); int };
 let f(x: int): noisy(x) => x;

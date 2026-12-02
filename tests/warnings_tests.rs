@@ -167,7 +167,7 @@ fn cli_test_subcommand_checks_expectations_warnings_and_syntax_failures() {
     fs::create_dir_all(pass_dir.join("fixtures")).unwrap();
     fs::write(
         pass_dir.join("basic.chirp"),
-        "_expect_stdout(\"ok\\n\");\n_print(\"ok\");\n_expect(1 + 1 == 2);\n",
+        "let io = _import(\"std/io\");\n_expect_stdout(\"ok\\n\");\nio.print(\"ok\");\n_expect(1 + 1 == 2);\n",
     )
     .unwrap();
     fs::write(
@@ -191,7 +191,7 @@ fn cli_test_subcommand_checks_expectations_warnings_and_syntax_failures() {
     let stdout_fail = tmp.join("stdout_mismatch.chirp");
     fs::write(
         &stdout_fail,
-        "_expect_stdout(\"expected\\n\");\n_print(\"actual\");\n",
+        "let io = _import(\"std/io\");\n_expect_stdout(\"expected\\n\");\nio.print(\"actual\");\n",
     )
     .unwrap();
     let sf_out = Command::new(bin)

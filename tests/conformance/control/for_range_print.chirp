@@ -1,4 +1,5 @@
+let io = _import("std/io");
 _expect_stdout("1\n2\n3\n");
 for (n ∈ 1..=3) do {
-    _print(n);
+    io.print(n);
 }

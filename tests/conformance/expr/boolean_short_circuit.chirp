@@ -1,3 +1,4 @@
+let io = _import("std/io");
 _expect(!false);
 _expect(!!true);
 _expect(true && true);
@@ -7,7 +8,7 @@ _expect(!(false || false));
 
 // Short-circuiting skips side-effecting evaluation of the right-hand side
 let side() => do {
-    _print("rhs");
+    io.print("rhs");
     true
 };
 

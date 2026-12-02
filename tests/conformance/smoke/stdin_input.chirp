@@ -1,12 +1,13 @@
+let io = _import("std/io");
 _inject_stdin("hello\n");
 _inject_stdin("world\n");
 
-let line1 = _input();
+let line1 = io.read_line();
 _expect(line1 == "hello");
 
-let line2 = _input();
+let line2 = io.read_line();
 _expect(line2 == "world");
 
-// After consuming all injected input, `_input()` yields an empty string on EOF.
-let line3 = _input();
+// After consuming all injected input, `io.read_line()` yields an empty string on EOF.
+let line3 = io.read_line();
 _expect(line3 == "");

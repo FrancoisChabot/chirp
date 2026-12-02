@@ -1,7 +1,7 @@
 pub mod intrinsics;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::diag::Trap;
 use crate::eval::env::Binding;
@@ -9,9 +9,33 @@ use crate::eval::Evaluator;
 use crate::model::{Nature, Value};
 use crate::syntax::{lex, parse};
 
-/// Loads and executes all `*.chirp` files in `boot_dir` in lexicographical order
-/// under privileged bootstrap mode.
-pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap> {
+include!(concat!(env!("OUT_DIR"), "/bundled_chirp.rs"));
+
+/// Looks up a bundled standard-library module (e.g. `"std/io"` or `"std/io.chirp"`).
+/// Returns `(canonical_key, source)` if found.
+pub fn lookup_bundled_std(key: &str) -> Option<(&'static str, &'static str)> {
+    let normalized = key.strip_suffix(".chirp").unwrap_or(key);
+    BUNDLED_STD.iter().find(|(k, _)| *k == normalized).copied()
+}
+
+struct BootSource {
+    display_name: String,
+    path: Option<PathBuf>,
+    src: String,
+}
+
+fn collect_boot_sources(boot_dir: Option<&Path>) -> Result<Vec<BootSource>, Trap> {
+    let Some(boot_dir) = boot_dir else {
+        return Ok(BUNDLED_BOOT
+            .iter()
+            .map(|(name, src)| BootSource {
+                display_name: format!("<boot>/{name}"),
+                path: None,
+                src: (*src).to_string(),
+            })
+            .collect());
+    };
+
     if !boot_dir.is_dir() {
         return Err(Trap::error(
             format!("bootstrap directory not found: {}", boot_dir.display()),
@@ -38,6 +62,30 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
     }
     files.sort();
 
+    let mut sources = Vec::with_capacity(files.len());
+    for path in files {
+        let src = fs::read_to_string(&path).map_err(|e| {
+            Trap::error(
+                format!("failed to read boot file {}: {e}", path.display()),
+                None,
+            )
+        })?;
+        let canonical = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        sources.push(BootSource {
+            display_name: path.display().to_string(),
+            path: Some(canonical),
+            src,
+        });
+    }
+    Ok(sources)
+}
+
+/// Loads and executes all bootstrap `*.chirp` files in lexicographical order
+/// under privileged bootstrap mode. When `boot_dir` is `None`, uses the
+/// bootstrap files embedded in the binary.
+pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: Option<&Path>) -> Result<(), Trap> {
+    let sources = collect_boot_sources(boot_dir)?;
+
     // Seed initial boot scope with ONLY `_import`.
     let import_val = intrinsics::make_import_value();
     eval.env.declare_internal(
@@ -53,19 +101,11 @@ pub fn load_bootstrap(eval: &mut Evaluator, boot_dir: &Path) -> Result<(), Trap>
 
     eval.modules.bootstrapping = true;
     let run_res: Result<(), Trap> = (|| {
-        for path in &files {
-            let src = fs::read_to_string(path).map_err(|e| {
-                Trap::error(
-                    format!("failed to read boot file {}: {e}", path.display()),
-                    None,
-                )
-            })?;
-            let fid = eval.sources.add_file(
-                path.display().to_string(),
-                Some(fs::canonicalize(path).unwrap_or_else(|_| path.clone())),
-                &src,
-            );
-            let tokens = lex(fid, &src)?;
+        for item in &sources {
+            let fid = eval
+                .sources
+                .add_file(&item.display_name, item.path.clone(), &item.src);
+            let tokens = lex(fid, &item.src)?;
             let mod_id = eval.alloc_module_id();
             eval.modules.register_boot_source(fid, mod_id);
             let module = parse(mod_id, &tokens)?;

@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let mut n: int = 1;
 let mut total: int = 0;
 while (n <= 5) do {
@@ -5,4 +6,4 @@ while (n <= 5) do {
     n = n + 1;
 }
 _expect_stdout("15\n");
-_print(total);
+io.print(total);

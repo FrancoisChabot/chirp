@@ -633,8 +633,9 @@ fn integer_proofs_compose_with_sequence_constraints_at_zero_budget() {
     };
     let (result, output) = common::run_with_config(
         r#"
-        _print((fn(x: _seq_of(int)) => 0) ∈ fn((x: has [1..=3, {5}]) -> int));
-        _print((fn(x: _seq_of(>=0)) => 0) ∈ fn((x: _seq_of(1..=3)) -> int));
+        let io = _import("std/io");
+        io.print((fn(x: _seq_of(int)) => 0) ∈ fn((x: has [1..=3, {5}]) -> int));
+        io.print((fn(x: _seq_of(>=0)) => 0) ∈ fn((x: _seq_of(1..=3)) -> int));
     "#,
         cfg,
     );

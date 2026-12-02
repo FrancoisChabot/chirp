@@ -1,2 +1,3 @@
+let io = _import("std/io");
 let only_small(x: {1, 2}) => x;
-_print(only_small(3));
+io.print(only_small(3));

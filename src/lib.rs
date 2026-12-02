@@ -13,7 +13,7 @@ pub use diag::{SourceMap, Span, Trap, TrapKind, Warning};
 use eval::{Completion, Evaluator};
 use syntax::{lex, parse};
 
-/// Abstraction over host standard I/O used by `_print`, `_write`, `_input`, `std/io`, and `_inject_stdin`.
+/// Abstraction over host standard I/O used by `std/io`, `--no-boot` core tests, and `_inject_stdin`.
 pub trait IoHandler {
     fn print(&mut self, text: &str);
     fn write(&mut self, text: &str);
@@ -216,12 +216,17 @@ impl IoHandler for CapturedIo {
 /// Configuration for creating a Chirp [`Engine`].
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
-    pub boot_dir: PathBuf,
+    /// Optional filesystem override for `lib/chirp/boot/`. When `None`, the
+    /// bootstrap files bundled into the binary are used.
+    pub boot_dir: Option<PathBuf>,
     pub load_boot: bool,
     pub proof_budget: usize,
     pub max_call_depth: usize,
     pub search_paths: Vec<PathBuf>,
-    pub library_root: PathBuf,
+    /// Optional filesystem override for `std/` modules. When `None` (or when a
+    /// `std/...` module is absent from this directory), the standard library
+    /// bundled into the binary is used.
+    pub library_root: Option<PathBuf>,
     pub entry_base_dir: Option<PathBuf>,
     pub testing_enabled: bool,
     pub args: Vec<String>,
@@ -229,24 +234,47 @@ pub struct EngineConfig {
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        let default_boot = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("lib")
-            .join("chirp")
-            .join("boot");
-        let default_lib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("lib")
-            .join("chirp");
         Self {
-            boot_dir: default_boot,
+            boot_dir: None,
             load_boot: true,
             proof_budget: 256,
             max_call_depth: 64,
-            search_paths: vec![default_lib.clone()],
-            library_root: default_lib,
+            search_paths: Vec::new(),
+            library_root: None,
             entry_base_dir: None,
             testing_enabled: false,
             args: Vec::new(),
         }
+    }
+}
+
+impl EngineConfig {
+    /// Builds a configuration seeded from standard Chirp environment variables:
+    /// - `CHIRP_LIB_DIR`: library root for `std/` (and default `boot/` subdir if present) and module search path.
+    /// - `CHIRP_BOOT_DIR`: explicit override for the bootstrap directory.
+    /// - `CHIRP_PATH`: OS path-list (`:` on Unix, `;` on Windows) of additional module search directories.
+    pub fn from_env() -> Self {
+        let mut cfg = Self::default();
+        if let Some(lib_dir) = std::env::var_os("CHIRP_LIB_DIR").filter(|v| !v.is_empty()) {
+            let lib_path = PathBuf::from(lib_dir);
+            let boot_candidate = lib_path.join("boot");
+            if boot_candidate.is_dir() {
+                cfg.boot_dir = Some(boot_candidate);
+            }
+            cfg.search_paths.push(lib_path.clone());
+            cfg.library_root = Some(lib_path);
+        }
+        if let Some(boot_dir) = std::env::var_os("CHIRP_BOOT_DIR").filter(|v| !v.is_empty()) {
+            cfg.boot_dir = Some(PathBuf::from(boot_dir));
+        }
+        if let Some(chirp_path) = std::env::var_os("CHIRP_PATH").filter(|v| !v.is_empty()) {
+            for dir in std::env::split_paths(&chirp_path) {
+                if !dir.as_os_str().is_empty() {
+                    cfg.search_paths.push(dir);
+                }
+            }
+        }
+        cfg
     }
 }
 
@@ -296,7 +324,7 @@ impl Engine {
         let boot_dir = config.boot_dir.clone();
         let mut evaluator = Evaluator::new(config, io);
         if load_boot {
-            boot::load_bootstrap(&mut evaluator, &boot_dir)?;
+            boot::load_bootstrap(&mut evaluator, boot_dir.as_deref())?;
         }
         Ok(Self { evaluator })
     }

@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let x = 3;
 let result = match (x) {
     {n: int | n > 0} => do {
@@ -7,4 +8,4 @@ let result = match (x) {
     _any => 0
 };
 _expect_stdout("6\n");
-_print(result);
+io.print(result);

@@ -77,10 +77,11 @@ Simply pass an entrypoint script to the interpreter.
 
 If you are still scratching your head about what the idea behind Chirp is, go check out [motivation](docs/motivation.md).
 
-If you want to see code, go check out the [examples](docs/examples/README.md)
+If you want to see code, go check out the [examples](examples/README.md).
 
 If you want to learn chirp, the [guide](docs/guide/README.md) is short and to the point.
 
 ## Note for coding agents
 
-`chirp --llm-man` will give you a condensed guide to load in a context window and hit the ground running. This will always be in-sync with what how that version of the interpreter is compiled with. 
+`chirp --llm-man` will give you a condensed guide to load in a context window and hit the ground running. This will always be in-sync with the version of the interpreter it is compiled into.
+ 

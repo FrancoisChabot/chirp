@@ -4,7 +4,7 @@ Status — Draft.
 
 Add bootstrap operations that read and build *records* and *shapes* whose labels are only known at runtime. The *callable trait* already exposes `param_space`, `param_defaults`, and `param_order`, but code cannot list a shape's fields, spell a label, or assemble a record field by field. [Callable](../../spec/01_data_model.md#callable)
 
-The motivating use is a command-line parser driven by a function's signature. In the [conformance runner](../design_targets/test_conformance.chirp), `cli.run` derives positional arguments, flags, conversions, and defaults from `run_suite`'s parameters:
+The motivating use is a command-line parser driven by a function's signature. In the [conformance runner](../../design_targets/test_conformance.chirp), `cli.run` derives positional arguments, flags, conversions, and defaults from `run_suite`'s parameters:
 
 ```chirp
 process.exit(cli.run(

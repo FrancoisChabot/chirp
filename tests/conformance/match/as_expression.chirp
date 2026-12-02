@@ -1,7 +1,8 @@
+let io = _import("std/io");
 let x = 2;
 let doubled = match (x) {
     {n: int | n > 0} => x * 2,
     _any => 0
 };
 _expect_stdout("4\n");
-_print(doubled);
+io.print(doubled);

@@ -1,10 +1,11 @@
+let io = _import("std/io");
 let x = 1;
 
 do {
     let x = 2;
     _expect_stdout("2\n");
-    _print(x);
+    io.print(x);
 }
 
 _expect_stdout("1\n");
-_print(x);
+io.print(x);

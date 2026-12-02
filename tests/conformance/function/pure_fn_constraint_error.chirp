@@ -1,2 +1,3 @@
-let impure(x: int) => _print(x);
+let io = _import("std/io");
+let impure(x: int) => io.print(x);
 let f: _pure_fn = impure;

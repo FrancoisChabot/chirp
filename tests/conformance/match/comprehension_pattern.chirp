@@ -1,8 +1,9 @@
+let io = _import("std/io");
 let classify(pos n: int) => match (n) {
     {x: int | x > 0} => "positive",
     _any => "non-positive"
 };
 
 _expect_stdout("positive\nnon-positive\n");
-_print(classify(5));
-_print(classify(-3));
+io.print(classify(5));
+io.print(classify(-3));

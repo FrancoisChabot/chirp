@@ -3,6 +3,19 @@ name = "chirp"
 version = "0.1.0"
 edition = "2021"
 description = "Dynamic Chirp interpreter"
+license = "MIT"
+repository = "https://github.com/FrancoisChabot/chirp"
+readme = "README.md"
+include = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "LICENSE",
+    "README.md",
+    "src/**",
+    "lib/chirp/**",
+    "docs/llm_guide.md",
+]
 
 [dependencies]
 # Appendix A pins identifier tables to Unicode 18.0.

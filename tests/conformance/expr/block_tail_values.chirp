@@ -1,5 +1,6 @@
+let io = _import("std/io");
 _expect_stdout("3\n");
-_print(do {
+io.print(do {
     let y = 1;
     y + 2
 });

@@ -1,2 +1,3 @@
+let io = _import("std/io");
 _expect_stdout("Hello World\n");
-_print("Hello World");
+io.print("Hello World");

@@ -16,13 +16,14 @@ fn engine_config_args_and_replace_args_outside_test_mode() {
 
     let (res, stdout) = run_with_config(
         r#"
+        let io = _import("std/io");
         let sys = _import("std/sys");
         // Outside `--test`, `_replace_args` validates its argument and leaves args unchanged.
         _replace_args(["ignored"]);
         let argv = sys.args();
-        _print(_seq_len(argv));
-        _print(argv[0]);
-        _print(argv[1]);
+        io.print(_seq_len(argv));
+        io.print(argv[0]);
+        io.print(argv[1]);
         "#,
         cfg.clone(),
     );
@@ -40,14 +41,15 @@ fn engine_config_args_and_replace_args_outside_test_mode() {
 fn engine_exit_returns_exit_code_without_killing_host() {
     let (res, stdout) = run_with_config(
         r#"
+        let io = _import("std/io");
         let sys = _import("std/sys");
         let helper() {
-            _print("entering");
+            io.print("entering");
             sys.exit(17);
-            _print("never");
+            io.print("never");
         }
         helper();
-        _print("also never");
+        io.print("also never");
         "#,
         EngineConfig::default(),
     );
@@ -65,7 +67,7 @@ fn cli_forwards_args_after_double_dash_for_eval_and_file() {
     let eval_out = Command::new(bin)
         .args([
             "-e",
-            r#"let sys = _import("std/sys"); let a = sys.args(); _print(_seq_len(a)); for (s in a) { _print(s); }"#,
+            r#"let io = _import("std/io"); let sys = _import("std/sys"); let a = sys.args(); io.print(_seq_len(a)); for (s in a) { io.print(s); }"#,
             "--",
             "hello",
             "--help",
@@ -90,11 +92,12 @@ fn cli_forwards_args_after_double_dash_for_eval_and_file() {
     let script_path = tmp_dir.join("echo_args.chirp");
     fs::write(
         &script_path,
-        r#"let sys = _import("std/sys");
+        r#"let io = _import("std/io");
+let sys = _import("std/sys");
 let argv = sys.args();
-_print(_seq_len(argv));
+io.print(_seq_len(argv));
 for (s in argv) {
-    _print(s);
+    io.print(s);
 }
 "#,
     )
@@ -142,7 +145,7 @@ fn cli_sys_exit_status_and_run_report() {
             "--run-report",
             report_path.to_str().unwrap(),
             "-e",
-            r#"let sys = _import("std/sys"); _print("bye"); sys.exit(7); _print("no");"#,
+            r#"let io = _import("std/io"); let sys = _import("std/sys"); io.print("bye"); sys.exit(7); io.print("no");"#,
         ])
         .output()
         .expect("run chirp exit 7");

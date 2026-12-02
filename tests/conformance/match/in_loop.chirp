@@ -1,9 +1,10 @@
+let io = _import("std/io");
 let even = {x: int | x % 2 == 0};
 let odd = {x: int | x % 2 != 0};
 
 _expect_stdout("odd\neven\nodd\neven\n");
 for (n ∈ 1..=4) do {
-    _print(match (n) {
+    io.print(match (n) {
         even => "even",
         odd => "odd"
     });

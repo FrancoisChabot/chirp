@@ -1,5 +1,6 @@
+let io = _import("std/io");
 _expect_stdout("first\n");
-_print(match (42) {
+io.print(match (42) {
     _any => "first",
     _any => "second"
 });

@@ -11,31 +11,32 @@ use common::{expect_error, expect_panic, run_ok, run_stdout};
 fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
     let out = run_stdout(
         r#"
-        _print(12 ∈ u8);
-        _print(256 ∈ u8);
-        _print(-128 ∈ i8);
-        _print(18446744073709551615 ∈ u64);
-        _print({1, 2, 3} ∈ _Set);
-        _print(1 ∈ _Set);
-        _print(int ∈ _Set);
-        _print(_Set ∈ _Set);
-        _print(_any ∈ _Set);
-        _print("hello" ∈ _any);
-        _print((fn(x: int) => x + 1) ∈ _Callable);
-        _print(struct { a: int } ∈ _struct_nature);
-        _print(int ∈ _struct_nature);
-        _print(_nature(of=fn(())) == _signature);
-        _print(fn((x)) == fn((x: _any)));
-        _print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
-        _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
-        _print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
-        _print(_make_procedure_signature(input=has { x: int }) == fn((x: int)));
-        _print(fn(()));
-        _print(fn(() -> int));
-        _print(fn((x: int)));
-        _print(fn((x: int) -> int));
-        _print(fn((x: int | x > 0) -> int));
-        _print(_signature);
+        let io = _import("std/io");
+        io.print(12 ∈ u8);
+        io.print(256 ∈ u8);
+        io.print(-128 ∈ i8);
+        io.print(18446744073709551615 ∈ u64);
+        io.print({1, 2, 3} ∈ _Set);
+        io.print(1 ∈ _Set);
+        io.print(int ∈ _Set);
+        io.print(_Set ∈ _Set);
+        io.print(_any ∈ _Set);
+        io.print("hello" ∈ _any);
+        io.print((fn(x: int) => x + 1) ∈ _Callable);
+        io.print(struct { a: int } ∈ _struct_nature);
+        io.print(int ∈ _struct_nature);
+        io.print(_nature(of=fn(())) == _signature);
+        io.print(fn((x)) == fn((x: _any)));
+        io.print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
+        io.print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
+        io.print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
+        io.print(_make_procedure_signature(input=has { x: int }) == fn((x: int)));
+        io.print(fn(()));
+        io.print(fn(() -> int));
+        io.print(fn((x: int)));
+        io.print(fn((x: int) -> int));
+        io.print(fn((x: int | x > 0) -> int));
+        io.print(_signature);
         "#,
     );
     assert_eq!(
@@ -47,8 +48,11 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         )
     );
 
-    // Private boot bindings must NOT be visible in user scope
+    // Private boot bindings and removed dev compromises must NOT be visible in user scope
     for priv_name in [
+        "_print",
+        "_write",
+        "_input",
         "register",
         "is_set",
         "set_values",
@@ -89,22 +93,23 @@ fn promise_checks_condition_and_distinguishes_panic_from_error() {
 fn builtin_set_natures_have_registered_set_implementations() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         let r_impl = _implementation(trait=_Set, on=_nature(of=1..=3));
-        _print(r_impl.belongs(self=1..=3, v=2));
-        _print(r_impl.belongs(self=1..=3, v=9));
-        _print(r_impl.belongs_range(self=1..=10, candidates=2..=5));
+        io.print(r_impl.belongs(self=1..=3, v=2));
+        io.print(r_impl.belongs(self=1..=3, v=9));
+        io.print(r_impl.belongs_range(self=1..=10, candidates=2..=5));
 
         let trait_impl = _implementation(trait=_Set, on=_trait);
-        _print(trait_impl.belongs_range(self=_Set, candidates={1..=3, {1, 2}}));
-        _print(trait_impl.belongs_range(self=_Set, candidates=1..=5));
+        io.print(trait_impl.belongs_range(self=_Set, candidates={1..=3, {1, 2}}));
+        io.print(trait_impl.belongs_range(self=_Set, candidates=1..=5));
 
         let nat_impl = _implementation(trait=_Set, on=_nature);
-        _print(nat_impl.belongs_range(self=int, candidates=1..=5));
-        _print(nat_impl.belongs_range(self=int, candidates={"a", "b"}));
+        io.print(nat_impl.belongs_range(self=int, candidates=1..=5));
+        io.print(nat_impl.belongs_range(self=int, candidates={"a", "b"}));
 
-        _print(_is_finite(.red));
-        _print(_is_enumerable(.red));
-        _print(_natures_in_set(.red) == _nature);
+        io.print(_is_finite(.red));
+        io.print(_is_enumerable(.red));
+        io.print(_natures_in_set(.red) == _nature);
         "#,
     );
     assert_eq!(
@@ -117,6 +122,7 @@ fn builtin_set_natures_have_registered_set_implementations() {
 fn custom_user_set_implementation_participates_in_all_set_syntax() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         let DivBy = struct { k: int \ {0} };
         let div_set_impl = _interface_of(_Set)(DivBy)(
             belongs = fn(pos self: DivBy, v)
@@ -127,18 +133,18 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
         _seal_trait(_Set);
 
         let mult3 = DivBy(k = 3);
-        _print(mult3 ∈ _Set);
-        _print(9 ∈ mult3);
-        _print(10 ∈ mult3);
-        _print("hi" ∈ mult3);
+        io.print(mult3 ∈ _Set);
+        io.print(9 ∈ mult3);
+        io.print(10 ∈ mult3);
+        io.print("hi" ∈ mult3);
 
         let x: mult3 ∩ (0..=20) = 12;
-        _print(x);
+        io.print(x);
         let desc = match (15) {
             mult3 => "div3",
             _any => "other",
         };
-        _print(desc);
+        io.print(desc);
         "#,
     );
     assert_eq!(out, "true\ntrue\nfalse\nfalse\n12\ndiv3\n");
@@ -165,6 +171,7 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
 fn custom_user_callable_implementation_and_obligation_trap() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         let Adder = struct { base: int };
         _implement(
             trait=_Callable,
@@ -178,11 +185,11 @@ fn custom_user_callable_implementation_and_obligation_trap() {
             )
         );
         let add10 = Adder(base = 10);
-        _print(add10 ∈ _Callable);
-        _print(add10());
-        _print(add10(x=5));
-        _print(add10(7));
-        _print(add10 ∈ fn((pos x: u8) -> int));
+        io.print(add10 ∈ _Callable);
+        io.print(add10());
+        io.print(add10(x=5));
+        io.print(add10(7));
+        io.print(add10 ∈ fn((pos x: u8) -> int));
         "#,
     );
     assert_eq!(out, "true\n10\n15\n17\ntrue\n");
@@ -212,15 +219,16 @@ fn custom_user_callable_implementation_and_obligation_trap() {
 fn readme_programs_run_under_full_bootstrap() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         let nonzero  = int \ {0};
         let safe_div(num: int, den: nonzero) => num / den;
-        _print(safe_div(num=42, den=7));
+        io.print(safe_div(num=42, den=7));
 
         let clamp(min: int, val: int, max: int | min <= max)
             if (val < min) { min } else if (val > max) { max } else { val }
-        _print(clamp(min=0, val=-5, max=10));
-        _print(clamp(min=0, val=5, max=10));
-        _print(clamp(min=0, val=25, max=10));
+        io.print(clamp(min=0, val=-5, max=10));
+        io.print(clamp(min=0, val=5, max=10));
+        io.print(clamp(min=0, val=25, max=10));
 
         let named  = has { name: string };
         let person = struct { name: string, email: string };
@@ -229,10 +237,10 @@ fn readme_programs_run_under_full_bootstrap() {
         let joe   = person(name = "Joe", email = "joe@example.com");
         let polly = pet(name = "Polly", species = "Derpatiel");
 
-        _print({ name = "Joe", age = 34 } ∈ named);
-        _print(joe ∈ named);
+        io.print({ name = "Joe", age = 34 } ∈ named);
+        io.print(joe ∈ named);
 
-        let greet(pos who: named) => _print(who.name);
+        let greet(pos who: named) => io.print(who.name);
         greet(joe);
         greet(polly);
         "#,
@@ -259,8 +267,9 @@ fn user_module_import_and_cycle_detection() {
     fs::write(
         dir.join("main.chirp"),
         r#"
+        let io = _import("std/io");
         let m = _import("math.chirp");
-        _print(m.double(21) + m.offset);
+        io.print(m.double(21) + m.offset);
         "#,
     )
     .unwrap();
@@ -289,25 +298,26 @@ fn user_module_import_and_cycle_detection() {
 fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         // Built-in implementations on `int`, `char`, and `string`
-        _print(42 ∈ _Orderable);
-        _print('a' ∈ _Orderable);
-        _print("hi" ∈ _Orderable && true ∉ _Orderable);
-        _print(42 ∈ _Add);
-        _print(42 ∈ _Sub);
-        _print('a' ∉ _Add);
+        io.print(42 ∈ _Orderable);
+        io.print('a' ∈ _Orderable);
+        io.print("hi" ∈ _Orderable && true ∉ _Orderable);
+        io.print(42 ∈ _Add);
+        io.print(42 ∈ _Sub);
+        io.print('a' ∉ _Add);
 
         // Direct protocol calls do not recurse infinitely
-        _print(_implementation(trait=_Add, on=int).add(self=10, rhs=5));
-        _print(_implementation(trait=_Sub, on=int).sub(self=10, rhs=4));
-        _print(_implementation(trait=_Orderable, on=int).le(left=3, right=3));
+        io.print(_implementation(trait=_Add, on=int).add(self=10, rhs=5));
+        io.print(_implementation(trait=_Sub, on=int).sub(self=10, rhs=4));
+        io.print(_implementation(trait=_Orderable, on=int).le(left=3, right=3));
 
         // Tight integer range propagation through `_Add` and `_Sub`
         let add_bounded(x: 0..=10, y: 1..=2) => x + y;
         let sub_bounded(x: 10..=20, y: 1..=3) => x - y;
-        _print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=12));
-        _print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=11));
-        _print(sub_bounded ∈ fn((x: 10..=20, y: 1..=3) -> 7..=19));
+        io.print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=12));
+        io.print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=11));
+        io.print(sub_bounded ∈ fn((x: 10..=20, y: 1..=3) -> 7..=19));
 
         // Heterogeneous iterator stepping (`Iter + u64 -> Iter` and `Iter - Iter -> int`)
         // plus custom `_Orderable` supporting `<`, `<=`, ranges, and ordered enumeration
@@ -348,21 +358,21 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         let start = Iter(pos = 1, len = 5);
         let cur = start + 2;
         let end = cur + 99; // clamped to 5
-        _print(cur.pos);
-        _print(end.pos);
-        _print(end - start);
-        _print(start < cur && cur <= end);
-        _print(cur ∈ (start..end));
-        _print(end ∉ (start..end));
-        _print(end ∈ (start..=end));
+        io.print(cur.pos);
+        io.print(end.pos);
+        io.print(end - start);
+        io.print(start < cur && cur <= end);
+        io.print(cur ∈ (start..end));
+        io.print(end ∉ (start..end));
+        io.print(end ∈ (start..=end));
 
         // Result-space propagation through custom `_Add`
         let step_one(it: Iter) => it + 1;
-        _print(step_one ∈ fn((it: Iter) -> Iter));
+        io.print(step_one ∈ fn((it: Iter) -> Iter));
 
         // Ordered iteration over an enumerated set of custom `_Orderable` values
         for (it ∈ {end, start, cur}) do {
-            _print(it.pos);
+            io.print(it.pos);
         }
         "#,
     );
@@ -374,31 +384,32 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
     // One-sided ranges with bootstrap set queries, custom `_Orderable`, and static range analysis
     let out_cmp = run_stdout(
         r#"
+        let io = _import("std/io");
         let r_impl = _implementation(trait=_Set, on=_nature(of=<3));
 
         // `_natures_in_set`, `_is_finite`, `_is_enumerable`
-        _print(_natures_in_set(<3) == {int});
-        _print(_is_finite(<3));
-        _print(_is_enumerable(<3));
-        _print(_is_finite(<'d'));
-        _print(_is_enumerable(<'d'));
+        io.print(_natures_in_set(<3) == {int});
+        io.print(_is_finite(<3));
+        io.print(_is_enumerable(<3));
+        io.print(_is_finite(<'d'));
+        io.print(_is_enumerable(<'d'));
 
         // `belongs_range` on one-sided ranges
-        _print(r_impl.belongs_range(self=<3, candidates=string));
-        _print(r_impl.belongs_range(self = >=10, candidates=0..=5));
-        _print(r_impl.belongs_range(self = >=10, candidates=10..=20));
-        _print(r_impl.belongs_range(self = >=10, candidates=5..=15));
+        io.print(r_impl.belongs_range(self=<3, candidates=string));
+        io.print(r_impl.belongs_range(self = >=10, candidates=0..=5));
+        io.print(r_impl.belongs_range(self = >=10, candidates=10..=20));
+        io.print(r_impl.belongs_range(self = >=10, candidates=5..=15));
 
         // Ascending iteration from `>=10` with `break`, and finite iteration over `<'\u{3}'`
         for (x ∈ >=10) {
             if (x > 12) { break; }
-            _print(x);
+            io.print(x);
         }
         let mut ch_count: int = 0;
         for (c ∈ <'\u{3}') do {
             ch_count = ch_count + 1;
         }
-        _print(ch_count);
+        io.print(ch_count);
 
         // Custom `_Orderable` supports one-sided ranges without making them enumerable
         let Rank = struct { n: int };
@@ -411,25 +422,25 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         );
         let r5 = Rank(n = 5);
         let below_r5 = <r5;
-        _print(Rank(n = 2) ∈ below_r5);
-        _print(Rank(n = 5) ∈ below_r5);
-        _print("nope" ∈ below_r5);
-        _print(_is_enumerable(below_r5));
-        _print(r_impl.belongs_range(self=below_r5, candidates=int));
+        io.print(Rank(n = 2) ∈ below_r5);
+        io.print(Rank(n = 5) ∈ below_r5);
+        io.print("nope" ∈ below_r5);
+        io.print(_is_enumerable(below_r5));
+        io.print(r_impl.belongs_range(self=below_r5, candidates=int));
 
         // Unknown-bound value-range deductions for `==expr` and `!=expr` (preserving evaluation)
         let disj_eq(x: u8, y: string) => x ∈ ==y;
         let disj_ne(x: u8, y: string) => x ∈ !=y;
         let same_eq(x: {5}, y: {5}) => x ∈ ==y;
         let same_ne(x: {5}, y: {5}) => x ∈ !=y;
-        _print(disj_eq ∈ fn((x: u8, y: string) -> {false}));
-        _print(disj_ne ∈ fn((x: u8, y: string) -> {true}));
-        _print(same_eq ∈ fn((x: {5}, y: {5}) -> {true}));
-        _print(same_ne ∈ fn((x: {5}, y: {5}) -> {false}));
+        io.print(disj_eq ∈ fn((x: u8, y: string) -> {false}));
+        io.print(disj_ne ∈ fn((x: u8, y: string) -> {true}));
+        io.print(same_eq ∈ fn((x: {5}, y: {5}) -> {true}));
+        io.print(same_ne ∈ fn((x: {5}, y: {5}) -> {false}));
 
         // Flow-sensitive refinement with one-sided ranges
         let clamp_via_sets(x: int) if (x ∈ >=0 && x ∈ <256) { x } else { 0 }
-        _print(clamp_via_sets ∈ fn((x: int) -> u8));
+        io.print(clamp_via_sets ∈ fn((x: int) -> u8));
         "#,
     );
     assert_eq!(
@@ -464,6 +475,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
     // Impure `add` rejected by `_Add` interface constraint
     expect_error(
         r#"
+        let io = _import("std/io");
         let Boxed = struct { v: int };
         _implement(
             trait=_Add,
@@ -471,7 +483,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
             impl=_interface_of(_Add)(Boxed)(
                 rhs_domain = int,
                 add = fn(self: Boxed, rhs: int) => do {
-                    _print(rhs);
+                    io.print(rhs);
                     Boxed(v = self.v + rhs)
                 },
             )
@@ -533,6 +545,7 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
     // Directives validate parameters and then complete normally without a value.
     let out_disabled = run_stdout(
         r#"
+        let io = _import("std/io");
         _expect(false);
         _expect(true);
         _expect_stdout("ignored");
@@ -541,14 +554,14 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
         _expect_exit(255);
         _expect_test_failure();
         _inject_stdin("ignored\n");
-        _print(_input());
+        io.print(io.read_line());
 
         // Inspect `_expect_exit` parameter space for `has { code: u8 }` and impurity classification
         let c_impl = _implementation(trait=_Callable, on=_lambda);
-        _print(c_impl.param_space(self=_expect_exit) == has { code: u8 });
-        _print(c_impl.param_space(self=_expect) == has { cond: bool });
-        _print(_is_pure(_expect));
-        _print(_is_terminating(_expect));
+        io.print(c_impl.param_space(self=_expect_exit) == has { code: u8 });
+        io.print(c_impl.param_space(self=_expect) == has { cond: bool });
+        io.print(_is_pure(_expect));
+        io.print(_is_terminating(_expect));
         "#,
     );
     assert_eq!(out_disabled, "\ntrue\ntrue\nfalse\ntrue\n");
@@ -578,6 +591,7 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
         .eval_source(
             "<test-ok>",
             r#"
+            let io = _import("std/io");
             _expect(true);
             _expect(1 + 1 == 2);
             _expect_stdout("alpha\nbeta\n");
@@ -585,8 +599,8 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
             _expect_exit(0);
             _expect_test_failure();
             _inject_stdin("alpha\nbeta\n");
-            _print(_input());
-            _print(_input());
+            io.print(io.read_line());
+            io.print(io.read_line());
             "#,
         )
         .unwrap();
@@ -624,13 +638,14 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
 fn dereference_sets_indexing_and_registry_stability() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         // Built-in `_Indexable` for `string` and `_seq`
-        _print("chirp" ∈ _Indexable);
-        _print("chirp"[0]);
-        _print("chirp"[4]);
+        io.print("chirp" ∈ _Indexable);
+        io.print("chirp"[0]);
+        io.print("chirp"[4]);
         let f = _mint_finite(2);
-        _print(f.values ∈ _Indexable);
-        _print(f.values[0] == f.values[0]);
+        io.print(f.values ∈ _Indexable);
+        io.print(f.values[0] == f.values[0]);
 
         // Custom `_Dereferenceable` and `_Indexable`
         let Box = struct { valid: bool, val: int };
@@ -659,40 +674,40 @@ fn dereference_sets_indexing_and_registry_stability() {
 
         let b1 = Box(valid = true, val = 42);
         let b0 = Box(valid = false, val = 0);
-        _print(b1 ∈ @_any);
-        _print(b1 ∈ @int);
-        _print(b1 ∈ @u8);
-        _print(b1 ∈ @string);
-        _print(b0 ∈ @_any);
-        _print(b0 ∈ (_Dereferenceable \ @_any));
-        _print(42 ∈ @_any);
-        _print(*b1);
+        io.print(b1 ∈ @_any);
+        io.print(b1 ∈ @int);
+        io.print(b1 ∈ @u8);
+        io.print(b1 ∈ @string);
+        io.print(b0 ∈ @_any);
+        io.print(b0 ∈ (_Dereferenceable \ @_any));
+        io.print(42 ∈ @_any);
+        io.print(*b1);
 
         let p = Pair(a = 10, b = 20);
-        _print(p[0]);
-        _print(p[1]);
+        io.print(p[0]);
+        io.print(p[1]);
 
         // Registry stability: `b1 ∈ @u8` holds in open registry; `b0 ∈ Box \ @_any` holds in open registry
         let stable_ptr: @u8 = b1;
         let stable_eof: Box \ @_any = b0;
-        _print(*stable_ptr);
-        _print(stable_eof.valid);
+        io.print(*stable_ptr);
+        io.print(stable_eof.valid);
 
         // Structural sameness and internal subsetting of `@S`
-        _print((@int) == (@int));
-        _print((@{1, 2}) == (@{2, 1}));
-        _print((@int) != (@char));
-        _print((fn(x: @int) => 0) ∈ fn((x: @u8) -> int));
-        _print((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
+        io.print((@int) == (@int));
+        io.print((@{1, 2}) == (@{2, 1}));
+        io.print((@int) != (@char));
+        io.print((fn(x: @int) => 0) ∈ fn((x: @u8) -> int));
+        io.print((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
 
         // `belongs_range` on `@S`
         let ds_impl = _implementation(trait=_Set, on=_nature(of=@int));
-        _print(ds_impl.belongs_range(self=@int, candidates={b1}));
-        _print(ds_impl.belongs_range(self=@int, candidates={b0}));
-        _print(ds_impl.belongs_range(self=@u8, candidates={b1, b0}));
-        _print(ds_impl.belongs_range(self=@('0'..='9'), candidates=@('a'..='z')));
-        _print(ds_impl.belongs_range(self=@u8, candidates=@(0..=10)));
-        _print(ds_impl.belongs_range(self=@int, candidates=(Box \ @_any)));
+        io.print(ds_impl.belongs_range(self=@int, candidates={b1}));
+        io.print(ds_impl.belongs_range(self=@int, candidates={b0}));
+        io.print(ds_impl.belongs_range(self=@u8, candidates={b1, b0}));
+        io.print(ds_impl.belongs_range(self=@('0'..='9'), candidates=@('a'..='z')));
+        io.print(ds_impl.belongs_range(self=@u8, candidates=@(0..=10)));
+        io.print(ds_impl.belongs_range(self=@int, candidates=(Box \ @_any)));
         "#,
     );
     assert_eq!(
@@ -711,9 +726,10 @@ fn dereference_sets_indexing_and_registry_stability() {
     expect_error("let bad: ~@_any = 1;");
     let out_sealed = run_stdout(
         r#"
+        let io = _import("std/io");
         _seal_trait(_Dereferenceable);
         let ok: ~@_any = 1;
-        _print(ok);
+        io.print(ok);
         "#,
     );
     assert_eq!(out_sealed, "1\n");
@@ -748,26 +764,28 @@ fn dereference_sets_indexing_and_registry_stability() {
     // Impure `deref` or `index` is rejected by interface invariants
     expect_error(
         r#"
+        let io = _import("std/io");
         let Box = struct { val: int };
         _implement(
             trait=_Dereferenceable,
             on=Box,
             impl=_interface_of(_Dereferenceable)(Box)(
                 can_deref = fn(self: Box) => true,
-                deref = fn(self: Box) => do { _print(self.val); self.val },
+                deref = fn(self: Box) => do { io.print(self.val); self.val },
             )
         );
         "#,
     );
     expect_error(
         r#"
+        let io = _import("std/io");
         let Box = struct { val: int };
         _implement(
             trait=_Indexable,
             on=Box,
             impl=_interface_of(_Indexable)(Box)(
                 can_index = fn(self: Box, index) => index == 0,
-                index = fn(self: Box, index) => do { _print(index); self.val },
+                index = fn(self: Box, index) => do { io.print(index); self.val },
             )
         );
         "#,
@@ -778,21 +796,22 @@ fn dereference_sets_indexing_and_registry_stability() {
 fn std_string_iterators_and_worked_lexer_example() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         let str = _import("std/string");
 
         let s = "abc..=123 // hi";
         let it0 = str.begin(s);
         let it_end = str.end(s);
-        _print(str.len(s));
-        _print(str.char_at(src=s, index=1));
-        _print(*it0);
-        _print(it0[0]);
-        _print(it0[3]);
-        _print((it0 + 3) ∈ @{'.'});
-        _print((it0 + 999) == it_end);
-        _print(it_end ∈ (str.Iter \ @_any));
-        _print(it0 < (it0 + 1) && (it0 + 1) <= it_end);
-        _print(str.slice_range(it0..(it0 + 3)));
+        io.print(str.len(s));
+        io.print(str.char_at(src=s, index=1));
+        io.print(*it0);
+        io.print(it0[0]);
+        io.print(it0[3]);
+        io.print((it0 + 3) ∈ @{'.'});
+        io.print((it0 + 999) == it_end);
+        io.print(it_end ∈ (str.Iter \ @_any));
+        io.print(it0 < (it0 + 1) && (it0 + 1) <= it_end);
+        io.print(str.slice_range(it0..(it0 + 3)));
 
         // Section 6 worked example from `dereference_and_iterators.md`
         let whitespace   = {' ', '\t', '\r', '\n'};
@@ -825,13 +844,13 @@ fn std_string_iterators_and_worked_lexer_example() {
             str.slice_range(start..cur)
         };
 
-        _print(classify_step(it_end));
-        _print(classify_step(it0 + 3));
-        _print(classify_step(it0 + 6));
-        _print(classify_step(it0 + 9));
-        _print(classify_step(it0 + 10));
-        _print(read_digits(it0 + 6));
-        _print(classify_step(str.begin("(x)")));
+        io.print(classify_step(it_end));
+        io.print(classify_step(it0 + 3));
+        io.print(classify_step(it0 + 6));
+        io.print(classify_step(it0 + 9));
+        io.print(classify_step(it0 + 10));
+        io.print(read_digits(it0 + 6));
+        io.print(classify_step(str.begin("(x)")));
         "#,
     );
     assert_eq!(
@@ -879,7 +898,8 @@ fn module_resolution_uses_lexical_sites_and_canonical_cache_keys() {
     write(
         "pkg/helper.chirp",
         r#"
-        _print("initialize");
+        let io = _import("std/io");
+        io.print("initialize");
         let pub final n = 7;
         let pub hidden = 0;
         let hidden = 1;
@@ -898,7 +918,7 @@ fn module_resolution_uses_lexical_sites_and_canonical_cache_keys() {
     let mut engine = Engine::new(
         EngineConfig {
             entry_base_dir: Some(dir.clone()),
-            library_root: dir.join("lib"),
+            library_root: Some(dir.join("lib")),
             search_paths: vec![dir.join("pkg")],
             ..EngineConfig::default()
         },
@@ -909,14 +929,15 @@ fn module_resolution_uses_lexical_sites_and_canonical_cache_keys() {
         .eval_source(
             "<entry>",
             r#"
+            let io = _import("std/io");
             let h = _import("./pkg/helper");
             let same_module = _import("pkg/../pkg/helper.chirp");
-            _print(h == same_module);
-            _print(h.open().n);
-            _print(h.load("./local").n);
-            _print(_import("std/probe").n);
+            io.print(h == same_module);
+            io.print(h.open().n);
+            io.print(h.load("./local").n);
+            io.print(_import("std/probe").n);
             let n = 1;
-            _print(n + h.n);
+            io.print(n + h.n);
             "#,
         )
         .unwrap();
@@ -942,7 +963,8 @@ fn module_failure_retries_with_stable_sites_and_registry_authority() {
     fs::write(
         dir.join("dep.chirp"),
         r#"
-        _print("dependency");
+        let io = _import("std/io");
+        io.print("dependency");
         let pub N = struct {};
         let pub allow(pos tr) => _implement(trait=tr, on=N, impl=_interface_of(tr)(N)());
         let pub register = _implement;
@@ -1021,13 +1043,14 @@ fn declaration_modifiers_validate_targets_before_binding() {
         .eval_source(
             "<entry>",
             r#"
+            let io = _import("std/io");
             let final reserved = 1;
             let a = 7;
             let preserve() => a;
             let a = a + 1;
             let final {n = mut count: int} = {n=0};
             count = 2;
-            _print([preserve(), a, count]);
+            io.print([preserve(), a, count]);
             "#,
         )
         .unwrap();
@@ -1035,7 +1058,9 @@ fn declaration_modifiers_validate_targets_before_binding() {
         .eval_source("<destructure>", "let {a, b = reserved} = {a=99, b=0};")
         .unwrap_err();
     assert!(error.message.contains("final"));
-    engine.eval_source("<after>", "_print(a);").unwrap();
+    engine
+        .eval_source("<after>", "let io = _import(\"std/io\"); io.print(a);")
+        .unwrap();
     assert_eq!(io.borrow().stdout, "[7, 8, 2]\n8\n");
     for src in [
         "let f(reserved) => reserved;",

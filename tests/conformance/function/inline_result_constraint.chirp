@@ -1,4 +1,5 @@
 // Arrow and control forms, named and anonymous
+let io = _import("std/io");
 let square(pos x: int): int => x * x;
 _expect(square(5) == 25);
 
@@ -25,7 +26,7 @@ _expect(describe(3) == "nonzero");
 // Result constraint is evaluated ONCE in surrounding scope at formation time
 _expect_stdout("eval_R\n");
 let make_result_set() => do {
-    _print("eval_R");
+    io.print("eval_R");
     int
 };
 let tracked(pos x: int): make_result_set() => x;

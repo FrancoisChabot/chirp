@@ -134,3 +134,68 @@ fn handbook_code_blocks_parse_cleanly() {
     }
     assert!(total_blocks > 0, "expected ```chirp blocks in docs/guide/");
 }
+
+#[test]
+fn cli_version_flags_print_package_version() {
+    let expected = format!("chirp {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_chirp"))
+            .arg(flag)
+            .output()
+            .expect("failed to invoke chirp --version");
+        assert!(
+            output.status.success(),
+            "{flag} failed: {:?}",
+            output.status
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+}
+
+#[test]
+fn cli_runs_standalone_outside_repo_and_respects_env_overrides() {
+    let bin = env!("CARGO_BIN_EXE_chirp");
+    let tmp = std::env::temp_dir().join(format!("chirp_standalone_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(tmp.join("override_lib/std")).unwrap();
+    std::fs::write(
+        tmp.join("override_lib/std/custom.chirp"),
+        "let pub answer = 42;\n",
+    )
+    .unwrap();
+
+    // Runs from an arbitrary directory outside the repo using bundled boot + std.
+    let standalone = std::process::Command::new(bin)
+        .current_dir(&tmp)
+        .args([
+            "-e",
+            r#"let io = _import("std/io"); let str = _import("std/string"); io.print(str.len("chirp"));"#,
+        ])
+        .output()
+        .expect("run standalone chirp");
+    assert!(
+        standalone.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&standalone.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&standalone.stdout), "5\n");
+
+    // `CHIRP_LIB_DIR` adds/overrides `std/` modules while still falling back to bundled `std/io`.
+    let with_env = std::process::Command::new(bin)
+        .current_dir(&tmp)
+        .env("CHIRP_LIB_DIR", tmp.join("override_lib"))
+        .args([
+            "-e",
+            r#"let io = _import("std/io"); let c = _import("std/custom"); io.print(c.answer);"#,
+        ])
+        .output()
+        .expect("run chirp with CHIRP_LIB_DIR");
+    assert!(
+        with_env.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&with_env.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&with_env.stdout), "42\n");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

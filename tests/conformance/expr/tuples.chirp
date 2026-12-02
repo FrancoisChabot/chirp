@@ -1,5 +1,6 @@
 // Tuples, tuple shapes, sameness, indexing, and match arms
 
+let io = _import("std/io");
 let empty = [];
 let one = [1];
 let trailing = [1,];
@@ -61,7 +62,7 @@ _expect(describe([1, 2]) == "something else");
 // Left-to-right evaluation order
 _expect_stdout("abc");
 let step(tag: string, v) {
-    _write(tag);
+    io.write(tag);
     v
 }
 let ordered = [step(tag="a", v=1), step(tag="b", v=2), step(tag="c", v=3)];

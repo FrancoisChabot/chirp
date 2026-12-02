@@ -1,13 +1,14 @@
+let io = _import("std/io");
 _expect_stdout("a\nb\n");
-_print("a\nb");
+io.print("a\nb");
 
 _expect_stdout("tab\tend\n");
-_print("tab\tend");
+io.print("tab\tend");
 
 _expect_stdout("quote: \"\n");
-_print("quote: \"");
+io.print("quote: \"");
 
 _expect_stdout("slash: \\\n");
-_print("slash: \\");
+io.print("slash: \\");
 
 _expect("\u{0041}\u{0042}" == "AB");

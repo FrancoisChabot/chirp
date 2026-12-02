@@ -169,19 +169,29 @@ impl Evaluator {
         key: &str,
         span: Option<Span>,
     ) -> Result<Value, Signal> {
-        let selected = self.resolve_module_path(key, span).ok_or_else(|| {
-            self.trap_error(format!("could not locate Chirp module `{key}`"), span)
-        })?;
-        let path = fs::canonicalize(&selected).map_err(|e| {
-            self.trap_error(
-                format!(
-                    "failed to canonicalize module `{}`: {e}",
-                    selected.display()
-                ),
-                span,
-            )
-        })?;
-        self.initialize_file(&path, &path.display().to_string(), span)
+        let init_res = if let Some(selected) = self.resolve_module_path(key, span) {
+            let path = fs::canonicalize(&selected).map_err(|e| {
+                self.trap_error(
+                    format!(
+                        "failed to canonicalize module `{}`: {e}",
+                        selected.display()
+                    ),
+                    span,
+                )
+            })?;
+            self.initialize_file(&path, &path.display().to_string(), span)
+        } else if key.starts_with("std/") {
+            let Some((canonical_key, src)) = crate::boot::lookup_bundled_std(key) else {
+                return Err(self.trap_error(format!("could not locate Chirp module `{key}`"), span));
+            };
+            let virtual_path = PathBuf::from(format!("<bundled>/{canonical_key}.chirp"));
+            let display_name = format!("<bundled>/{canonical_key}.chirp");
+            self.initialize_source(&virtual_path, &display_name, None, src, span)
+        } else {
+            return Err(self.trap_error(format!("could not locate Chirp module `{key}`"), span));
+        };
+
+        init_res
             .map(|module| module.exports)
             .map_err(|error| match error {
                 ModuleInitError::Exit(code) => Signal::Exit(code),
@@ -233,7 +243,10 @@ impl Evaluator {
         if matches!(first, "." | "..") {
             resolve_at(&base)
         } else if key.starts_with("std/") {
-            resolve_at(&cwd.join(&self.config.library_root))
+            self.config
+                .library_root
+                .as_ref()
+                .and_then(|root| resolve_at(&cwd.join(root)))
         } else {
             resolve_at(&base)
                 .or_else(|| {
@@ -290,19 +303,43 @@ impl Evaluator {
                 ),
             })
         })?;
-        let file = self
-            .sources
-            .add_file(display_name, Some(path.to_path_buf()), &src);
-        let id = self.module_id_for_path(path);
+        self.initialize_source(path, display_name, Some(path.to_path_buf()), &src, site)
+    }
+
+    fn initialize_source(
+        &mut self,
+        cache_key: &Path,
+        display_name: &str,
+        source_path: Option<PathBuf>,
+        src: &str,
+        site: Option<Span>,
+    ) -> Result<InitializedModule, ModuleInitError> {
+        if let Some(cached) = self.modules.loaded.get(cache_key) {
+            return Ok(cached.clone());
+        }
+        if self.modules.active.contains(cache_key) {
+            return Err(ModuleInitError::Phase(PhaseError {
+                phase: RunPhase::Eval,
+                trap: self.finish_trap(self.trap_error(
+                    format!(
+                        "cyclic module import detected for `{}`",
+                        cache_key.display()
+                    ),
+                    site,
+                )),
+            }));
+        }
+        let file = self.sources.add_file(display_name, source_path, src);
+        let id = self.module_id_for_path(cache_key);
         self.modules.sites.insert(file, Owner::Module(id));
         let syntax_error = |trap| PhaseError {
             phase: RunPhase::Syntax,
             trap,
         };
-        let tokens = lex(file, &src).map_err(syntax_error)?;
+        let tokens = lex(file, src).map_err(syntax_error)?;
         let module = parse(id, &tokens).map_err(syntax_error)?;
 
-        self.modules.active.insert(path.to_path_buf());
+        self.modules.active.insert(cache_key.to_path_buf());
 
         // During bootstrap the public prelude still lives in the bootstrap frame.
         let saved_globals = self.modules.bootstrapping.then(|| {
@@ -327,7 +364,7 @@ impl Evaluator {
         if let Some(globals) = saved_globals {
             self.env.globals = globals;
         }
-        self.modules.active.remove(path);
+        self.modules.active.remove(cache_key);
         let initialized = result.map_err(|signal| match signal {
             Signal::Exit(code) => ModuleInitError::Exit(code),
             other => ModuleInitError::Phase(PhaseError {
@@ -337,7 +374,7 @@ impl Evaluator {
         })?;
         self.modules
             .loaded
-            .insert(path.to_path_buf(), initialized.clone());
+            .insert(cache_key.to_path_buf(), initialized.clone());
         Ok(initialized)
     }
 }

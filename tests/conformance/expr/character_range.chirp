@@ -1,7 +1,8 @@
+let io = _import("std/io");
 let rng = 'a'..='d';
 _expect_stdout("a\nb\nc\nd\n");
 for (c ∈ rng) do {
-    _print(c);
+    io.print(c);
 }
 
 _expect('c' ∈ 'a'..'f');

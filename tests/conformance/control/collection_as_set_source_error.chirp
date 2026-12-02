@@ -1,1 +1,2 @@
-for (x ∈ [2, 2]) { _print(x); }
+let io = _import("std/io");
+for (x ∈ [2, 2]) { io.print(x); }

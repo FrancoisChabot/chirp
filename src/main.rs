@@ -21,6 +21,7 @@ struct CliArgs {
     dump_ast: bool,
     no_boot: bool,
     boot_dir: Option<PathBuf>,
+    lib_dir: Option<PathBuf>,
     proof_budget: Option<usize>,
     max_depth: Option<usize>,
     test: bool,
@@ -37,6 +38,7 @@ fn parse_args() -> Result<CliArgs, String> {
         dump_ast: false,
         no_boot: false,
         boot_dir: None,
+        lib_dir: None,
         proof_budget: None,
         max_depth: None,
         test: false,
@@ -52,6 +54,10 @@ fn parse_args() -> Result<CliArgs, String> {
             }
             "-h" | "--help" => {
                 print_usage();
+                process::exit(0);
+            }
+            "-V" | "--version" => {
+                println!("chirp {}", env!("CARGO_PKG_VERSION"));
                 process::exit(0);
             }
             "--llm-man" => {
@@ -81,6 +87,13 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
                 out.boot_dir = Some(PathBuf::from(val));
+            }
+
+            "--lib-dir" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing argument for --lib-dir".to_string())?;
+                out.lib_dir = Some(PathBuf::from(val));
             }
 
             "--proof-budget" => {
@@ -141,11 +154,13 @@ fn print_usage() {
          \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v4`) to <path>\n\
          \x20 --tokens               Print lexed token stream and exit\n\
          \x20 --ast-dump             Print parsed AST and exit\n\
-         \x20 --no-boot              Skip loading lib/chirp/boot/\n\
-         \x20 --boot-dir <path>      Override bootstrap directory\n\
+         \x20 --no-boot              Skip loading bootstrap files\n\
+         \x20 --boot-dir <path>      Override bootstrap directory (or CHIRP_BOOT_DIR)\n\
+         \x20 --lib-dir <path>       Override stdlib/library root (or CHIRP_LIB_DIR)\n\
          \x20 --proof-budget <n>     Set optional proof budget\n\
          \x20 --max-depth <n>        Set maximum call depth\n\
          \x20 --llm-man              Print condensed LLM reference manual and exit\n\
+         \x20 -V, --version          Print version and exit\n\
          \x20 -h, --help             Show this help message"
     );
 }
@@ -462,12 +477,20 @@ fn main() {
         return;
     }
 
-    let mut cfg = EngineConfig::default();
+    let mut cfg = EngineConfig::from_env();
     if cli.no_boot {
         cfg.load_boot = false;
     }
+    if let Some(dir) = cli.lib_dir {
+        let boot_candidate = dir.join("boot");
+        if cli.boot_dir.is_none() && cfg.boot_dir.is_none() && boot_candidate.is_dir() {
+            cfg.boot_dir = Some(boot_candidate);
+        }
+        cfg.search_paths.insert(0, dir.clone());
+        cfg.library_root = Some(dir);
+    }
     if let Some(dir) = cli.boot_dir {
-        cfg.boot_dir = dir;
+        cfg.boot_dir = Some(dir);
     }
     if let Some(budget) = cli.proof_budget {
         cfg.proof_budget = budget;

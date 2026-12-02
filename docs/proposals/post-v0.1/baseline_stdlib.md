@@ -74,8 +74,8 @@ JSON decoding and encoding into native Chirp values (`null` -> `std/optional.not
 Impure modules that interact with the host environment through value-returning and scoped APIs.
 
 ### `std/io`
-Replaces the temporary bootstrap bindings in [99_dev_compromises.chirp](../../../lib/chirp/boot/99_dev_compromises.chirp) (`_print`, `_write`, `_input`).
-- `print`, `println`, `eprint`, `eprintln`, `read_line`, `read_stdin_text`.
+Already shipped in v0.1 (replacing the former temporary `_print`/`_write`/`_input` bootstrap bindings); future extensions may add formatting/stream conveniences.
+- `print`, `write`, `read_line`, `read_stdin`, `read_file`.
 
 ### `std/fs`
 Whole-value and scoped filesystem operations (no open file handles).

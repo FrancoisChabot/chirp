@@ -9,6 +9,7 @@ const EXPECTED_REPORT_SCHEMA: &str = "chirp-run-report/v4";
 struct TestArgs {
     filter: Option<String>,
     boot_dir: Option<PathBuf>,
+    lib_dir: Option<PathBuf>,
     paths: Vec<PathBuf>,
 }
 
@@ -21,7 +22,8 @@ fn print_test_usage() {
          \n\
          Options:\n\
          \x20 --filter <substr>      Filter discovered tests by path substring\n\
-         \x20 --boot-dir <path>      Override bootstrap directory\n\
+         \x20 --boot-dir <path>      Override bootstrap directory (or CHIRP_BOOT_DIR)\n\
+         \x20 --lib-dir <path>       Override stdlib/library root (or CHIRP_LIB_DIR)\n\
          \x20 -h, --help             Show this help message"
     );
 }
@@ -31,6 +33,7 @@ fn parse_test_args(args: impl Iterator<Item = String>) -> Result<TestArgs, Strin
     let mut out = TestArgs {
         filter: None,
         boot_dir: None,
+        lib_dir: None,
         paths: Vec::new(),
     };
 
@@ -52,6 +55,13 @@ fn parse_test_args(args: impl Iterator<Item = String>) -> Result<TestArgs, Strin
                     .next()
                     .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
                 out.boot_dir = Some(PathBuf::from(val));
+            }
+
+            "--lib-dir" => {
+                let val = args
+                    .next()
+                    .ok_or_else(|| "missing argument for --lib-dir".to_string())?;
+                out.lib_dir = Some(PathBuf::from(val));
             }
 
             _ if arg.starts_with('-') => {
@@ -531,6 +541,7 @@ fn run_single_test(
     file_path: &Path,
     suite_root: Option<&Path>,
     boot_dir: Option<&Path>,
+    lib_dir: Option<&Path>,
     report_path: &Path,
 ) -> (bool, String, bool) {
     if let Err(e) = fs::write(report_path, b"") {
@@ -548,6 +559,9 @@ fn run_single_test(
     cmd.arg("--test").arg("--run-report").arg(report_path);
     if let Some(dir) = boot_dir {
         cmd.arg("--boot-dir").arg(dir);
+    }
+    if let Some(dir) = lib_dir {
+        cmd.arg("--lib-dir").arg(dir);
     }
     cmd.arg(file_path);
 
@@ -675,6 +689,7 @@ pub fn run_test_cmd(args: impl Iterator<Item = String>) {
             file,
             suite_root.as_deref(),
             cli.boot_dir.as_deref(),
+            cli.lib_dir.as_deref(),
             &report_path,
         );
         match (ok, expect_failure) {

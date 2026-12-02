@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let describe = _make_trait(fn(N: _nature) =>
     if (N == int) { struct { show: _Callable } }
     else { struct { show: _Callable, tag: string } }
@@ -41,10 +42,10 @@ _expect(callback(2, 3));
 // Only the selected operation runs and completion without a value propagates.
 let action = trait(Self) { run: _Callable };
 impl action for int {
-    run(pos n: int) { _print(n); }
+    run(pos n: int) { io.print(n); }
 }
 let emit(pos n: int) {
-    _print(n);
+    io.print(n);
     n
 }
 emit(1) |> do { emit(2); action.run };

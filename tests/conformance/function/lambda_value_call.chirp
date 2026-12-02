@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let identity(pos x: int) => x;
 _expect_stdout("42\n");
-_print(identity(42));
+io.print(identity(42));

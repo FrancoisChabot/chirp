@@ -1,7 +1,8 @@
 // Calling a control-bodied function whose trailing expression completes without a value
 // in a value context triggers an error.
+let io = _import("std/io");
 let record(v: int) {
-    _print(v);
+    io.print(v);
 }
 
 let forward(v: int) { record(v) }

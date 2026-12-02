@@ -1,2 +1,3 @@
+let io = _import("std/io");
 let sum(x: int, y: int) => x + y;
-_print(sum(x=1, y=2, z=3));
+io.print(sum(x=1, y=2, z=3));

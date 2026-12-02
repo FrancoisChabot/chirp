@@ -1,7 +1,8 @@
 // Enumerated sets of `_Orderable` values iterate in ascending order; `continue` and `break` control iteration.
+let io = _import("std/io");
 _expect_stdout("1\n2\n3\n");
 for (x ∈ {3, 1, 2}) {
-    _print(x);
+    io.print(x);
 }
 
 let mut acc: int = 0;

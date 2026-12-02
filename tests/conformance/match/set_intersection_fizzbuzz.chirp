@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let fizz = {x: int | x % 3 == 0};
 let buzz = {x: int | x % 5 == 0};
 
@@ -9,5 +10,5 @@ for (v ∈ 1..=15) do {
         buzz => "buzz",
         _any => v
     };
-    _print(out);
+    io.print(out);
 }

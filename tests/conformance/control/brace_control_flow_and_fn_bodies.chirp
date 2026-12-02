@@ -1,5 +1,6 @@
 // Brace control flow, control-bodied functions/lambdas, precedence, and statement-context tails.
 
+let io = _import("std/io");
 let add_one(pos x: int) {
     let y = x + 1;
     y
@@ -60,7 +61,7 @@ _expect(countdown == 0);
 
 // Statement-context propagation into trailing expressions of blocks and control-bodied functions
 let report(pos v: int) {
-    _print(v);
+    io.print(v);
 }
 _expect_stdout("1\n2\n3\n");
 for (v ∈ 1..=3) { report(v) }

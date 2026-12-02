@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let c_a = 'a';
 let c_nl = '\n';
 let c_quote = '\'';
@@ -5,8 +6,8 @@ let c_utf = '😀';
 let c_hex = '\u{00AB}';
 
 _expect_stdout("a\n«\n");
-_print(c_a);
-_print(c_hex);
+io.print(c_a);
+io.print(c_hex);
 
 _expect(_nature(of=c_a) == char);
 _expect(_nature(of=c_nl) == char);

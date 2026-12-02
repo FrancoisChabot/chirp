@@ -1,7 +1,8 @@
+let io = _import("std/io");
 _expect_stdout("1\nloop finished\n");
 for (n ∈ 1..=1) do {
-    _print(n);
+    io.print(n);
 }
 
-_print("loop finished");
-_print(n);
+io.print("loop finished");
+io.print(n);

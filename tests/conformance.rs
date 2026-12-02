@@ -18,11 +18,12 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
 
     let (res, stdout) = run_with_config(
         r#"
+        let io = _import("std/io");
         let r = { x: _Set | !(x ∈ x) };
         let probe() => r ∈ r;
         let ps_impl = _implementation(trait=_Set, on=_nature(of=r));
-        _print(ps_impl.belongs_range(self=r, candidates={r}));
-        _print(probe ∈ fn(() -> bool));
+        io.print(ps_impl.belongs_range(self=r, candidates={r}));
+        io.print(probe ∈ fn(() -> bool));
         "#,
         cfg.clone(),
     );
@@ -90,6 +91,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
         .eval_source(
             "<stage>",
             r#"
+            let io = _import("std/io");
             let T = _make_trait(fn(Self: _nature) => struct { tag: int });
             let t_int = _interface_of(T)(int);
             _implement(trait=T, on=int, impl=t_int(tag = 42));
@@ -112,9 +114,9 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
             "<post-freeze-same>",
             r#"
             _implement(trait=T, on=int, impl=t_int(tag = 42));
-            _print(_implementation(trait=T, on=int).tag);
+            io.print(_implementation(trait=T, on=int).tag);
             let x: ~T = "hello";
-            _print(x);
+            io.print(x);
             "#,
         )
         .unwrap();
@@ -150,7 +152,7 @@ fn cli_end_to_end_exit_codes_and_io() {
 
     // -e success
     let ok = Command::new(bin)
-        .args(["-e", "_print(21 + 21);"])
+        .args(["-e", r#"let io = _import("std/io"); io.print(21 + 21);"#])
         .output()
         .unwrap();
     assert!(ok.status.success());
@@ -169,9 +171,12 @@ fn cli_end_to_end_exit_codes_and_io() {
     assert_eq!(pan.status.code(), Some(101));
     assert!(String::from_utf8_lossy(&pan.stderr).contains("panic:"));
 
-    // stdin + _write + _input
+    // stdin + std/io write + read_line
     let mut child = Command::new(bin)
-        .args(["-e", r#"_write("hi "); _print(_input());"#])
+        .args([
+            "-e",
+            r#"let io = _import("std/io"); io.write("hi "); io.print(io.read_line());"#,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -183,7 +188,7 @@ fn cli_end_to_end_exit_codes_and_io() {
 
     // File execution + --tokens + --ast-dump
     let tmp = std::env::temp_dir().join(format!("chirp_cli_test_{}.chirp", std::process::id()));
-    fs::write(&tmp, "_print(10 ∈ u8);\n").unwrap();
+    fs::write(&tmp, "let io = _import(\"std/io\");\nio.print(10 ∈ u8);\n").unwrap();
 
     let f_out = Command::new(bin).arg(&tmp).output().unwrap();
     assert!(f_out.status.success());
@@ -207,7 +212,10 @@ fn cli_end_to_end_exit_codes_and_io() {
 
     // Quick sanity check on run_ok / run_stdout in conformance
     run_ok("let a: u16 = 65535;");
-    assert_eq!(run_stdout("_print('z' ∈ ('a'..='z'));"), "true\n");
+    assert_eq!(
+        run_stdout(r#"let io = _import("std/io"); io.print('z' ∈ ('a'..='z'));"#),
+        "true\n"
+    );
 }
 
 #[test]
@@ -296,17 +304,18 @@ fn cli_fmt_subcommand() {
 fn branch_refinement_and_open_trait_short_circuit_stability() {
     let out = run_stdout(
         r#"
+        let io = _import("std/io");
         // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
         let clamp_u8(val: int) if (val >= 0 && val <= 255) { val } else { 0 }
-        _print(clamp_u8 ∈ fn((val: int) -> u8));
+        io.print(clamp_u8 ∈ fn((val: int) -> u8));
 
         // `∉` true-branch and false-branch refinements
         let non_zero(x: u8) if (x ∉ {0}) { x } else { 1 }
-        _print(non_zero ∈ fn((x: u8) -> (1..=255)));
+        io.print(non_zero ∈ fn((x: u8) -> (1..=255)));
 
         // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
         let collapse_low(x: 0..=2) if (x == 0 || x == 1) { 10 } else { x }
-        _print(collapse_low ∈ fn((x: 0..=2) -> {2, 10}));
+        io.print(collapse_low ∈ fn((x: 0..=2) -> {2, 10}));
 
         // Short-circuit `||` discards open-trait absence from a false left operand
         // when the right operand holds permanently!
@@ -315,11 +324,11 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
             x: int | (x ∈ OpenT) || (x ∈ u8)
         };
         let s = Stable(x = 42);
-        _print(s.x);
+        io.print(s.x);
 
         // Sameness sets (`==b` / `!=b`) are registry-stable even when the bound is an open trait
         let kept: !=OpenT = 42;
-        _print(kept);
+        io.print(kept);
         "#,
     );
     assert_eq!(out, "true\ntrue\ntrue\n42\n42\n");

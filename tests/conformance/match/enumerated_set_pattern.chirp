@@ -1,3 +1,4 @@
+let io = _import("std/io");
 let classify(pos n: int) => match (n) {
     {1, 2, 3} => "small",
     {4, 5, 6} => "big",
@@ -5,6 +6,6 @@ let classify(pos n: int) => match (n) {
 };
 
 _expect_stdout("small\nsmall\nbig\n");
-_print(classify(2));
-_print(classify(3));
-_print(classify(5));
+io.print(classify(2));
+io.print(classify(3));
+io.print(classify(5));
