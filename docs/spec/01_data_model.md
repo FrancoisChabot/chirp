@@ -407,7 +407,7 @@ A *signature* is a *set* of *callables* specifying the *calls* a caller may make
 > - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `fn((v: u8) -> string)` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `fn((v: u8) -> string)` (or even `fn((v: u8) -> _any)`), though it *belongs* to `fn((v: u8))`.
 > - For `fn((v: u8) -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `fn((v: u8) -> string)` because `has { v: u8 } ⊆ has { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
 > - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `fn((a: int) -> int)` and `fn((a: int, b: int) -> int)`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `fn((a: int) -> int) ∩ fn((a: int, b: int) -> int)`.
-> - For a single-field *signature* `fn((x: int) -> int)`, `fn(x: int = 0) => x` and `fn(x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int = 0, y: int = 0) => x + y` does not, ensuring that `callee(arg)` unambiguously supplies `arg` to `x`.
+> - For a positional *signature* `fn((pos x: int) -> int)`, `fn(pos x: int = 0) => x` and `fn(pos x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int) => x` and `fn(pos y: int = 0, pos x: int) => x + y` do not, because their *positional orders* do not supply a positional argument to `x`.
 
 #### Dereference sets
 
@@ -438,15 +438,17 @@ A *struct-definition* is a minimal *nature* over a *shape*.
 - Every *struct-definition* has:
   - An underlying *shape*.
   - Optional default *values* for a subset of that *shape*'s fields.
+  - A *positional order*, a `_seq` of distinct `_label` values naming slots of its *shape* (`[]` when only named construction arguments are admitted).
 - A *struct-definition*'s slots are the fields of its *shape*, each with its field *constraint* and optional default *value*.
 - Each default *value* MUST *belong* to its slot's *constraint*.
 - A *struct-definition*'s *invariant*, when present, is the *whole-record predicate* of its *shape*.
 - *Struct-definitions* use [sameness by origin and components](#sameness-by-origin-and-components). The compared components are:
   - The underlying *shape*.
   - The record mapping the names of defaulted slots to their default *values*.
+  - The *positional order*.
 
 ```chirp
-let vec3(of: _nature) => struct { x: of, y: of, z: of };
+let vec3(pos of: _nature) => struct { x: of, y: of, z: of };
 let vec3_alt = struct { x: int, y: int, z: int };
 
 vec3(int) == vec3(int);  // true: same origin and components

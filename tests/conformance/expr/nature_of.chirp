@@ -1,11 +1,25 @@
-_expect(_nature_of(42) == int);
-_expect(_nature_of(true) == bool);
-_expect(_nature_of('z') == char);
-_expect(_nature_of("hi") == string);
-_expect(_nature_of(int) == _nature);
-_expect(_nature_of(_nature) == _nature);
-_expect(_nature_of(_Set) == _trait);
-_expect(_nature_of(fn(x) => x) == _lambda);
-_expect(_nature_of({a = 1}) == _record);
-_expect(_nature_of(has { a: int }) == _shape);
-_expect(42 ∈ _nature_of(42));
+_expect(_nature(of=42) == int);
+_expect(_nature(of=true) == bool);
+_expect(_nature(of='z') == char);
+_expect(_nature(of="hi") == string);
+_expect(_nature(of=int) == _nature);
+_expect(_nature(of=_nature) == _nature);
+_expect(_nature(of=_Set) == _trait);
+_expect(_nature(of=fn(x) => x) == _lambda);
+_expect(_nature(of={a = 1}) == _record);
+_expect(_nature(of=has { a: int }) == _shape);
+_expect(42 ∈ _nature(of=42));
+
+// `_nature` implements `_Callable` directly and is pure and terminating.
+_expect(_is_pure(_nature));
+_expect(_is_terminating(_nature));
+_expect(_nature ∈ fn((of: _any) -> _nature));
+_expect(_nature ∉ fn((pos of: _any) -> _nature));
+
+let nat_call = _implementation(trait=_Callable, on=_nature);
+_expect(nat_call.param_space(_nature) == has { of: _any });
+_expect(nat_call.param_defaults(_nature) == _empty_record);
+_expect(nat_call.param_order(_nature) == []);
+_expect(nat_call.result_space(_nature, params=has { of: _any }) == _nature);
+_expect(nat_call.result_space(_nature, params={}) == {});
+_expect(nat_call.invoke(_nature, params={ of = 42 }) == int);

@@ -7,7 +7,7 @@ let o2 = _mint_origin();
 _expect(_origin ∈ _nature);
 _expect(o1 ∈ _origin);
 _expect(o2 ∈ _origin);
-_expect(_nature_of(o1) == _origin);
+_expect(_nature(of=o1) == _origin);
 _expect(o1 == o1);
 _expect(o1 != o2);
 _expect(1 ∉ _origin);
@@ -17,7 +17,7 @@ _expect(!_is_pure(_mint_origin));
 // 2. `_label`
 _expect(_label ∈ _nature);
 _expect(.red ∈ _label);
-_expect(_nature_of(.red) == _label);
+_expect(_nature(of=.red) == _label);
 _expect(.red == .red);
 _expect(.red != .green);
 _expect("red" ∉ _label);
@@ -64,7 +64,7 @@ _expect(Vec2(int) == Vec2(int));
 _expect(Vec2(int) != Vec2(char));
 let v1 = Vec2(int)(x = 1, y = 2);
 let v2 = Vec2(int)(x = 3, y = 4);
-_expect(_nature_of(v1) == _nature_of(v2));
+_expect(_nature(of=v1) == _nature(of=v2));
 
 let impure_vec2(pos T: _nature) => _make_struct(shape = _make_shape(fields = { x = T, y = T }));
 _expect(!_is_pure(impure_vec2));

@@ -2,6 +2,9 @@ use super::*;
 
 /// Conservative termination check (`_is_terminating`).
 pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
+    if matches!(v, Value::Nature(Nature::Nature)) {
+        return true;
+    }
     let Value::Computation(comp) = v else {
         return false;
     };

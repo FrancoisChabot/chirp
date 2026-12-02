@@ -12,6 +12,8 @@ use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, Span, StdIo
 
 mod test_cmd;
 
+const LLM_GUIDE: &str = include_str!("../docs/llm_guide.md");
+
 struct CliArgs {
     file: Option<PathBuf>,
     eval_expr: Option<String>,
@@ -50,6 +52,10 @@ fn parse_args() -> Result<CliArgs, String> {
             }
             "-h" | "--help" => {
                 print_usage();
+                process::exit(0);
+            }
+            "--llm-man" => {
+                print!("{LLM_GUIDE}");
                 process::exit(0);
             }
             "--tokens" => out.dump_tokens = true,
@@ -139,6 +145,7 @@ fn print_usage() {
          \x20 --boot-dir <path>      Override bootstrap directory\n\
          \x20 --proof-budget <n>     Set optional proof budget\n\
          \x20 --max-depth <n>        Set maximum call depth\n\
+         \x20 --llm-man              Print condensed LLM reference manual and exit\n\
          \x20 -h, --help             Show this help message"
     );
 }

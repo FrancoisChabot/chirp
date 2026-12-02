@@ -37,18 +37,18 @@ let pub _same = _import(key="values.same", format="__chirp_boot");
 
 // ------------------ Natures ------------------ //
 
-// Get the nature of a value
-// - Natures implement the _Set trait such that all of their values belong to them.
-let pub _nature_of = _import(key="natures.nature_of", format="__chirp_boot");
+// Private bootstrap helper for obtaining the nature of a value before `_nature` is bound.
+// Public code calls `_nature(of=v)`.
+let nature_of = _import(key="natures.nature_of", format="__chirp_boot");
 
 // Lock down base natures/values
-let pub final int = _nature_of(1);
-let pub final char = _nature_of('a');
-let pub final string = _nature_of("");
+let pub final int = nature_of(1);
+let pub final char = nature_of('a');
+let pub final string = nature_of("");
 
-let pub final true = _same(left=0, right=0);
-let pub final false = _same(left=0, right=1);
-let pub final bool = _nature_of(true);
+let pub final true = _same(0, 0);
+let pub final false = _same(0, 1);
+let pub final bool = nature_of(true);
 
 // Creates a new nature with n distinct values and returns a struct with two members:
 // nature: _nature
@@ -85,13 +85,15 @@ let pub _implements = _import(key="traits.implements", format="__chirp_boot");
 let pub _implementation = _import(key="traits.implementation", format="__chirp_boot");
 
 // ------------------ Fundamental values ------------------ //
-let pub final _nature = _nature_of(bool);
-let pub final _record = _nature_of({a=1});
+// Calling `_nature(of=v)` returns the intrinsic nature of `v`.
+// Natures implement the `_Set` trait such that all of their values belong to them.
+let pub final _nature = nature_of(bool);
+let pub final _record = _nature(of={a=1});
 let pub final _empty_record = _import(key="values.empty_record", format="__chirp_boot");
-let pub final _shape = _nature_of(has {});
+let pub final _shape = _nature(of=has {});
 let pub final _origin = _import(key="natures.origin", format="__chirp_boot");
 let pub _mint_origin = _import(key="origins.mint", format="__chirp_boot");
-let pub final _label = _nature_of(.a);
+let pub final _label = _nature(of=.a);
 
 let pub _struct_nature = {v: _nature | _nature_kind(v) == _NatureKind.structure};
 
@@ -103,7 +105,7 @@ let pub _make_enum = _import(key="natures.make_enum", format="__chirp_boot");
 // ------------------ Computation, part 1 ------------------ //
 
 // The core computation primitive.
-let pub final _lambda = _nature_of(fn(args) => true);
+let pub final _lambda = _nature(of=fn(args) => true);
 
 // Invoke a lambda with an argument belonging to its parameter space, preserving its completion behavior.
 let pub _invoke = _import(key="compute.invoke", format="__chirp_boot");
@@ -134,14 +136,14 @@ let predicates = _import(key="compute.predicates", format="__chirp_boot");
 // Intrinsic universal set and set/trait/callable foundations.
 let pub final _any = _import(key="sets.any", format="__chirp_boot");
 let pub final _Set = _import(key="traits.set", format="__chirp_boot");
-let pub final _trait = _nature_of(_Set);
+let pub final _trait = _nature(of=_Set);
 let pub final _Callable = _import(key="traits.callable", format="__chirp_boot");
 
 // Signature constructors and signature nature.
 let pub _make_signature = _import(key="compute.make_signature", format="__chirp_boot");
 let pub _make_dependent_signature = _import(key="compute.make_dependent_signature", format="__chirp_boot");
 let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
-let pub final _signature = _nature_of(fn(()));
+let pub final _signature = _nature(of=fn(()));
 
 // ------------------ Order protocol ------------------ //
 

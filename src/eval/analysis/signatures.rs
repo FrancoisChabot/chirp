@@ -20,7 +20,7 @@ pub fn check_signature_belongs(
 
     // 2. Check parameter space and defaults compatibility.
     if let Value::Nature(n) = candidate {
-        if !n.is_struct() {
+        if !n.is_struct() && !matches!(n, Nature::Nature) {
             return Ok(false);
         }
     }

@@ -290,13 +290,7 @@ impl Evaluator {
                 "_same",
                 crate::model::NativeId::ValuesSame,
                 two_any("left", "right"),
-                vec![],
-            ),
-            (
-                "_nature_of",
-                crate::model::NativeId::NaturesNatureOf,
-                one_any("v"),
-                vec!["v".to_string()],
+                vec!["left".to_string(), "right".to_string()],
             ),
             (
                 "_is_enumerable",
@@ -331,13 +325,13 @@ impl Evaluator {
             (
                 "_implements",
                 crate::model::NativeId::TraitsImplements,
-                two_any("trait", "nature"),
+                two_any("trait", "on"),
                 vec![],
             ),
             (
                 "_implementation",
                 crate::model::NativeId::TraitsImplementation,
-                two_any("trait", "nature"),
+                two_any("trait", "on"),
                 vec![],
             ),
             (

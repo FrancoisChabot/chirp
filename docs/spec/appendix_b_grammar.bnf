@@ -6,7 +6,6 @@
 <lvalue> ::= IDENT | <lvalue> "." IDENT | <lvalue> "[" <expression> "]"
 <compound-op> ::= "+=" | "-=" | "*=" | "/=" | "%="
 <action> ::= <declaration> | <impl-statement> | <lvalue> "=" <expression> | <lvalue> <compound-op> <expression>
-           | "break" | "continue"
            | <statement-block> | <loop-statement> | <action-if> | <statement-match>
 
 <arrow-value-body>     ::= "=>" <expression>
@@ -37,12 +36,16 @@
                                | <loop-statement> | <brace-ended-if>
                                | <brace-ended-named-function> | <impl-statement>
 
-<value-block> ::= "do" "{" <entries> <expression> "}"
-<statement-block> ::= "do" "{" <entries> "}"
+<opt-label> ::= ε | LABEL
+<opt-do-constraint> ::= ε | ":" <disjunction>
+<value-block> ::= "do" <opt-label> <opt-do-constraint> "{" <entries> <expression> "}"
+                | "do" <opt-label> ":" <disjunction> "{" <entries> "}"
+                | "do" LABEL "{" <entries> "}"
+<statement-block> ::= "do" <opt-label> "{" <entries> "}"
 <if-head> ::= "if" "(" <expression> ")"
-<loop-head> ::= "while" "(" <expression> ")"
-              | "for" "(" IDENT "in" <expression> ")"
-              | "for" "(" IDENT "∈" <expression> ")"
+<loop-head> ::= "while" <opt-label> "(" <expression> ")"
+              | "for" <opt-label> "(" IDENT "in" <expression> ")"
+              | "for" <opt-label> "(" IDENT "∈" <expression> ")"
 
 <declaration> ::= "let" <immut-modifiers> IDENT <constraint> "=" <expression>
                 | "let" "mut" IDENT ":" <expression> "=" <expression>
@@ -70,7 +73,10 @@
 <value-arm> ::= <match-selector> "=>" <expression>
 <action-arm> ::= <match-selector> "=>" <action>
 
-<expression> ::= <disjunction> | <arrow-lambda-literal>
+<expression> ::= <disjunction> | <arrow-lambda-literal> | <jump-expression>
+<jump-expression> ::= "return" | "return" <expression>
+                    | "break" | "break" LABEL | "break" LABEL <expression>
+                    | "continue" | "continue" LABEL
 <disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
 <comparison> ::= <pipe> | <pipe> <comparison-op> <pipe>

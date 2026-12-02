@@ -17,6 +17,7 @@ Read the longest matching token at each position. For example, `0..=255` has thr
 - Use the Unicode 18.0 tables for both identifier properties.
 - Name lookup and comparisons of identifiers, field names, labels, and keyword spellings use the original code point sequences, case-sensitively and without normalization. For example, `é` and `e` followed by U+0301 can name distinct bindings.
 - Ordinary modules may use identifiers beginning with an underscore. Only the interpreter and bootstrap may define them.
+- A control label (`LABEL`) consists of `#` followed immediately by an identifier (an optional `_`, one `XID_Start`, and zero or more `XID_Continue`). Labels beginning with `#_` are reserved and MUST NOT be used in ordinary modules.
 
 Scan the entire word before classifying it. The following spellings have grammatical roles when they form a complete word.
 

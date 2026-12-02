@@ -94,11 +94,9 @@ pub(super) fn invoke_native(
             let Value::Nature(n) = nat else {
                 return Err(eval.trap_error("expected a nature", span));
             };
-            if !n.is_struct() {
+            if !n.is_struct() && !matches!(n, Nature::Nature) {
                 return Err(eval.trap_error(
-                    format!(
-                        "nature {n} is not a struct-definition and has no constructor result space"
-                    ),
+                    format!("nature {n} is not callable and has no result space"),
                     span,
                 ));
             }
@@ -607,7 +605,7 @@ pub(super) fn invoke_native(
 
         NativeId::TraitsImplements => {
             let tr_val = rec.0.get("trait").unwrap();
-            let nat_val = rec.0.get("nature").unwrap();
+            let nat_val = rec.0.get("on").unwrap();
             let Value::Trait(tr) = tr_val else {
                 return Err(eval.trap_error(
                     format!(
@@ -619,10 +617,7 @@ pub(super) fn invoke_native(
             };
             let Value::Nature(nat) = nat_val else {
                 return Err(eval.trap_error(
-                    format!(
-                        "`_implements` `nature` must be a nature, got {}",
-                        nat_val.nature()
-                    ),
+                    format!("`_implements` `on` must be a nature, got {}", nat_val.nature()),
                     span,
                 ));
             };
@@ -635,7 +630,7 @@ pub(super) fn invoke_native(
 
         NativeId::TraitsImplementation => {
             let tr_val = rec.0.get("trait").unwrap();
-            let nat_val = rec.0.get("nature").unwrap();
+            let nat_val = rec.0.get("on").unwrap();
             let Value::Trait(tr) = tr_val else {
                 return Err(eval.trap_error(
                     format!(
@@ -648,7 +643,7 @@ pub(super) fn invoke_native(
             let Value::Nature(nat) = nat_val else {
                 return Err(eval.trap_error(
                     format!(
-                        "`_implementation` `nature` must be a nature, got {}",
+                        "`_implementation` `on` must be a nature, got {}",
                         nat_val.nature()
                     ),
                     span,

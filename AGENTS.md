@@ -4,9 +4,7 @@
 
 Before making changes or answering questions about the Chirp specification, design, or bootstrap:
 
-1. **Always read [docs/spec/00_introduction.md](docs/spec/00_introduction.md)** first. It establishes the layered specification structure (Dynamic Chirp vs. Static Chirp), normativity rules, and core terminology (**error**, **panic**, **obligation**).
-2. **Read [docs/guide/quick_intro.md](docs/guide/quick_intro.md)** for high-level context and language intuition ("sets all the way down", syntax, and idioms). Keep in mind that `quick_intro.md` is an informal guide and may be slightly behind the normative spec files in `docs/spec/`.
-3. When working on bootstrap or protocol semantics, check [lib/chirp/boot/00_fundamental.chirp](lib/chirp/boot/00_fundamental.chirp).
+1. **Read the [LLM Guide](docs/llm_guide.md)** and/or the human-facing [user guide](docs/guide/README.md). Keep in mind that both are informal guides and the normative source of truth is `docs/spec/`.
 
 ## Core Terminology & Principles
 

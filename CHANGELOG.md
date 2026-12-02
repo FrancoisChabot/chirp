@@ -32,6 +32,7 @@ This is the initial reference release. Not everything will be listed in the chan
 - `chirp <file>` and `chirp -e <code>` execute Chirp programs (with `--tokens` and `--ast-dump` for inspection).
 - `chirp fmt <file>... | - | -e <code>` converts transient ASCII fallbacks into their corresponding Unicode operators.
 - `chirp test [<path>...]` runs Chirp test files.
+- `chirp --llm-man` prints a condensed, version-locked LLM reference manual.
 
 ## Standard Library
 - `std/io`

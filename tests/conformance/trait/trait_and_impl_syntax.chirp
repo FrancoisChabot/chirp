@@ -4,7 +4,7 @@ let OtherMarker = trait(Self) {};
 _expect(Marker != OtherMarker);
 _expect(Marker ∈ _Set);
 _expect(Marker ∈ _Indexable);
-_expect(_nature_of(Marker) == _trait);
+_expect(_nature(of=Marker) == _trait);
 
 // Parameterized trait capturing an outer binding by value
 let make_bounded_trait(pos limit: int) => trait(Self) {

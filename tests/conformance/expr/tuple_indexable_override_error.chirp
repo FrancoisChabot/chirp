@@ -1,4 +1,4 @@
-let tup_nat = _nature_of([1]);
+let tup_nat = _nature(of=[1]);
 _implement(
     trait=_Indexable,
     on=tup_nat,

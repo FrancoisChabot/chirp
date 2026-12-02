@@ -2,19 +2,30 @@
 
 ## Bootstrap scope and registration
 
-Trace startup from the privileged `__chirp_boot` import format through protocol registration. Cover reserved definitions, private bootstrap bindings, and public globals.
+At startup, the interpreter initializes a privileged bootstrap scope in which `_import` is the sole pre-bound identifier, and executes the ordered bootstrap modules (`lib/chirp/boot/*.chirp`). Within bootstrap code:
+
+- `_import(key=..., format="__chirp_boot")` resolves built-in native intrinsics; ordinary modules MUST NOT use format `"__chirp_boot"`.
+- Bootstrap code MAY define `_`-prefixed identifiers; ordinary modules MAY reference them and MUST NOT define them.
+- `system.register` binds protocol traits constructed in Chirp (such as `_Orderable`, `_Dereferenceable`, `_Indexable`, `_Cursor`, `_Enumerable`, and the arithmetic traits) into the interpreter's runtime dispatch table.
+- Top-level `let pub` bindings become visible in the initial global scope of every ordinary module (`let pub final` bindings cannot be shadowed in any module); private top-level bindings remain local to bootstrap scope.
 
 ## Values, natures, and traits
 
-Cover sameness, the empty *record* binding (`_empty_record`, `values.empty_record`), the *origin nature* (`_origin`, `natures.origin`) and origin minting (`_mint_origin`, `origins.mint`), the *label nature* (`_label`, `_nature_of(.a)`), constructive definition factories (`_make_shape`, `shapes.make`; `_make_struct`, `natures.make_struct`; `_make_enum`, `natures.make_enum`; `_make_trait`, `traits.make`, accepting an optional `origin`), nature queries, finite nature creation, and the primitives for registering implementations, excluding `(trait, nature)` pairs (`_exclude`, `traits.exclude`, `has { trait: _trait, on: _nature }`), sealing traits, and retrieving implementations.
+The bootstrap exposes the core value, nature, origin, and trait primitives:
+
+- **Sameness and core values**: `_same` (`values.same`, `pos left`, `pos right`) dispatches the built-in sameness trait; `_empty_record` (`values.empty_record`) is the empty *record*.
+- **Core natures and origins**: `_nature` (the *nature* of *natures*, itself callable as `_nature(of=v)` to obtain the intrinsic *nature* of `v`), `_record` (`_nature(of={a=1})`), `_shape` (`_nature(of=has {})`), `_label` (`_nature(of=.a)`), `_origin` (`natures.origin`), `_mint_origin` (`origins.mint`), `_mint_finite` (`natures.mint_finite`, creating a fresh finite nature with `n ≥ 0` distinct values), `_NatureKind` (`natures.kind_enum`), `_nature_kind` (`natures.kind`), and `_struct_nature` (`{ v: _nature | _nature_kind(v) == _NatureKind.structure }`).
+- **Constructive definition factories**: `_make_shape` (`shapes.make`), `_make_struct` (`natures.make_struct`), `_make_enum` (`natures.make_enum`), and `_make_trait` (`traits.make`, accepting an optional `origin`).
+- **Trait registry operations**: `_trait` (`_nature(of=_Set)`), `_interface_of` (`traits.interface`), `_implement` (`traits.implement`, `has { trait: _trait, on: _nature, impl: _any }`), `_exclude` (`traits.exclude`, `has { trait: _trait, on: _nature }`), `_seal_trait` (`traits.seal`), `_implements` (`traits.implements`, `has { trait: _trait, on: _nature }`), and `_implementation` (`traits.implementation`, `has { trait: _trait, on: _nature }`).
 
 ## Membership and set queries
 
-Expose the intrinsic *the any set* (`_any`, `sets.any`) and *set trait* (`_Set`, `traits.set`), whose built-in implementations already cover all built-in set natures, `_nature`, `_trait`, and `_any`. Cover the empty set, natures and traits as sets, and user-defined `_Set` implementations. The initial environment provides no implicit `_Set` implementation for integers, characters, strings, booleans, or enum values.
+The bootstrap exposes the intrinsic *the any set* (`_any`, `sets.any`) and the *set trait* (`_Set`, `traits.set`), whose fixed built-in implementations cover all built-in set *natures*, `_nature`, `_trait`, and `_any`. User-defined *natures* MAY implement `_Set` via `_implement` or `impl`. The initial environment provides no implicit `_Set` implementation for `int`, `char`, `string`, `bool`, or *enum-values*.
 
 ## Enumeration, order, and comparison
 
-Cover possible-nature queries and how registering `_Orderable` (`traits.orderable`) connects ordering comparisons (`<`, `≤`, `>`, `≥`) and two-bound or one-bound ranges (`..`, `..=`, prefix `<`, `≤`, `>`, `≥`) to each implementing nature's `le` predicate (with built-in implementations for `int`, `char`, and `string`). For any *struct-definition* `S` (including recursive ones), `_natures_in_set(S)` is `{S}`. For a *recursive set* `V` resolving to `T`, `_natures_in_set(V)` may traverse positive set constructors while tracking visited *recursive sets* (contributing `{}` on an already-visited positive self-edge, and `_nature` on `~` or upon reaching an analysis bound).
+- `_natures_in_set` (`sets.natures_in_set`) returns a *set* of *natures* (always a *subset* of `_nature`) containing every intrinsic *nature* whose *values* may *belong* to its argument *set*; it may overestimate. For any *struct-definition* `S` (including recursive ones), `_natures_in_set(S)` is `{S}`. For a *recursive set* `V` resolving to `T`, `_natures_in_set(V)` may traverse positive set constructors while tracking visited *recursive sets* (contributing `{}` on an already-visited positive self-edge, and `_nature` on `~` or upon reaching an analysis bound).
+- `_Orderable` (registered as `traits.orderable`) connects binary ordering comparisons (`<`, `≤`, `>`, `≥`) and one- or two-bound ranges (`..`, `..=`, prefix `<`, `≤`, `>`, `≥`) to each implementing *nature*'s `le` *predicate*. The bootstrap registers built-in `_Orderable` implementations for `int`, `char`, and `string`.
 
 ### Enumeration protocol
 
@@ -52,9 +63,15 @@ A predicate set over an enumerable domain filters that domain in its traversal o
 
 The built-in enumerable and cursor implementations are fixed. Select the enumerated-set order when starting traversal and retain it for that cursor, including if the body later registers an ordering.
 
-## Dereference, indexing, and standard string iterators
+## Dereference, indexing, and standard modules
 
-Expose `_Dereferenceable` (`traits.dereferenceable`) and `_Indexable` (`traits.indexable`, with built-in implementations for `string`, `_seq`, and `_trait`), `_seq` (`natures.seq`), `_seq_len` (`seq.len`), `_seq_of` (`seq.of`), `belongs_range` over *dereference sets*, and `std/string` read-only iterators (`Iter`, `begin`, `end`, `next`, `advance`, `len`, `char_at`, `has_prefix_at`, `slice_range`, implementing `_Dereferenceable`, `_Indexable`, `_Orderable`, and `_Add`).
+The bootstrap exposes `_Dereferenceable` (registered as `traits.dereferenceable`), `_Indexable` (registered as `traits.indexable`, with built-in implementations for `string`, `_seq`, and `_trait`), `_seq` (`natures.seq`), `_seq_len` (`seq.len`), and `_seq_of` (`seq.of`).
+
+Standard library modules imported via `_import("std/...")` build on these primitives:
+
+- `std/string` provides `len`, `char_at`, `Iter`, `begin`, `end`, `next`, `advance`, `has_prefix_at`, `slice_range` (with `Iter` implementing `_Dereferenceable`, `_Indexable`, `_Orderable`, and `_Add`), and lazy `_Enumerable` splitters `lines` and `split`.
+- `std/io` provides `stdout`, `stderr`, `IoError`, `print`, `write`, `read_line`, `read_stdin`, and `read_file` (returning `string ∪ IoError`).
+- `std/sys` provides `args` and `exit`.
 
 ## Range and nature inspection
 
@@ -84,11 +101,15 @@ In `std/string`, `slice_range` accepts a range with an inclusive lower endpoint 
 
 ## Arithmetic protocols
 
-Cover `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div` (`traits.div`), `_Rem` (`traits.rem`), and `_Neg` (`traits.neg`), their `rhs_domain` and pure callable invariants, and the standard exact-integer implementations registered for `int` (with `rhs_domain = int \ {0}` and truncation toward zero for `_Div` and `_Rem`, and `result_space` preserving tight range bounds).
+The bootstrap defines and registers `_Add` (`traits.add`), `_Sub` (`traits.sub`), `_Mul` (`traits.mul`), `_Div` (`traits.div`), `_Rem` (`traits.rem`), and `_Neg` (`traits.neg`):
+
+- Each binary arithmetic trait interface requires `rhs_domain: _Set` and a *pure* *callable* (`add`, `sub`, `mul`, `div`, or `rem`) satisfying `fn((pos self: Self, pos rhs: rhs_domain) -> _any)`.
+- `_Neg` requires a *pure* *callable* `neg` satisfying `fn((pos self: Self) -> _any)`.
+- Built-in exact-integer implementations are registered for `int`: `_Add`, `_Sub`, and `_Mul` use `rhs_domain = int`; `_Div` and `_Rem` use `rhs_domain = int \ {0}` with truncation toward zero; and each operation's `result_space` preserves tight range bounds where available.
 
 ## Callables, signatures, and constructors
 
-Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose built-in implementations cover `_lambda` and `_nature` constructors, alongside its parameter space, parameter defaults, result space, and invocation operations. Expose the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with the *signature nature* `_signature` (`_nature_of(fn(()))`). Expose `_panic` (`compute.panic`, `has { message: string }` with default `"explicit panic"`) as a *pure*, terminating *value producer* with empty *value-range* `{}` that raises a **panic** with the supplied message.
+The bootstrap exposes `_lambda` (`_nature(of=fn(args) => true)`), `_invoke` (`compute.invoke`), `_promise` (`compute.promise`), and the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose fixed built-in implementations cover `_lambda` and `_nature` (`param_space`, `param_defaults`, `param_order`, `result_space`, and `invoke`). Under `_Callable` on `_nature`, *struct-definitions* act as their value constructors, and `_nature` itself is callable with `param_space = has { of: _any }`, `param_defaults = _empty_record`, `param_order = []`, and `result_space = _nature`; invoking `_nature(of=v)` is *pure* and *terminating* and yields the intrinsic *nature* of `v`. Other non-struct built-in *natures* are not callable (invoking them is an **error**). The bootstrap also exposes the *signature* constructors `_make_signature` (`compute.make_signature`, `has { input: _shape, result: _Set }`) and `_make_procedure_signature` (`compute.make_procedure_signature`, `has { input: _shape }`) without parameter defaults, together with `_signature` (`_nature(of=fn(()))`). `_panic` (`compute.panic`, `has { message: string }` with default `"explicit panic"`) is a *pure*, terminating *value producer* with empty *value-range* `{}` that raises a **panic** with the supplied message.
 
 ### Dependent signature constructor
 
@@ -102,4 +123,9 @@ Expose the intrinsic *callable trait* (`_Callable`, `traits.callable`), whose bu
 
 ## Predefined constraints and predicates
 
-Identify the scalar natures, signed and unsigned integer ranges, and callable purity and termination queries exposed by the bootstrap.
+- **Scalar and boolean globals** (`let pub final`): `int`, `char`, `string`, `bool`, `true`, and `false`.
+- **Fixed-width integer ranges** (`let pub final`):
+  - Signed: `i8` (`-128..=127`), `i16` (`-32768..=32767`), `i32` (`-2147483648..=2147483647`), `i64` (`-9223372036854775808..=9223372036854775807`).
+  - Unsigned: `u8` (`0..=255`), `u16` (`0..=65535`), `u32` (`0..=4294967295`), `u64` (`0..=18446744073709551615`).
+- **Callable property queries**: `_is_pure` (`compute.is_pure`), `_is_terminating` (`compute.is_terminating`), and the predicate set `_pure_fn` (`{ v | _is_pure(v) }`).
+- **Test directives** (`let pub final`): `_expect`, `_expect_stdout`, `_expect_stderr`, `_expect_exit`, `_expect_test_failure`, `_expect_warning`, `_inject_stdin`, and `_replace_args`. Outside `--test` mode, each directive still validates its argument against its *parameter space* and completes normally without a *value*.

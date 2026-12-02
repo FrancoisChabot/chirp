@@ -5,9 +5,24 @@ Chirp is a set-theoretic programming language built on two ideas.
 - A value has one immutable *nature*. A *constraint* is a set of values that a binding or parameter can accept, or that an expression can yield.
 - Being a set is a trait.
 
-Constraints on variables are ordinary expressions that yield sets. A function parameter can use `int`, the range `-128..=127`, or a set of values that have a `position` member of nature `vec3` and no `private` member. And since they are ordinary expressions, those are also all tests you can do in an `if()` or a `match()`.
+Constraints on variables and arguments are ordinary expressions that yield sets. A function parameter can use `int`, the range `-128..=127`, or a set of values that have a `position` member of nature `vec3` and no `private` member. And since they are ordinary expressions, those are also all tests you can do in an `if()` or a `match()`.
 
-Just like in TypeScript, while a value can satisfy any number of constraint sets, that never alters the value in any way. `let v : 0..10 ∪ bool = 3;` doesn't create a new *kind* of value, the value within is still just a 3.
+I will now attempt to demonstrate why I think that's pretty cool.
+
+```chirp
+let colors = enum {red, green, blue};
+let color_name(v: colors) => match (v) {
+  .red   => "red",
+  .green => "green",
+  .blue  => "blue",
+};
+```
+That might not look like much but here's the thing: There's nothing special about `.red`, `.green` or `.blue`. They aren't magic contextual things that work when you match on an enum. They are just "The set of values with that label". So you can use them as a set *anywhere*.
+
+```chirp
+let not_green = colors \ .green; 
+if (get_color() ∈ not_green) { io.print("it might as well be brown"); }
+```
 
 How does that make sense in a language that is meant to be compiled? The trick is that the compiler will first and foremost be an interpreter. It reads and *runs* the code provided to it much like a Python interpreter. After this the environment is frozen and a subset of it can be emitted to machine code. Staging and runtime code use the same language.
 
@@ -16,15 +31,20 @@ How does that make sense in a language that is meant to be compiled? The trick i
 - The fundamental data model is looking good for the most part.
   - Messing with memory and FFI are not part of it yet.
 - The baseline syntax is pretty solid.
-  - The [proposal index](docs/proposals/README.md) tracks open proposals by release target.
+  - The [proposals](docs/proposals/) can give you an idea of what's next.
 - The Rust interpreter *works* for the current spec of Dynamic Chirp (effectively the staging environment). We'll try to keep them 1-to-1 aligned from now on.
 - Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
-- The stdlib is currently non-existent.
-- Work on Static Chirp (the subset of Dynamic Chirp that is elligible for machine code emmision) is intentionally delayed until we are happy with Dynamic Chirp.
+- The stdlib is bare-bones and is currently being gradually populated by what we need next.
+  - A proper API pass will happen once the language settles a bit.
+- Work on Static Chirp (the subset of Dynamic Chirp that is eligible for machine code emission) is intentionally delayed until we are happy with Dynamic Chirp.
 
 ## Examples
 
+Here's another example. For more, go check out the [examples](examples/) directory.
+
 ```chirp
+let io = _import("std/io");
+
 let fizz = { x: int | x % 3 == 0 };
 let buzz = { x: int | x % 5 == 0 };
 
@@ -35,56 +55,32 @@ for (v ∈ 1..=100) {
         buzz        => "buzz",
         _any        => v
     };
-    _print(out);
+    io.print(out);
 }
 ```
 
-Set algebra works anywhere a constraint does:
-
-```chirp
-let nonzero  = int ∩ !=0;   // !=0 is "the set of all values not equal to 0:
-let safe_div(num: int, den: nonzero) => num / den;
-```
-
-Function signatures support preconditions, using the same syntax (mechanism, actually!) as predicate sets:
-
-```chirp
-let clamp(min: int, val: int, max: int | min <= max)
-    if (val < min) { min } else if (val > max) { max } else { val }
-```
-
-Shapes are sets of member requirements that work across plain records and unrelated structs:
-
-```chirp
-let named  = has { name: string };
-let person = struct { name: string, email: string };
-let pet    = struct { name: string, species: string };
-
-let joe   = person(name = "Joe", email = "joe@example.com");
-let polly = pet(name = "Polly", species = "Derpatiel");
-
-{ name = "Joe", age = 34 } ∈ named;  // true
-joe ∈ named;                         // true
-
-let greet(who: named) => _print(who.name);
-greet(who=joe);
-greet(who=polly);
-
-let that_thing_i_said_earlier = has { position: vec3 } \ has { private: _any };
-```
-
-## Building & Testing
-
-Build the Dynamic Chirp interpreter and run all Rust unit tests plus the end-to-end `.chirp` [conformance suite](tests/conformance/README.md):
+## Building
 
 ```bash
-cargo test
+cargo build -r
 ```
 
-You can also invoke the parallel conformance runner directly against a built binary:
+## Running
+
+Simply pass an entrypoint script to the interpreter.
 
 ```bash
-python3 scripts/test_conformance.py -j auto target/debug/chirp
+./target/release/chirp examples/01_fizzbuzz.chirp
 ```
 
-Curious? Read the [motivation](docs/motivation.md), start with the [quick intro](docs/guide/quick_intro.md), or browse the [specification](docs/spec/00_introduction.md).
+## Getting started
+
+If you are still scratching your head about what the idea behind Chirp is, go check out [motivation](docs/motivation.md).
+
+If you want to see code, go check out the [examples](docs/examples/README.md)
+
+If you want to learn chirp, the [guide](docs/guide/README.md) is short and to the point.
+
+## Note for coding agents
+
+`chirp --llm-man` will give you a condensed guide to load in a context window and hit the ground running. This will always be in-sync with what how that version of the interpreter is compiled with. 

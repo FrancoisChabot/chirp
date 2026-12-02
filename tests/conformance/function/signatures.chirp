@@ -42,4 +42,4 @@ _expect(_make_procedure_signature(input=req, order=[.x]) == fn((pos x: int)));
 _expect(_make_signature(input=req, result=int) == fn((x: int) -> int));
 _expect(_make_signature(input=req, order=[.x], result=int) == fn((pos x: int) -> int));
 _expect(_make_procedure_signature(input=req) != _make_signature(input=req, result=_any));
-_expect(_nature_of(fn(())) == _signature);
+_expect(_nature(of=fn(())) == _signature);

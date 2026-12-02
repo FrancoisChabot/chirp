@@ -58,7 +58,7 @@ _expect(bounded ∈ fn((pos v: _any) -> u8));
 let tighter(v: u8): int => v;
 _expect(tighter ∈ fn((v: u8) -> u8));
 
-let callable_impl = _implementation(trait=_Callable, nature=_lambda);
+let callable_impl = _implementation(trait=_Callable, on=_lambda);
 let rs_bounded = callable_impl.result_space(self=bounded, params=has { v: _any });
 _expect((fn(x: u8) => 0) ∈ fn((x: rs_bounded) -> int));
 let rs_tighter = callable_impl.result_space(self=tighter, params=has { v: u8 });

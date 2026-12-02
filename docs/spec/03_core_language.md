@@ -2,7 +2,13 @@
 
 ## Source text and tokens
 
-Cover UTF-8, comments, Unicode identifiers, reserved names, literals, and ASCII spellings of operators.
+Lexical rules are defined normatively in [Appendix A](appendix_a_lexical.md). In summary:
+
+- A Chirp module MUST be valid UTF-8. Line comments begin with `//` and extend to the next line ending or end of file.
+- Identifiers consist of an optional leading `_`, one Unicode `XID_Start` code point, and zero or more `XID_Continue` code points (Unicode 18.0), compared case-sensitively without normalization. Ordinary modules MAY reference `_`-prefixed identifiers and MUST NOT define them.
+- Control labels have the form `#name`, where `name` follows identifier rules; `#_`-prefixed labels are reserved and MUST NOT be written in ordinary modules.
+- Literals comprise arbitrary-precision decimal integers, single-scalar character literals (`'a'`), and UTF-8 string literals (`"..."`), with `\n`, `\r`, `\t`, `\\`, `\'`, `\"`, `\0`, and `\u{H...}` escapes.
+- The lexer maps the transient ASCII operator spellings `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`), `<=` (`≤`), and `>=` (`≥`) to their corresponding operator tokens before parsing.
 
 ## Scalar and string natures
 
@@ -25,12 +31,15 @@ The core language provides three additional built-in *natures*:
 
 ## Statements, expressions, and blocks
 
-Cover operator precedence, statement terminators, and how the final expression of a `do { ... }` block or direct `{ ... }` *control body* supplies its value.
+Expression grammar and operator precedence are specified in [Appendix B](appendix_b_grammar.bnf). From tightest to loosest binding, operators group as: postfix (`.f`, `[i]`, `(...)`), prefix (`~`, `!`, `-`, `@`, `*`, and prefix comparisons `==`, `!=`, `<`, `≤`, `>`, `≥`), multiplicative (`*`, `/`, `%`), additive (`+`, `-`), two-bound ranges (`..`, `..=`), intersection (`∩`), union and difference (`∪`, `\`), pipe (`|>`), binary comparisons (`==`, `!=`, `∈`, `∉`, `<`, `≤`, `>`, `≥`), logical conjunction (`&&`), logical disjunction (`||`), and unparenthesized arrow lambdas and jump expressions (`return`, `break`, `continue`).
 
 - A *control body* is either a direct block `{ ... }` (with the same block and tail-expression rules as `do { ... }`) or a nested control-flow construct (`if`, `while`, `for`, `match`, or `do`). Every *control body* ends at a closing `}`. Standalone blocks in statement or expression position still require `do { ... }`; bare `{ ... }` is a braced *set* or *record* literal in expression position and never a standalone statement block in a statement list.
+- A standalone `do` block MAY carry a control label `#label` and/or a result *constraint* `: C` (`do [#label] [: C] { ... }`), where `C` is parsed as `<disjunction>`:
+  - When `: C` is present, `C` is evaluated once in the surrounding scope before entering the block and MUST yield a *set*. Every normal completion of the block (via a tail expression or a `break #label expr` targeting this block) MUST supply a *value* *belonging* to `C`; falling through without a *value* is an **error**. Exiting the block via `return` or a `break`/`continue` targeting an outer construct bypasses `: C`.
+  - A `do` block is a value-form expression if it has a tail expression, has an explicit `: C` constraint, or carries a `#label` targeted by a value-carrying `break #label expr` within its body; otherwise it is a statement block.
 - An *arrow body* has the form `=> statement`, introducing a single statement (which may be an expression) and extending as far right as its enclosing delimiter allows.
 - The enclosing construct determines whether a body is evaluated in a value or statement context, propagating that context to its branches, arms, or trailing expression. In a statement context, a block's trailing expression is evaluated in a statement context (so a trailing call MAY complete without a *value*, and any yielded *value* is discarded).
-- In a statement list, a statement `do { ... }` block (with no trailing expression), a statement `match { ... }` (with at least one action arm), any `while` or `for` loop, an `if` without `else`, an `if ... else ...` whose branches are both unambiguous statement bodies, or a `let` named function with a *control body* is a brace-ended statement and MAY omit its trailing semicolon. A syntactically value-form `do { ... }`, `match { ... }`, or `if ... else ...`—as well as an `if ... else ...` with at least one non-statement branch, any `let` value binding, or any arrow-bodied named function—MUST be followed by `;` as a non-tail entry.
+- In a statement list, a statement `do { ... }` block (with no trailing expression, no `: C`, and no targeted value-break), a statement `match { ... }` (with at least one action arm), any `while` or `for` loop, an `if` without `else`, an `if ... else ...` whose branches are both unambiguous statement bodies, an `impl ...` statement, or a `let` named function with a *control body* is a brace-ended statement and MAY omit its trailing semicolon. A syntactically value-form `do { ... }`, `match { ... }`, or `if ... else ...`—as well as an `if ... else ...` with at least one non-statement branch, any `let` value binding, or any arrow-bodied named function—MUST be followed by `;` as a non-tail entry.
 
 ### Boolean and arithmetic operators
 
@@ -123,15 +132,17 @@ A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) e
 
 ## Structs, enums, and definition sites
 
-Describe fixed slot constraints, whole-record predicate clauses, and defaults, record literals, member access, and enum symbols. Relate definition sites to origins in the data model.
-
-(N.B. Draft rules relocated from the data model's Shapes section, to be cleaned up:)
-
-- In a `has` or `struct` declaration, each field or slot constraint expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a set. Field and slot identifiers introduce no bindings in that surrounding scope. In a `struct` declaration, each present default expression is evaluated once in declaration order in the surrounding scope after all slot constraints have been evaluated.
-- A final `| predicate` clause attaches the whole-record predicate:
-  - It is a predicate that captures free outer bindings by value when the shape or struct-definition is created.
-  - Within it, each declared field or slot name binds the corresponding field or member of the candidate value, regardless of declaration order, shadowing outer names.
-  - The whole-record predicate has a stable origin at the declaration site and uses ordinary computation sameness.
+- A *record* literal `{ k1 = e1, ..., kn = en }` (which MAY include [callable entries](#callable-entries-in-record-literals)) evaluates its entry expressions in source order in value contexts; its keys MUST be pairwise distinct. An empty *record* is obtained from `_empty_record` (bare `{}` is the empty *enumerated set*).
+- Postfix member access `expr.field` evaluates `expr` in a value context:
+  - If `expr` yields a *record* or *struct-value*, `field` MUST name one of its fields or members, and `expr.field` yields that *value*.
+  - If `expr` yields an *enum-definition*, `field` MUST name one of its declared symbols, and `expr.field` yields the corresponding *enum-value*.
+  - If `expr` yields a *trait*, `expr.field` yields the [*trait dispatcher*](#value-dispatched-trait-invocation) for that *trait* and `field`.
+  - Any other receiver or missing field/symbol is an **error**.
+- In a `has` or `struct` declaration, each field or slot *constraint* expression is evaluated once, in declaration order, in the surrounding scope, and MUST yield a *set*. Field and slot identifiers MUST be pairwise distinct and introduce no bindings in that surrounding scope. In a `struct` declaration, each present default expression is evaluated once in declaration order in the surrounding scope after all slot *constraints* have been evaluated, and MUST yield a *value* *belonging* to its slot's *constraint*.
+- A final `| predicate` clause attaches the *whole-record predicate*:
+  - It is a *predicate* that captures free outer *bindings* by value when the *shape* or *struct-definition* is created.
+  - Within it, each declared field or slot name binds the corresponding field or member of the candidate *value*, regardless of declaration order, shadowing outer names.
+  - The *whole-record predicate* has a stable *origin* at the declaration site and uses ordinary *computation* *sameness*.
 - `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `fn((...) [-> R])` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
 
 ### Enums
@@ -152,9 +163,14 @@ signals.red == colors.red; // false
 
 ## Set expressions and operators
 
-Cover enumerations, comprehensions, ranges, shapes, set algebra, belonging, and comparisons. Distinguish the meanings of braces in set, record, shape, and struct forms.
+Braced forms in expression position are distinguished syntactically:
 
-The operand of complement (`~`), the operand of prefix dereference-set (`@`), both operands of union (`∪`), intersection (`∩`), and difference (`\`), the right operand of `∈` and `∉`, the selector of a reached `match` arm, and a constraint annotation must each yield a set. A non-set value in any of those positions is an error.
+- `{}` is the empty *enumerated set*, and `{ e1, ..., en }` evaluates `e1`, ..., `en` in source order in value contexts and yields the *enumerated set* of those *values*.
+- `{ x [: D] | p }` constructs a [*predicate set*](#predicate-sets).
+- `{ k1 = e1, ... }` (including callable entries) and `{ ...base, ... }` construct *records*.
+- Keyword-prefixed forms `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, `mutual { ... }`, and `do { ... }` construct *shapes*, *struct-definitions*, *enum-definitions*, *traits*, *recursive groups*, and standalone blocks respectively.
+
+The operand of complement (`~`), the operand of prefix dereference-set (`@`), both operands of union (`∪`), intersection (`∩`), and difference (`\`), the right operand of `∈` and `∉`, the selector of a reached `match` arm, and a constraint annotation MUST each yield a *set*. A non-*set* *value* in any of those positions is an **error**. Public set-comparison operators (`⊆`, `⊂`, and `_coextensive`) are omitted in v0.1.
 
 ### Belonging and non-belonging
 
@@ -289,11 +305,7 @@ let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
 
 ## Lambdas, calls, and signatures
 
-Cover capture by value, fixed parameter constraints, whole-record invariants, defaults, named arguments, single-argument calls, named function declarations (`let name(params) body`), lambda expressions (`fn(params) body`), and signature expressions (`fn((...) [-> R])`).
-
-(N.B. Draft rules relocated from the data model's Computations section, to be cleaned up:)
-
-- A lambda literal (`fn(...)`) or named function declaration (`let [pub] [final] name(...)`) accepts an optional inline result *constraint* `: R` after its parameter list, followed by either a *control body* or an *arrow body*.
+- A lambda literal (`fn(...)`) or named function declaration (`let [pub] [final] name(...)`) captures every free outer *binding* it references by value at creation time ([Computations](01_data_model.md#computations)) and accepts an optional inline result *constraint* `: R` after its parameter list, followed by either a *control body* or an *arrow body*.
 - A declaration `let [pub] [final] name(params) [: R] body` expands to `let [pub] [final] name = fn(params) [: R] body` at the declaration site, except that a named function declaration with a *control body* MAY omit its trailing semicolon in a statement list, whereas an arrow-bodied named function (or ordinary `let` binding) MUST end with `;`.
 - When `: R` is present, `R` is parsed as `<disjunction>` (excluding unparenthesized arrow-bodied lambdas anywhere inside it), so `: R` parses unambiguously before `=>` and before any *control body*.
 - Because a control-bodied lambda ends at its closing `}` while an arrow-bodied lambda extends as far right as its enclosing delimiter allows, following postfix and binary operators bind outside a control-bodied lambda (e.g. `fn(x) { x }(5)`) and inside an arrow-bodied lambda (e.g. `fn(x) => x(5)`). Parenthesize an arrow-bodied lambda to apply an outer operator (e.g. `(fn(x) => x)(5)`).
@@ -362,26 +374,17 @@ The binary pipe operator `lhs |> rhs` prepends a *value* as the first positional
 
 ```chirp
 let add(pos a: int, pos b: int): int => a + b;
-let advance(pos cur: int, count: int = 1): int => cur + count;
+let inc(pos x: int, step: int = 1): int => x + step;
+let square(pos x: int): int => x * x;
 let Box = struct { pos value: int };
 
-add(1, 2);                     // a=1, b=2
-add(1, a=0);                   // a=0, b=1
-add(b=2, a=1);                 // a=1, b=2
-1 |> add(2);                   // a=1, b=2
-10 |> advance(count=2);        // cur=10, count=2
+add(1, 2);                     // 3: a=1, b=2
+add(1, a=0);                   // 1: a=0, b=1
+add(b=2, a=1);                 // 3: a=1, b=2
+1 |> add(2);                   // 3: a=1, b=2
+5 |> inc |> square;            // 36: left-associative pipe chaining
+5 |> inc(step=2) == 7;         // true: `|>` binds tighter than `==`
 Box(42);                       // Box(value=42)
-```
-5 |> inc |> square;       // 36: left-associative pipe chaining
-5 |> inc(step=2) == 7;    // true: `|>` binds tighter than `==`
-5 |> (make_adder(3));     // 8: parenthesized call yields a callable
-box(42);                  // single struct slot `value`
-vec3(y=1);                // named struct construction (`x` and `z` default to 0)
-vec3(...{y=1});           // call-site record spread
-apply(square);            // 16: single-field signature permits unnamed `f(4)`
-sum2(5);                  // error: two parameters, zero non-default parameters
-sum3(1, c=2);             // error: two remaining required parameters (`a`, `b`)
-1 |> sum3(...{b=2, c=3}); // error: cannot combine pipe with record spread
 ```
 
 ### Value-dispatched trait invocation
@@ -396,7 +399,7 @@ To call a *trait dispatcher*:
 4. Complete the argument record with the selected *callable*'s defaults, validate it against that *callable*'s parameter space, and invoke the *callable* once. Its outcome and effects determine the outcome and effects of the call after argument evaluation.
 
 > [!Note]
-> `a |> _Orderable.le(b)` selects the implementation using `a` and passes both values to it. The selected operation requires `b` to share `a`'s *nature*. Explicit lookup permits named-only calls such as `_Orderable[_nature_of(a)].le(left=a, right=b)` and access to data fields. A lambda with explicit parameters and a result constraint can adapt a dispatcher call to a *signature*.
+> `a |> _Orderable.le(b)` selects the implementation using `a` and passes both values to it. The selected operation requires `b` to share `a`'s *nature*. Explicit lookup permits named-only calls such as `_Orderable[_nature(of=a)].le(left=a, right=b)` and access to data fields. A lambda with explicit parameters and a result constraint can adapt a dispatcher call to a *signature*.
 
 ```chirp
 let compare(pos a: int, pos b: int): bool {
@@ -416,7 +419,33 @@ A `match` arm MUST have the form `selector => statement`, where `selector` is pa
 
 The arms must be exhaustive over the subject's *constraint*. Reaching the end without a match is an **error** in Dynamic Chirp.
 
-Cover `if` expressions and statements, `while` loops, and the targets of `break` and `continue`.
+### `if` expressions and statements
+
+Evaluating `if (cond) then_body [else else_body]`:
+
+1. Evaluate `cond` in a value context; the yielded *value* MUST *belong* to the boolean *nature*.
+2. If `cond` yields `true`, evaluate `then_body` in the enclosing context (value or statement).
+3. If `cond` yields `false`, evaluate `else_body` if present (in the enclosing context); otherwise complete normally without a *value*.
+
+An `if` without `else`, or an `if ... else ...` with at least one action branch, is a statement. When both branches are value-form bodies, `if (cond) then_body else else_body` is an expression whose *constraint* is the union of the reachable branches' *constraints*.
+
+### `while` loops
+
+Evaluating `while [#label] (cond) body`:
+
+1. Evaluate `cond` in a value context; the yielded *value* MUST *belong* to the boolean *nature*.
+2. If `cond` yields `false`, exit the loop normally without a *value*.
+3. If `cond` yields `true`, evaluate `body` in a statement context. On normal fallthrough or a `continue` targeting this loop, repeat from step 1. On a `break` targeting this loop, exit the loop normally without a *value*.
+
+### Control transfers (`return`, `break`, `continue`)
+
+`return`, `break`, and `continue` are diverging expressions (with *value-range* `{}`), usable in both expression and statement contexts:
+
+- `return [expr]` MUST appear within a lambda or named function body (not at module top level). When `expr` is present, evaluate `expr` in a value context and return its *value* from the innermost enclosing lambda (checking any result *constraint*). Bare `return` completes the innermost enclosing lambda normally without a *value* (which is an **error** if that lambda has a result *constraint* or was invoked in a value context).
+- `break [#label] [expr]`:
+  - Without `#label`, `break` MUST NOT carry `expr` and targets the innermost enclosing `while` or `for` loop (not crossing a lambda boundary).
+  - With `#label`, `break` targets the innermost enclosing `do`, `while`, or `for` construct bearing `#label` (not crossing a lambda boundary). Supplying `expr` is permitted ONLY when targeting a `do` block; it evaluates `expr` in a value context and exits that `do` block with that *value* (checking any `: C` constraint on the block). Bare `break #label` exits the targeted loop or statement `do` block without a *value* (which is an **error** if the targeted `do` block is in a value context or has `: C`).
+- `continue [#label]` targets the innermost enclosing `while` or `for` loop (or the innermost enclosing loop bearing `#label`, not crossing a lambda boundary). Targeting a `do` block with `continue` is an **error**.
 
 ### Collection and set loops
 

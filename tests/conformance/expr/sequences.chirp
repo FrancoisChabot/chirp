@@ -1,8 +1,8 @@
 // Unified single-nature sequences: `_seq`, `_seq_len`, `_seq_of`, proof floor, and indexed path updates.
 
 // 1. Unified `_seq` nature and `_seq_len`
-_expect(_nature_of([]) == _seq);
-_expect(_nature_of([1, "a", true]) == _seq);
+_expect(_nature(of=[]) == _seq);
+_expect(_nature(of=[1, "a", true]) == _seq);
 _expect([] ∈ _seq);
 _expect([1, 2] ∈ _seq);
 _expect(_seq_len([]) == 0);
@@ -11,7 +11,7 @@ _expect(_is_pure(_seq_len));
 
 // `_mint_finite` yields `_seq` for `values`
 let mf = _mint_finite(2);
-_expect(_nature_of(mf.values) == _seq);
+_expect(_nature(of=mf.values) == _seq);
 _expect(_seq_len(mf.values) == 2);
 
 // 2. `_seq_of(C)` belonging, sameness, short-circuit, and introspection
@@ -40,7 +40,7 @@ for (e ∈ _seq_of({})) {
 _expect(empty_count == 1);
 
 // 3. `belongs_range` on `_seq_of`
-let seq_of_impl = _implementation(trait=_Set, nature=_nature_of(_seq_of(int)));
+let seq_of_impl = _implementation(trait=_Set, on=_nature(of=_seq_of(int)));
 _expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=string) == {false});
 _expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has [u8, int]) == {true});
 _expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has [int, string]) == {false});

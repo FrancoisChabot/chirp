@@ -20,7 +20,7 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
         r#"
         let r = { x: _Set | !(x ∈ x) };
         let probe() => r ∈ r;
-        let ps_impl = _implementation(trait=_Set, nature=_nature_of(r));
+        let ps_impl = _implementation(trait=_Set, on=_nature(of=r));
         _print(ps_impl.belongs_range(self=r, candidates={r}));
         _print(probe ∈ fn(() -> bool));
         "#,
@@ -112,7 +112,7 @@ fn freeze_seals_all_traits_and_exports_frozen_world() {
             "<post-freeze-same>",
             r#"
             _implement(trait=T, on=int, impl=t_int(tag = 42));
-            _print(_implementation(trait=T, nature=int).tag);
+            _print(_implementation(trait=T, on=int).tag);
             let x: ~T = "hello";
             _print(x);
             "#,

@@ -10,7 +10,7 @@ _exclude(trait=Printable, on=Password);
 
 let password = Password(secret = "example");
 
-_expect(!_implements(trait=Printable, nature=Password));
+_expect(!_implements(trait=Printable, on=Password));
 _expect(password ∉ Printable);
 _expect(password ∈ ~Printable);
 
@@ -31,4 +31,4 @@ _expect(123 ∈ Printable);
 // Excluding an unimplemented pair on an already-sealed trait is a no-op.
 _seal_trait(Printable);
 _exclude(trait=Printable, on=string);
-_expect(!_implements(trait=Printable, nature=string));
+_expect(!_implements(trait=Printable, on=string));

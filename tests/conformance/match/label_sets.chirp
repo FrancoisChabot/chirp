@@ -5,7 +5,7 @@ let Boxed = struct { Let: int };
 // Label set identity and belonging
 _expect(.Let == .Let);
 _expect(.Let != .Pub);
-_expect(_nature_of(.Let) == _nature_of(.Pub));
+_expect(_nature(of=.Let) == _nature(of=.Pub));
 _expect(.Let ∈ _Set);
 _expect(!_is_finite(.Let));
 _expect(!_is_enumerable(.Let));

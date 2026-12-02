@@ -19,5 +19,5 @@ let node_val = do {
 };
 _expect(node_val.val == 1);
 _expect(node_val.next.val == 2);
-let NodeNat = _nature_of(node_val);
+let NodeNat = _nature(of=node_val);
 _expect(NodeNat(val = 3, next = node_val).val == 3);

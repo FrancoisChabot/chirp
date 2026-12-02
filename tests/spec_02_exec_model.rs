@@ -22,10 +22,10 @@ fn make_trait_interface_of_and_cyclic_resolution() {
                 add = fn(left: int, right: int) => left + right,
             )
         );
-        _print(_implements(trait=addition, nature=int));
+        _print(_implements(trait=addition, on=int));
         _print(42 ∈ addition);
         _print("hi" ∈ addition);
-        _print(_implementation(trait=addition, nature=int).add(left=20, right=22));
+        _print(_implementation(trait=addition, on=int).add(left=20, right=22));
         "#,
     );
     assert_eq!(out, "true\ntrue\ntrue\nfalse\n42\n");
@@ -142,7 +142,7 @@ fn trait_registration_monotonicity_and_sealing() {
         _seal_trait(T);
         // Repeating the exact same implementation AFTER seal is STILL a no-op!
         _implement(trait=T, on=int, impl=t_int(tag = 7));
-        _print(_implements(trait=T, nature=int));
+        _print(_implements(trait=T, on=int));
         "#,
     );
     assert_eq!(out, "true\n");
@@ -209,7 +209,7 @@ fn registry_stability_for_open_and_sealed_traits() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let U = _make_trait(fn(Self: _nature)
-            if (_implements(trait=T, nature=Self)) { struct { a: int } }
+            if (_implements(trait=T, on=Self)) { struct { a: int } }
             else { struct { b: int } }
         );
         _interface_of(U)(int);
@@ -220,7 +220,7 @@ fn registry_stability_for_open_and_sealed_traits() {
         r#"
         let T = _make_trait(fn(Self: _nature) => struct { v: int });
         let U = _make_trait(fn(Self: _nature)
-            if (_implements(trait=T, nature=Self)) { struct { a: int } }
+            if (_implements(trait=T, on=Self)) { struct { a: int } }
             else { struct { b: int } }
         );
         _seal_trait(T);
@@ -314,13 +314,13 @@ fn trait_exclusion_and_registry_stability() {
 
         let pw = Password(secret = "abc");
         let hidden: ~T = pw;
-        _print(_implements(trait=T, nature=Password));
+        _print(_implements(trait=T, on=Password));
         _print(hidden == pw);
 
         // Sealing T then excluding another unimplemented nature is a no-op
         _seal_trait(T);
         _exclude(trait=T, on=string);
-        _print(_implements(trait=T, nature=string));
+        _print(_implements(trait=T, on=string));
         "#,
     );
     assert_eq!(out, "false\ntrue\nfalse\n");
@@ -348,7 +348,7 @@ fn trait_exclusion_and_registry_stability() {
     expect_core_error(
         r#"
         let s = {1, 2};
-        _exclude(trait=_Set, on=_nature_of(s));
+        _exclude(trait=_Set, on=_nature(of=s));
         "#,
     );
 }

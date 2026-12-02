@@ -4,7 +4,7 @@ _expect(_empty_record ∈ has {});
 _expect({} ∉ _record);
 _expect({} ∉ has {});
 _expect(_empty_record != {});
-_expect(_nature_of(_empty_record) == _record);
+_expect(_nature(of=_empty_record) == _record);
 
 // `_empty_record` is the same as internally produced empty records (such as `param_defaults`).
 let id(x: int) => x;

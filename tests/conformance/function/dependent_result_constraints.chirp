@@ -24,7 +24,7 @@ _expect(a != fn((S: _nature, x: int) -> S));
 let narrow(S: _nature, x: int, default: int=1): S => x;
 _expect(narrow ∈ a);
 
-let ci = _implementation(trait=_Callable, nature=_lambda);
+let ci = _implementation(trait=_Callable, on=_lambda);
 let only_integers = ci.result_space(self=keep, params={ {T=int, x=1}, {T=int, x=2} });
 _expect(1 ∈ only_integers && "one" ∉ only_integers);
 _expect(ci.result_space(self=keep, params={}) == {});
@@ -39,7 +39,7 @@ let defaults(T: _nature=int, x: int=1): T { return x; }
 _expect(defaults() == 1);
 
 let Open = trait(Self) {};
-let result_set(T: _trait) => if (_implements(trait=T, nature=int)) { int } else { string };
+let result_set(T: _trait) => if (_implements(trait=T, on=int)) { int } else { string };
 let update(T: _trait): result_set(T=T) => do {
     impl Open for int {}
     5

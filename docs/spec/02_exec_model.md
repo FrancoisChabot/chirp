@@ -2,13 +2,21 @@
 
 ## Evaluation and completion
 
-Distinguish yielding a value, completing normally without a value, and diverging. An empty result space allows both of the latter outcomes.
+Evaluating an expression or *invoking* a *callable* has one of four outcomes:
 
-- When a context requires a value, it is an **error** for evaluation to return control normally to that context without supplying exactly one value. (TODO: This is really neat, emphasise it!)
+- **Normal completion with a value**: returns control normally while supplying exactly one *value*.
+- **Normal completion without a value**: returns control normally while supplying no *value* (for example, a statement-only body or a *procedure* *invocation*).
+- **Control transfer**: transfers control to an enclosing construct (`return`, `break`, or `continue`).
+- **Abrupt termination or divergence**: raises an **error**, raises a **panic**, or diverges (never terminates).
+
+An empty *value-range* `{}` admits normal completion without a value, control transfer, **panic**, and divergence; it rules out normal completion with any *value*.
+
+- When a context requires a *value*, it is an **error** for evaluation to return control normally to that context without supplying exactly one *value*.
 
 ## Value and statement contexts
 
-A value context requires exactly one value on normal completion. A statement context discards any yielded value while preserving side effects.
+- A *value context* requires normal completion to supply exactly one *value*. If evaluation completes normally without a *value*, it is an **error**.
+- A *statement context* requires no *value*. If evaluation completes normally with a *value*, that *value* is discarded while preserving any *side-effects*.
 
 ## Bindings and constraints
 
@@ -58,7 +66,7 @@ For a compound assignment `<lvalue> <op>= <rhs>` (`<op>` in `{+, -, *, /, %}`):
 ```chirp
 let vec3 = struct { x: int = 0, y: int, z: int = 0 };
 let fields = {y=1};
-let depth(p: vec3) => p.z;
+let depth(pos p: vec3) => p.z;
 
 fields ∈ vec3;                         // false
 depth(fields);                         // error
@@ -243,13 +251,13 @@ let inline_shape = has { x: D | x != 0 };
 {x=42} ∈ inline_shape;                               // true
 
 // Extracted helper with a registry-stable parameter constraint: succeeds while T is open
-let non_zero(x) => x != 0;
+let non_zero(pos x) => x != 0;
 let ok_shape = has { x: D | non_zero(x) };
 {x=42} ∈ ok_shape;                                   // true
 
 // Extracted helper repeating D on its parameter: error while T is open, because
 // calling non_zero_d admits its argument and binds x: D under ordinary registry stability
-let non_zero_d(x: D) => x != 0;
+let non_zero_d(pos x: D) => x != 0;
 let err_shape = has { x: D | non_zero_d(x) };
 {x=42} ∈ err_shape;                                  // error until T is sealed
 ```
@@ -268,7 +276,7 @@ While the *trait registry* is open, effectful *invocations* can transition the e
 
 ### Registry stability of dereference sets
 
-Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Dereferenceable` *implementation* on `_nature_of(v)`:
+Because `v ∈ @S` checks for the *presence* (never the absence) of a `_Dereferenceable` *implementation* on `_nature(of=v)`:
 
 - Once `v ∈ @S` holds in a registry state `R`, the `_Dereferenceable` lookup remains satisfied in every *permitted extension* of `R`.
 - Consequently, committing `v ∈ @S` to a persistent *binding*, *struct* slot, or *invocation* argument while `_Dereferenceable` is open requires only that `can_deref`, `deref`, and the target test `t ∈ S` are registry-stable in `R`. It does NOT require sealing `_Dereferenceable`.

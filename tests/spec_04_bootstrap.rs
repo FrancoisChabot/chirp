@@ -24,9 +24,9 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         _print((fn(x: int) => x + 1) ∈ _Callable);
         _print(struct { a: int } ∈ _struct_nature);
         _print(int ∈ _struct_nature);
-        _print(_nature_of(fn(())) == _signature);
+        _print(_nature(of=fn(())) == _signature);
         _print(fn((x)) == fn((x: _any)));
-        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
+        _print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
         _print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
         _print(_make_procedure_signature(input=has { x: int }) == fn((x: int)));
@@ -89,16 +89,16 @@ fn promise_checks_condition_and_distinguishes_panic_from_error() {
 fn builtin_set_natures_have_registered_set_implementations() {
     let out = run_stdout(
         r#"
-        let r_impl = _implementation(trait=_Set, nature=_nature_of(1..=3));
+        let r_impl = _implementation(trait=_Set, on=_nature(of=1..=3));
         _print(r_impl.belongs(self=1..=3, v=2));
         _print(r_impl.belongs(self=1..=3, v=9));
         _print(r_impl.belongs_range(self=1..=10, candidates=2..=5));
 
-        let trait_impl = _implementation(trait=_Set, nature=_trait);
+        let trait_impl = _implementation(trait=_Set, on=_trait);
         _print(trait_impl.belongs_range(self=_Set, candidates={1..=3, {1, 2}}));
         _print(trait_impl.belongs_range(self=_Set, candidates=1..=5));
 
-        let nat_impl = _implementation(trait=_Set, nature=_nature);
+        let nat_impl = _implementation(trait=_Set, on=_nature);
         _print(nat_impl.belongs_range(self=int, candidates=1..=5));
         _print(nat_impl.belongs_range(self=int, candidates={"a", "b"}));
 
@@ -156,7 +156,7 @@ fn custom_user_set_implementation_participates_in_all_set_syntax() {
             )
         );
         let b = BadSet(tag = 1);
-        _implementation(trait=_Set, nature=BadSet).belongs_range(self=b, candidates={1});
+        _implementation(trait=_Set, on=BadSet).belongs_range(self=b, candidates={1});
         "#,
     );
 }
@@ -298,9 +298,9 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         _print('a' ∉ _Add);
 
         // Direct protocol calls do not recurse infinitely
-        _print(_implementation(trait=_Add, nature=int).add(self=10, rhs=5));
-        _print(_implementation(trait=_Sub, nature=int).sub(self=10, rhs=4));
-        _print(_implementation(trait=_Orderable, nature=int).le(left=3, right=3));
+        _print(_implementation(trait=_Add, on=int).add(self=10, rhs=5));
+        _print(_implementation(trait=_Sub, on=int).sub(self=10, rhs=4));
+        _print(_implementation(trait=_Orderable, on=int).le(left=3, right=3));
 
         // Tight integer range propagation through `_Add` and `_Sub`
         let add_bounded(x: 0..=10, y: 1..=2) => x + y;
@@ -374,7 +374,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
     // One-sided ranges with bootstrap set queries, custom `_Orderable`, and static range analysis
     let out_cmp = run_stdout(
         r#"
-        let r_impl = _implementation(trait=_Set, nature=_nature_of(<3));
+        let r_impl = _implementation(trait=_Set, on=_nature(of=<3));
 
         // `_natures_in_set`, `_is_finite`, `_is_enumerable`
         _print(_natures_in_set(<3) == {int});
@@ -544,7 +544,7 @@ fn testing_bootstrap_directives_in_disabled_and_enabled_modes() {
         _print(_input());
 
         // Inspect `_expect_exit` parameter space for `has { code: u8 }` and impurity classification
-        let c_impl = _implementation(trait=_Callable, nature=_lambda);
+        let c_impl = _implementation(trait=_Callable, on=_lambda);
         _print(c_impl.param_space(self=_expect_exit) == has { code: u8 });
         _print(c_impl.param_space(self=_expect) == has { cond: bool });
         _print(_is_pure(_expect));
@@ -686,7 +686,7 @@ fn dereference_sets_indexing_and_registry_stability() {
         _print((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
 
         // `belongs_range` on `@S`
-        let ds_impl = _implementation(trait=_Set, nature=_nature_of(@int));
+        let ds_impl = _implementation(trait=_Set, on=_nature(of=@int));
         _print(ds_impl.belongs_range(self=@int, candidates={b1}));
         _print(ds_impl.belongs_range(self=@int, candidates={b0}));
         _print(ds_impl.belongs_range(self=@u8, candidates={b1, b0}));
@@ -954,7 +954,7 @@ fn module_failure_retries_with_stable_sites_and_registry_authority() {
         let dep = _import("./dep");
         let pub T = trait(Self) {};
         impl T for int {}
-        let pub installed = _implements(trait=T, nature=int);
+        let pub installed = _implements(trait=T, on=int);
     "#;
     let stage = dir.join("stage.chirp");
     fs::write(&stage, format!("{staging}\n_panic(\"retry\");")).unwrap();
@@ -984,7 +984,7 @@ fn module_failure_retries_with_stable_sites_and_registry_authority() {
             let dep = _import("./dep");
             _promise(module.installed);
             dep.allow(module.T);
-            _promise(_implements(trait=module.T, nature=dep.N));
+            _promise(_implements(trait=module.T, on=dep.N));
             "#,
         )
         .unwrap();
@@ -1044,5 +1044,23 @@ fn declaration_modifiers_validate_targets_before_binding() {
         "let pub {a = mut n: int} = {a=1};",
     ] {
         engine.eval_source("<invalid>", src).unwrap_err();
+    }
+}
+
+#[test]
+fn callable_nature_and_swept_intrinsic_errors() {
+    for src in [
+        // `_nature` takes `of` strictly by name, not positionally.
+        "_nature(42);",
+        // `_nature_of` is no longer exported globally.
+        "_nature_of(42);",
+        // Other non-struct built-in natures remain non-callable.
+        "int(of=42);",
+        "bool();",
+        // `_implements` and `_implementation` use `on`, not `nature`.
+        "_implements(trait=_Set, nature=int);",
+        "_implementation(trait=_Set, nature=int);",
+    ] {
+        expect_error(src);
     }
 }

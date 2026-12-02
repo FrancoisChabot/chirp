@@ -45,3 +45,75 @@ fn harness_reports_error_on_undefined_binding() {
     let trap = common::expect_error("let x = undefined_name;");
     assert_eq!(trap.kind, TrapKind::Error);
 }
+
+#[test]
+fn llm_guide_code_blocks_parse_cleanly() {
+    let doc = include_str!("../docs/llm_guide.md");
+    let mut blocks = 0usize;
+    let mut rest = doc;
+    while let Some(start) = rest.find("```chirp\n") {
+        rest = &rest[start + "```chirp\n".len()..];
+        let end = rest.find("```").expect("unclosed ```chirp fence in llm_guide.md");
+        let code = &rest[..end];
+        rest = &rest[end + 3..];
+        blocks += 1;
+
+        let mut sm = SourceMap::new();
+        let fid = sm.add_file(format!("llm_guide_block_{blocks}.chirp"), None, code);
+        let tokens = chirp::syntax::lex(fid, code)
+            .unwrap_or_else(|t| panic!("lex error in llm_guide.md block #{blocks}:\n{}", t.render(&sm)));
+        chirp::syntax::parse(chirp::syntax::ModuleId(0), &tokens)
+            .unwrap_or_else(|t| panic!("parse error in llm_guide.md block #{blocks}:\n{}", t.render(&sm)));
+    }
+    assert!(blocks > 0, "expected at least one ```chirp block in llm_guide.md");
+}
+
+#[test]
+fn cli_llm_man_prints_guide() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_chirp"))
+        .arg("--llm-man")
+        .output()
+        .expect("failed to invoke chirp --llm-man");
+    assert!(output.status.success(), "chirp --llm-man failed: {:?}", output.status);
+    let stdout = String::from_utf8(output.stdout).expect("stdout must be UTF-8");
+    assert_eq!(stdout, include_str!("../docs/llm_guide.md"));
+}
+
+#[test]
+fn handbook_code_blocks_parse_cleanly() {
+    let guide_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide");
+    let mut entries: Vec<_> = std::fs::read_dir(&guide_dir)
+        .expect("read docs/guide")
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("md"))
+        .collect();
+    entries.sort();
+
+    let mut total_blocks = 0usize;
+    for path in entries {
+        let doc = std::fs::read_to_string(&path).expect("read handbook file");
+        let name = path.file_name().unwrap().to_string_lossy();
+        let mut blocks = 0usize;
+        let mut rest = doc.as_str();
+        while let Some(start) = rest.find("```chirp\n") {
+            rest = &rest[start + "```chirp\n".len()..];
+            let end = rest
+                .find("```")
+                .unwrap_or_else(|| panic!("unclosed ```chirp fence in {name}"));
+            let code = &rest[..end];
+            rest = &rest[end + 3..];
+            blocks += 1;
+            total_blocks += 1;
+
+            let mut sm = SourceMap::new();
+            let fid = sm.add_file(format!("{name}#block{blocks}"), None, code);
+            let tokens = chirp::syntax::lex(fid, code).unwrap_or_else(|t| {
+                panic!("lex error in {name} block #{blocks}:\n{}", t.render(&sm))
+            });
+            chirp::syntax::parse(chirp::syntax::ModuleId(0), &tokens).unwrap_or_else(|t| {
+                panic!("parse error in {name} block #{blocks}:\n{}", t.render(&sm))
+            });
+        }
+    }
+    assert!(total_blocks > 0, "expected ```chirp blocks in docs/guide/");
+}

@@ -11,4 +11,4 @@ _implement(
 );
 
 let b = BadSet({ tag = 1 });
-_implementation(trait=_Set, nature=BadSet).belongs_range(self=b, candidates={1});
+_implementation(trait=_Set, on=BadSet).belongs_range(self=b, candidates={1});

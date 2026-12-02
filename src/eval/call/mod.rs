@@ -262,10 +262,17 @@ pub fn construction_args_shape(
             Ok((*shape).clone())
         }
 
+        Nature::Nature => {
+            let mut fields = BTreeMap::new();
+            fields.insert("of".to_string(), Value::UniversalSet);
+            Ok(Shape {
+                fields,
+                predicate: None,
+            })
+        }
+
         _ => Err(eval.trap_error(
-            format!(
-                "nature {nat} is not a struct-definition and has no constructor parameter space"
-            ),
+            format!("nature {nat} is not callable and has no parameter space"),
             span,
         )),
     }
@@ -292,8 +299,10 @@ pub fn construction_defaults_record(
             Ok((*defaults).clone())
         }
 
+        Nature::Nature => Ok(Record::empty()),
+
         _ => Err(eval.trap_error(
-            format!("nature {nat} is not a struct-definition and has no constructor defaults"),
+            format!("nature {nat} is not callable and has no parameter defaults"),
             span,
         )),
     }
@@ -320,10 +329,10 @@ pub fn construction_order(
             Ok(order)
         }
 
+        Nature::Nature => Ok(Vec::new()),
+
         _ => Err(eval.trap_error(
-            format!(
-                "nature {nat} is not a struct-definition and has no constructor parameter order"
-            ),
+            format!("nature {nat} is not callable and has no parameter order"),
             span,
         )),
     }
@@ -961,6 +970,23 @@ pub fn construct_nature(
     arg_record: &Value,
     span: Option<Span>,
 ) -> Result<Value, Signal> {
+    if matches!(nat, Nature::Nature) {
+        let v = match arg_record {
+            Value::Record(rec) => rec.0.get("of").ok_or_else(|| {
+                eval.trap_error("missing argument `of` in call to `_nature`", span)
+            })?,
+            Value::StructValue(sv) => sv.members.get("of").ok_or_else(|| {
+                eval.trap_error("missing argument `of` in call to `_nature`", span)
+            })?,
+            _ => {
+                return Err(eval.trap_error(
+                    "expected record or struct-value argument for `_nature`",
+                    span,
+                ));
+            }
+        };
+        return Ok(Value::Nature(v.nature()));
+    }
     let Nature::Struct(def) = nat else {
         return Err(eval.trap_error(format!("nature {nat} cannot be constructed directly"), span));
     };

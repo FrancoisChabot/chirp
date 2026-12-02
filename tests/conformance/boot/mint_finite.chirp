@@ -1,6 +1,6 @@
 // `_mint_finite(0)` yields an uninhabited nature; `_mint_finite(n)` yields `n` distinct values.
 let empty_mint = _mint_finite(0);
-_expect(_nature_of(empty_mint.nature) == _nature);
+_expect(_nature(of=empty_mint.nature) == _nature);
 _expect(empty_mint.nature ∈ _Set);
 _expect((fn(x: {}) => 0) ∈ fn((x: empty_mint.nature) -> int));
 
@@ -12,8 +12,8 @@ let b1 = m2.values[1];
 
 _expect(b0 != b1);
 _expect(a != b0);
-_expect(_nature_of(a) == m1.nature);
-_expect(_nature_of(b0) == m2.nature);
+_expect(_nature(of=a) == m1.nature);
+_expect(_nature(of=b0) == m2.nature);
 _expect(m1.nature != m2.nature);
 _expect(a ∈ m1.nature);
 _expect(a ∉ m2.nature);

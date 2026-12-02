@@ -9,7 +9,7 @@ let Other = _make_trait(fn(Self: _nature) => struct {
 
 _expect(Tagged != Other);
 _expect(Tagged ∈ _Set);
-_expect(_nature_of(Tagged) == _trait);
+_expect(_nature(of=Tagged) == _trait);
 
 let int_tagged = _interface_of(Tagged)(int);
 _expect(_interface_of(Tagged)(int) == int_tagged);
@@ -23,13 +23,13 @@ _implement(
     )
 );
 
-_expect(_implements(trait=Tagged, nature=int));
-_expect(!_implements(trait=Tagged, nature=string));
+_expect(_implements(trait=Tagged, on=int));
+_expect(!_implements(trait=Tagged, on=string));
 _expect(42 ∈ Tagged);
 _expect("hi" ∉ Tagged);
 _expect(42 ∉ Other);
 
-let impl_rec = _implementation(trait=Tagged, nature=int);
+let impl_rec = _implementation(trait=Tagged, on=int);
 _expect(impl_rec.tag == "integer");
 _expect(impl_rec.describe(v=7) == "num");
 

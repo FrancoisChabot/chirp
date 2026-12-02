@@ -53,7 +53,7 @@ fn structs_defaults_invariants_and_origins() {
         _print(vec3_of(int) == vec3_of(char));
         let v1 = vec3_of(int)(x=0, y=1, z=2);
         let v2 = vec3_of(int)(x=4, y=5, z=6);
-        _print(_nature_of(v1) == _nature_of(v2));
+        _print(_nature(of=v1) == _nature(of=v2));
 
         let ordered_pair = struct { min: int, max: int | min <= max };
         let p = ordered_pair(min=2, max=5);
@@ -361,8 +361,8 @@ fn comparison_sets_and_one_sided_ranges() {
         // `==b` constructs `{b}`, `!=b` constructs `~{b}`, and accepts any value including sets
         _print((==3) == {3});
         _print((!=3) == (~{3}));
-        _print(_nature_of(==3) == _nature_of({3}));
-        _print(_nature_of(!=3) == _nature_of(~{3}));
+        _print(_nature(of = (==3)) == _nature(of={3}));
+        _print(_nature(of = (!=3)) == _nature(of=~{3}));
         let pair = {1, 2};
         _print({2, 1} ∈ ==pair);
         _print(1 ∈ ==pair);
@@ -446,7 +446,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         // Omitted constraints equal `_any`
         _print(fn((x)) == fn((x: _any)));
         _print((fn(x) => x) ∈ fn((x: _any) -> _any));
-        _print(_implementation(trait=_Callable, nature=_lambda).param_space(fn(x) => x) == has { x: _any });
+        _print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
 
         // Signature constructors and `_signature` nature
@@ -457,7 +457,7 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         _print(proc_s == fn((x: int)));
         _print(val_s == fn((x: int) -> int));
         _print(proc_s != any_s);
-        _print(_nature_of(fn(())) == _signature);
+        _print(_nature(of=fn(())) == _signature);
 
         // Explicit positional signature rules & abstract positional call
         let apply(pos f: fn((pos x: int) -> int)) => f(4);
@@ -551,7 +551,7 @@ fn enum_label_sets_and_set_only_match_selectors() {
         // Label-set sameness, nature, and `_Set` belonging
         _print(.red == .red);
         _print(.red != .green);
-        _print(_nature_of(.red) == _nature_of(.green));
+        _print(_nature(of=.red) == _nature(of=.green));
         _print(.red ∈ _Set);
 
         // Stage 1 belonging: enum-values with symbol L only (not records, structs, or scalars)
@@ -574,7 +574,7 @@ fn enum_label_sets_and_set_only_match_selectors() {
         }
 
         // `belongs_range` on `.L`
-        let lbl_impl = _implementation(trait=_Set, nature=_nature_of(.red));
+        let lbl_impl = _implementation(trait=_Set, on=_nature(of=.red));
         _print(lbl_impl.belongs_range(self=.red, candidates={colors.red, signals.red}));
         _print(lbl_impl.belongs_range(self=.red, candidates={colors.green, 42}));
         _print(lbl_impl.belongs_range(self=.red, candidates={colors.red, colors.green}));

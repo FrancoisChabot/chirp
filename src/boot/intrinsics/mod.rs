@@ -529,10 +529,11 @@ pub fn resolve_boot_intrinsic(
             &[("key", Value::Nature(Nature::String)), ("value", u.clone())],
             &[],
         ),
-        "values.same" => native_fn(
+        "values.same" => native_fn_pos(
             NativeId::ValuesSame,
             11,
             &[("left", u.clone()), ("right", u.clone())],
+            &["left", "right"],
             &[],
         ),
         "values.empty_record" => Value::Record(Rc::new(Record::empty())),
@@ -672,13 +673,13 @@ pub fn resolve_boot_intrinsic(
         "traits.implements" => native_fn(
             NativeId::TraitsImplements,
             22,
-            &[("trait", tr.clone()), ("nature", nat.clone())],
+            &[("trait", tr.clone()), ("on", nat.clone())],
             &[],
         ),
         "traits.implementation" => native_fn(
             NativeId::TraitsImplementation,
             23,
-            &[("trait", tr.clone()), ("nature", nat.clone())],
+            &[("trait", tr.clone()), ("on", nat.clone())],
             &[],
         ),
         "compute.invoke" => native_fn(
