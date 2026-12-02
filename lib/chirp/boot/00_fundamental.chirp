@@ -78,6 +78,14 @@ let pub _make_shape = _import(key="shapes.make", format="__chirp_boot");
 let pub _make_struct = _import(key="natures.make_struct", format="__chirp_boot");
 let pub _make_enum = _import(key="natures.make_enum", format="__chirp_boot");
 
+// Record, shape, and label introspection
+let pub _label_name = _import(key="labels.name", format="__chirp_boot");
+let pub _record_labels = _import(key="records.labels", format="__chirp_boot");
+let pub _record_has = _import(key="records.has", format="__chirp_boot");
+let pub _record_get = _import(key="records.get", format="__chirp_boot");
+let pub _record_with = _import(key="records.with", format="__chirp_boot");
+let pub _shape_fields = _import(key="shapes.fields", format="__chirp_boot");
+
 // ------------------ Computation, part 1 ------------------ //
 
 // The core computation primitive.

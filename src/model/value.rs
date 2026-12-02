@@ -96,6 +96,12 @@ pub enum NativeId {
     SeqIndex,
     SeqLen,
     SeqOf,
+    LabelsName,
+    RecordsLabels,
+    RecordsHas,
+    RecordsGet,
+    RecordsWith,
+    ShapesFields,
     TraitCanIndex,
     TraitIndex,
     SetsDescribeRange,
@@ -220,6 +226,12 @@ impl NativeId {
             | NativeId::SeqIndex
             | NativeId::SeqLen
             | NativeId::SeqOf
+            | NativeId::LabelsName
+            | NativeId::RecordsLabels
+            | NativeId::RecordsHas
+            | NativeId::RecordsGet
+            | NativeId::RecordsWith
+            | NativeId::ShapesFields
             | NativeId::TraitCanIndex
             | NativeId::TraitIndex
             | NativeId::SetsDescribeRange
@@ -348,6 +360,12 @@ impl NativeId {
             NativeId::SeqIndex => "seq.index",
             NativeId::SeqLen => "_seq_len",
             NativeId::SeqOf => "_seq_of",
+            NativeId::LabelsName => "_label_name",
+            NativeId::RecordsLabels => "_record_labels",
+            NativeId::RecordsHas => "_record_has",
+            NativeId::RecordsGet => "_record_get",
+            NativeId::RecordsWith => "_record_with",
+            NativeId::ShapesFields => "_shape_fields",
             NativeId::TraitCanIndex => "trait.can_index",
             NativeId::TraitIndex => "trait.index",
             NativeId::SetsDescribeRange => "_describe_range",

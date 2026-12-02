@@ -16,6 +16,13 @@ The bootstrap exposes the core value, nature, origin, and trait primitives:
 - **Sameness and core values**: `_same` (`values.same`, `pos left`, `pos right`) dispatches the built-in sameness trait; `_empty_record` (`values.empty_record`) is the empty *record*.
 - **Core natures and origins**: `_nature` (the *nature* of *natures*, itself callable as `_nature(of=v)` to obtain the intrinsic *nature* of `v`), `_record` (`_nature(of={a=1})`), `_shape` (`_nature(of=has {})`), `_label` (`_nature(of=.a)`), `_origin` (`natures.origin`), `_mint_origin` (`origins.mint`), `_mint_finite` (`natures.mint_finite`, creating a fresh finite nature with `n ≥ 0` distinct values), `_NatureKind` (`natures.kind_enum`), `_nature_kind` (`natures.kind`), and `_struct_nature` (`{ v: _nature | _nature_kind(v) == _NatureKind.structure }`).
 - **Constructive definition factories**: `_make_shape` (`shapes.make`), `_make_struct` (`natures.make_struct`), `_make_enum` (`natures.make_enum`), and `_make_trait` (`traits.make`, accepting an optional `origin`).
+- **Record, shape, and label introspection** (each a *pure*, terminating *value producer*):
+  - `_label_name(pos label: _label): string` (`labels.name`): yields the code point sequence of `label`'s identifier.
+  - `_record_labels(pos record: _record): _seq_of(_label)` (`records.labels`): yields the distinct labels of `record`'s keys, ordered by comparing their `_label_name` *values* code point by code point.
+  - `_record_has(pos record: _record, pos label: _label): bool` (`records.has`): yields whether `record` has a key named by `label`.
+  - `_record_get(pos record: _record, pos label: _label)` (`records.get`): yields `record`'s *value* at the key named by `label`; that key MUST exist.
+  - `_record_with(pos record: _record, pos label: _label, value: _any): _record` (`records.with`): yields the same *record* as `{ ...record, L = value }`, where `L` is the identifier of `label`.
+  - `_shape_fields(pos shape: _shape): _record` (`shapes.fields`): yields the *record* mapping each declared field of `shape` to its *constraint*, ignoring any *whole-record predicate* (when `shape` has none, `_make_shape(fields=_shape_fields(shape))` is the *same* as `shape`).
 - **Trait registry operations**: `_trait` (`_nature(of=_Set)`), `_interface_of` (`traits.interface`), `_implement` (`traits.implement`, `has { trait: _trait, on: _nature, impl: _any }`), `_exclude` (`traits.exclude`, `has { trait: _trait, on: _nature }`), `_seal_trait` (`traits.seal`), `_implements` (`traits.implements`, `has { trait: _trait, on: _nature }`), and `_implementation` (`traits.implementation`, `has { trait: _trait, on: _nature }`).
 
 ## Membership and set queries

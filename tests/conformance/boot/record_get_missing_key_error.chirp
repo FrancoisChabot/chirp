@@ -1,0 +1,3 @@
+// `_record_get` errors when the requested label is absent.
+let r = { a = 1 };
+let v = _record_get(r, .b);

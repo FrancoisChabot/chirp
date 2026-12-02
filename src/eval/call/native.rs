@@ -355,6 +355,67 @@ pub(super) fn invoke_native(
             ))))
         }
 
+        NativeId::LabelsName => {
+            let Some(Value::LabelSet(label)) = rec.0.get("label") else {
+                return Err(eval.trap_error("invalid argument for `_label_name`", span));
+            };
+            Ok(Completion::Value(Value::String(
+                crate::model::ChirpString::from_str(&label.0),
+            )))
+        }
+
+        NativeId::RecordsLabels => {
+            let Some(Value::Record(r)) = rec.0.get("record") else {
+                return Err(eval.trap_error("invalid argument for `_record_labels`", span));
+            };
+            let labels: Vec<Value> =
+                r.0.keys()
+                    .map(|k| Value::LabelSet(Rc::new(crate::model::LabelSet(k.clone()))))
+                    .collect();
+            Ok(Completion::Value(Value::Seq(Rc::from(labels))))
+        }
+
+        NativeId::RecordsHas => {
+            let (Some(Value::Record(r)), Some(Value::LabelSet(label))) =
+                (rec.0.get("record"), rec.0.get("label"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `_record_has`", span));
+            };
+            Ok(Completion::Value(Value::Bool(r.0.contains_key(&label.0))))
+        }
+
+        NativeId::RecordsGet => {
+            let (Some(Value::Record(r)), Some(Value::LabelSet(label))) =
+                (rec.0.get("record"), rec.0.get("label"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `_record_get`", span));
+            };
+            let Some(v) = r.0.get(&label.0) else {
+                return Err(eval.trap_error(format!("record has no key `{}`", label.0), span));
+            };
+            Ok(Completion::Value(v.clone()))
+        }
+
+        NativeId::RecordsWith => {
+            let (Some(Value::Record(r)), Some(Value::LabelSet(label)), Some(val)) =
+                (rec.0.get("record"), rec.0.get("label"), rec.0.get("value"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `_record_with`", span));
+            };
+            let mut fields = r.0.clone();
+            fields.insert(label.0.clone(), val.clone());
+            Ok(Completion::Value(Value::Record(Rc::new(Record(fields)))))
+        }
+
+        NativeId::ShapesFields => {
+            let Some(Value::Shape(sh)) = rec.0.get("shape") else {
+                return Err(eval.trap_error("invalid argument for `_shape_fields`", span));
+            };
+            Ok(Completion::Value(Value::Record(Rc::new(Record(
+                sh.fields.clone(),
+            )))))
+        }
+
         NativeId::TraitCanIndex => {
             let (Some(Value::Trait(tr)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
             else {

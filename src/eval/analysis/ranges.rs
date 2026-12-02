@@ -204,6 +204,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::TraitCanIndex
         | NativeId::ComputeIsPredicate
         | NativeId::ComputeIsRangeProducer
+        | NativeId::RecordsHas
         | NativeId::BuiltinSetBelongs
         | NativeId::IntrinsicCallableInvokePred => Value::Nature(Nature::Bool),
         NativeId::MathIntAdd
@@ -223,16 +224,19 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::SeqOf => Value::Nature(Nature::SeqOfSet),
         NativeId::ComputeLambdaParamOrder
         | NativeId::NaturesConstructionOrder
-        | NativeId::CallableDefaultParamOrder => Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(
+        | NativeId::CallableDefaultParamOrder
+        | NativeId::RecordsLabels => Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(
             Value::Nature(Nature::LabelSet),
         ))),
         NativeId::EnumerationStart | NativeId::BuiltinCursorNext => {
             Value::Nature(Nature::EnumerationCursor)
         }
         NativeId::StrIndex => Value::Nature(Nature::Char),
-        NativeId::StrSlice => Value::Nature(Nature::String),
+        NativeId::StrSlice | NativeId::LabelsName => Value::Nature(Nature::String),
         NativeId::NaturesNatureKind => Value::Nature(Nature::Enum(Nature::kind_enum())),
-        NativeId::SetsDescribeRange => Value::Nature(Nature::Record),
+        NativeId::SetsDescribeRange | NativeId::RecordsWith | NativeId::ShapesFields => {
+            Value::Nature(Nature::Record)
+        }
         NativeId::BuiltinSetBelongsRange => Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(true)]))),
             Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![Value::Bool(false)]))),

@@ -1,0 +1,71 @@
+// Bootstrap record, shape, and label introspection operations.
+
+// Purity and termination
+_expect(_is_pure(_label_name) && _is_terminating(_label_name));
+_expect(_is_pure(_record_labels) && _is_terminating(_record_labels));
+_expect(_is_pure(_record_has) && _is_terminating(_record_has));
+_expect(_is_pure(_record_get) && _is_terminating(_record_get));
+_expect(_is_pure(_record_with) && _is_terminating(_record_with));
+_expect(_is_pure(_shape_fields) && _is_terminating(_shape_fields));
+
+// `_label_name`
+_expect(_label_name(.foo) == "foo");
+_expect(_label_name(.bar_baz) == "bar_baz");
+_expect(_label_name(label=.x) == "x");
+
+// `_record_labels`: code-point order
+let r = { z = 1, a = 2, m = 3 };
+let labels = _record_labels(r);
+_expect(labels == [.a, .m, .z]);
+_expect(_record_labels(_empty_record) == []);
+
+// `_record_has` and `_record_get`
+_expect(_record_has(r, .a));
+_expect(_record_has(r, .z));
+_expect(!_record_has(r, .missing));
+_expect(_record_get(r, .a) == 2);
+_expect(_record_get(r, .z) == 1);
+
+// `_record_with` (add and replace; `value` is named, not positional)
+let r2 = _record_with(r, .b, value=4);
+_expect(r2 == { a = 2, b = 4, m = 3, z = 1 });
+let r3 = _record_with(r2, .a, value=99);
+_expect(r3 == { a = 99, b = 4, m = 3, z = 1 });
+let r4 = _record_with(_empty_record, .only, value="hi");
+_expect(r4 == { only = "hi" });
+
+// `_shape_fields`
+let sh = has { name: string, age: u8 };
+let fields = _shape_fields(sh);
+_expect(_record_labels(fields) == [.age, .name]);
+_expect(_record_get(fields, .name) == string);
+_expect(_record_get(fields, .age) == u8);
+_expect(_make_shape(fields=_shape_fields(sh)) == sh);
+
+// `_shape_fields` ignores whole-record predicates
+let span = has { lo: int, hi: int | lo <= hi };
+let span_fields = _shape_fields(span);
+_expect(span_fields == { lo = int, hi = int });
+_expect(_make_shape(fields=span_fields) == has { lo: int, hi: int });
+_expect(_make_shape(fields=span_fields) != span);
+
+// Empty shape
+_expect(_shape_fields(has {}) == _empty_record);
+
+// Introspecting a callable's parameter space and invoking via built record
+let greet(pos name: string, excited: bool = false): string => if (excited) { name } else { name };
+let ps = _Callable.param_space(greet);
+let pfields = _shape_fields(ps);
+_expect(_record_labels(pfields) == [.excited, .name]);
+_expect(_record_get(pfields, .name) == string);
+_expect(_record_get(pfields, .excited) == bool);
+
+let mut args: _record = _empty_record;
+args = _record_with(args, .name, value="Chirp");
+_expect(greet(...args) == "Chirp");
+
+// Struct values can be inspected via `{ ...s }`
+let Point = struct { x: int, y: int };
+let p = Point(x=3, y=4);
+_expect(_record_labels({ ...p }) == [.x, .y]);
+_expect(_record_get({ ...p }, .x) == 3);

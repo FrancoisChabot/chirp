@@ -67,7 +67,7 @@ JSON decoding and encoding into native Chirp values (`null` -> `std/optional.not
 - `decode(pos source: string)` -> `{ value = ... } | { error = string }`.
 - `encode(pos value, pretty: bool = false)` -> `{ text = string } | { error = string }`.
 - `get(pos obj, pos key, default = nothing)`.
-- Depends on dynamic label creation (or `std/map`) for arbitrary object keys ([Record, shape, and label introspection](../v0.2/record_label_introspection.md)) and on real numbers for non-integer JSON numbers.
+- Depends on dynamic label creation (or `std/map`) for arbitrary object keys (not included in [record, shape, and label introspection](../../spec/04_bootstrapped_environment.md#values-natures-and-traits)) and on real numbers for non-integer JSON numbers.
 
 ## Tier 2 — Host and OS services
 
@@ -88,7 +88,7 @@ Host process queries and child-process execution (no open child handles).
 - Execution: `capture(argv, cwd = ..., env = ..., timeout = ...)` -> `{ code, stdout, stderr } | { timed_out = true } | { error = string }`.
 
 ### `std/cli`
-Signature-driven command-line parser (motivated by [test_conformance.chirp](../../design_targets/test_conformance.chirp) and [record_label_introspection.md](../v0.2/record_label_introspection.md)).
+Signature-driven command-line parser (motivated by [test_conformance.chirp](../../design_targets/test_conformance.chirp) and [record, shape, and label introspection](../../spec/04_bootstrapped_environment.md#values-natures-and-traits)).
 - `run(pos f: _Callable, ...)`, `parse(pos f: _Callable, ...)`, `program_file`.
 - Derives positional arguments, `--flags`, defaults, and constraint-based conversions from `f`'s parameter space, positional order, and defaults.
 
