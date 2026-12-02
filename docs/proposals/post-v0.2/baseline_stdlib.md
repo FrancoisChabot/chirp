@@ -2,7 +2,7 @@
 
 Status — Draft.
 
-A high-level layout for Chirp's baseline `std/` library, grounded in the existing [std/string](../../../lib/chirp/std/string.chirp) module and the [lexer](../../design_targets/lexer.chirp) and [conformance runner](../../design_targets/test_conformance.chirp) design targets.
+A high-level layout for Chirp's baseline `std/` library, grounded in the existing [std/string](../../../lib/chirp/std/string.chirp) module, the [lexer example](../../../examples/07_lexer.chirp), and the [conformance runner](../../design_targets/test_conformance.chirp) design target.
 
 ## Guiding constraints
 
@@ -111,6 +111,6 @@ Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` a
 ## Open questions
 
 1. **`std/string` vs. `std/text`**: Keep `std/string` (low-level cursor/iterator layer) and `std/text` (high-level string utilities) separate as in the current design targets, or merge them into a single `std/string` module?
-2. **`std/seq` vs. `std/vec`**: Resolved by consolidating on `std/seq` over `_seq` and `_seq_of(T)` (future cleanup: retrofit [lexer.chirp](../../design_targets/lexer.chirp) away from `std/vec` and align [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
+2. **`std/seq` vs. `std/vec`**: Resolved by consolidating on `std/seq` over `_seq` and `_seq_of(T)` (future cleanup: align [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
 3. **Formatting vs. f-strings**: Coordinate `std/text.format` with [fstrings.md](fstrings.md) so display formatting is not duplicated across two incompatible mini-languages.
 4. **JSON object representation**: Decide whether `std/json.decode` maps JSON objects to `_record` (requiring a string-to-label primitive) or to `std/map` (or offers both), since arbitrary JSON keys are not always valid Chirp identifiers.

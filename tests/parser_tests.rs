@@ -52,18 +52,14 @@ fn parses_bootstrap_files() {
         assert!(dumped.contains("Module(id=0)"));
     }
 
-    // The lexer design target is missing std/vec and std/unicode, but its preamble
-    // lists no syntax gaps, so it must already parse.
-    let lexer_target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("docs")
-        .join("design_targets")
-        .join("lexer.chirp");
-    let lexer_src =
-        fs::read_to_string(&lexer_target).expect("read docs/design_targets/lexer.chirp");
+    let lexer_example = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join("07_lexer.chirp");
+    let lexer_src = fs::read_to_string(&lexer_example).expect("read examples/07_lexer.chirp");
     let lexer_mod = parse_src(&lexer_src);
     assert!(
         !lexer_mod.entries.is_empty(),
-        "docs/design_targets/lexer.chirp should parse cleanly"
+        "examples/07_lexer.chirp should parse cleanly"
     );
 }
 

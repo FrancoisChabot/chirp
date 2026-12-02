@@ -1,11 +1,18 @@
-// Lexer design target. It uses Chirp's existing std/string iterators and
-// slicing, and requires two standard-library modules still to be implemented.
-// std/vec supplies Vec, empty, and push for accumulating tokens and diagnostics.
-// std/unicode supplies is_xid_start and is_xid_continue for identifiers.
+// Standalone Chirp lexer exercising std/string iterators and slicing, std/seq
+// token/error collection, std/unicode identifier and scalar-value sets, and
+// std/io + std/sys for a CLI tokenizer.
 //
-let str     = _import("std/string");
-let vec     = _import("std/vec");
-let unicode = _import("std/unicode");
+// Run with default sample file:
+//   chirp examples/07_lexer.chirp
+// Or pass a custom file (or `-` for stdin):
+//   chirp examples/07_lexer.chirp -- [OPTIONS] <FILE | ->
+//
+let str      = _import("std/string");
+let seq      = _import("std/seq");
+let unicode  = _import("std/unicode");
+let io       = _import("std/io");
+let sys      = _import("std/sys");
+let { nothing, optional } = _import("std/optional");
 
 // ============================================================================
 // Character sets and iterator predicates
@@ -16,8 +23,8 @@ let ascii_hex    = ascii_digit ∪ ('a'..='f') ∪ ('A'..='F');
 let whitespace   = {' ', '\t', '\r', '\n'};
 let line_break   = {'\n', '\r'};
 
-let xid_start    = { c: char | unicode.is_xid_start(c) };
-let xid_continue = { c: char | unicode.is_xid_continue(c) };
+let xid_start    = unicode.xid_start;
+let xid_continue = unicode.xid_continue;
 let word_start   = {'_'} ∪ xid_start;
 
 // Unescaped contents allowed inside single-line character and string literals.
@@ -35,8 +42,8 @@ let at_eof = str.Iter \ @_any;
 // Pure, bounds-safe lookahead sets over read-only string iterators.
 let comment_start = { it: str.Iter ∩ @=='/' | (it + 1) ∈ @=='/' };
 
-let starts_with(prefix: string): _Set =>
-    { it: str.Iter | str.has_prefix_at(it, prefix=prefix) };
+let starts_with(pos prefix: string): _Set =>
+    { it: str.Iter | str.has_prefix_at(it, prefix) };
 
 // ============================================================================
 // Data model: spans, tokens, diagnostics, and step outcomes
@@ -53,7 +60,7 @@ let pub Spanned = has {
     span: Span,
 };
 
-let pub span_len(item: Spanned): u64 => item.span.end - item.span.start;
+let pub span_len(pos item: Spanned): u64 => item.span.end - item.span.start;
 
 let pub TokenKind = enum {
     // Keywords
@@ -76,7 +83,7 @@ let pub TokenKind = enum {
     Bang, AndAnd, OrOr,
     EqEq, BangEq, Lt, Le, Gt, Ge,
     In, NotIn, Tilde, Union, Intersect, Backslash,
-    DotDot, DotDotEq,
+    DotDot, DotDotEq, DotDotDot,
 
     Eof,
 };
@@ -109,8 +116,8 @@ let pub LexError = struct {
 let pub TokenOrError = Token ∪ LexError;
 
 let pub LexResult = struct {
-    tokens: vec.Vec(Token),
-    errors: vec.Vec(LexError),
+    tokens: _seq_of(Token) = [],
+    errors: _seq_of(LexError) = [],
 };
 
 let StepOutcome = struct {
@@ -123,7 +130,7 @@ let StepOutcome = struct {
 // ============================================================================
 
 let make_token(
-    kind:  TokenKind,
+    pos kind: TokenKind,
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
@@ -134,7 +141,7 @@ let make_token(
 );
 
 let make_error(
-    kind:    LexErrorKind,
+    pos kind: LexErrorKind,
     start:   str.Iter,
     end:     str.Iter,
     message: string
@@ -146,7 +153,7 @@ let make_error(
 );
 
 let emit(
-    kind:  TokenKind,
+    pos kind: TokenKind,
     start: str.Iter,
     end:   str.Iter
     | start.src == end.src && start.pos <= end.pos
@@ -156,7 +163,7 @@ let emit(
 );
 
 let emit_error(
-    kind:    LexErrorKind,
+    pos kind: LexErrorKind,
     start:   str.Iter,
     end:     str.Iter,
     message: string
@@ -170,7 +177,7 @@ let emit_error(
 // Whitespace and line comments
 // ============================================================================
 
-let skip_trivia(initial: str.Iter): str.Iter {
+let skip_trivia(pos initial: str.Iter): str.Iter {
     let mut cur: str.Iter = initial;
 
     while (cur ∈ @_any) {
@@ -195,7 +202,7 @@ let skip_trivia(initial: str.Iter): str.Iter {
 // Word classification, labels, numbers, and quoted literals
 // ============================================================================
 
-let classify_word(word: string): TokenKind match (word) {
+let classify_word(pos word: string): TokenKind => match (word) {
     {"let"}      => TokenKind.Let,
     {"pub"}      => TokenKind.Pub,
     {"mut"}      => TokenKind.Mut,
@@ -221,9 +228,9 @@ let classify_word(word: string): TokenKind match (word) {
     {"_union"}   => TokenKind.Union,
     {"_inter"}   => TokenKind.Intersect,
     _any         => TokenKind.Ident,
-}
+};
 
-let scan_integer(start: str.Iter): StepOutcome {
+let scan_integer(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start;
     while (cur ∈ @ascii_digit) {
         cur += 1;
@@ -231,7 +238,7 @@ let scan_integer(start: str.Iter): StepOutcome {
     emit(TokenKind.Integer, start=start, end=cur)
 }
 
-let scan_word(start: str.Iter): StepOutcome {
+let scan_word(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start;
 
     // Optional leading underscore must be immediately followed by an XID_Start code point.
@@ -264,7 +271,7 @@ let scan_word(start: str.Iter): StepOutcome {
     emit(kind, start=start, end=cur)
 }
 
-let scan_label(start: str.Iter): StepOutcome {
+let scan_label(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start + 1; // consume '#'
 
     if (cur ∈ @=='_') {
@@ -286,13 +293,18 @@ let scan_label(start: str.Iter): StepOutcome {
     emit(TokenKind.Label, start=start, end=cur)
 }
 
-// Scans escape spellings starting at `\`. Unicode escapes are checked for
-// delimiters and digit count here. Unicode scalar value validation is deferred.
+let hex_digit_value(pos ch: ascii_hex): 0..=15 => match (ch) {
+    '0'..='9' => unicode.code_point(ch) - 48,
+    'a'..='f' => unicode.code_point(ch) - 87,
+    'A'..='F' => unicode.code_point(ch) - 55,
+};
+
+// Scans escape spellings starting at `\`, including Unicode scalar validation.
 let EscapeOutcome = str.Iter ∪ LexError;
 
 let scan_escape(
-    esc_cur:   str.Iter,
-    lit_start: str.Iter
+    pos esc_cur: str.Iter,
+    lit_start:   str.Iter
     | lit_start.src == esc_cur.src && lit_start.pos <= esc_cur.pos
 ): EscapeOutcome {
     let after_slash = esc_cur + 1;
@@ -322,7 +334,9 @@ let scan_escape(
 
     cur += 1;
     let hex_start = cur.pos;
+    let mut value: int = 0;
     while (cur ∈ @ascii_hex) {
+        value = value * 16 + hex_digit_value(*cur);
         cur += 1;
     }
     let hex_len = cur.pos - hex_start;
@@ -330,16 +344,20 @@ let scan_escape(
         {0}  => "expected a hexadecimal digit in Unicode escape",
         >6   => "Unicode escape exceeds six hexadecimal digits",
         _any => do {
-            if (cur ∈ @=='}') {
+            if (cur ∈ @=='}' && value ∈ unicode.scalar_value) {
                 return cur + 1;
             }
-            "expected `}` after Unicode escape digits"
+            if (cur ∉ @=='}') {
+                "expected `}` after Unicode escape digits"
+            } else {
+                "Unicode escape is not a valid Unicode scalar value"
+            }
         },
     };
     make_error(LexErrorKind.InvalidEscape, start=esc_cur, end=cur, message=problem)
 }
 
-let scan_char_literal(start: str.Iter): StepOutcome {
+let scan_char_literal(pos start: str.Iter): StepOutcome {
     let cur1 = start + 1; // consume opening '\''
 
     // The block yields the iterator after the character or escape. Check for
@@ -381,7 +399,7 @@ let scan_char_literal(start: str.Iter): StepOutcome {
     emit(TokenKind.Char, start=start, end=after_ch + 1)
 }
 
-let scan_string_literal(start: str.Iter): StepOutcome {
+let scan_string_literal(pos start: str.Iter): StepOutcome {
     let mut cur: str.Iter = start + 1; // consume opening '"'
 
     while (cur ∈ @_any) {
@@ -418,7 +436,7 @@ let scan_string_literal(start: str.Iter): StepOutcome {
 // Operator and delimiter dispatch (set-driven longest match on the iterator)
 // ============================================================================
 
-let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
+let simple_token_kind(pos ch: delimiter_ch ∪ simple_op_ch): TokenKind => match (ch) {
     {'('}  => TokenKind.LParen,
     {')'}  => TokenKind.RParen,
     {'['}  => TokenKind.LBracket,
@@ -436,15 +454,16 @@ let simple_token_kind(ch: delimiter_ch ∪ simple_op_ch): TokenKind match (ch) {
     {'∩'}  => TokenKind.Intersect,
     {'≤'}  => TokenKind.Le,
     {'≥'}  => TokenKind.Ge,
-}
+};
 
-let scan_next(raw_cur: str.Iter): StepOutcome {
+let scan_next(pos raw_cur: str.Iter): StepOutcome {
     let cur = raw_cur |> skip_trivia;
 
     match (cur) {
         at_eof => emit(TokenKind.Eof, start=cur, end=cur),
 
         // Multi-character operators (longest match first via pure lookahead sets).
+        starts_with("...") => emit(TokenKind.DotDotDot, start=cur, end=cur + 3),
         starts_with("..=") => emit(TokenKind.DotDotEq,  start=cur, end=cur + 3),
         starts_with("..")  => emit(TokenKind.DotDot,    start=cur, end=cur + 2),
         starts_with("=>")  => emit(TokenKind.FatArrow,  start=cur, end=cur + 2),
@@ -509,12 +528,10 @@ let scan_next(raw_cur: str.Iter): StepOutcome {
 // Public entry point
 // ============================================================================
 
-let pub lex(src: string): LexResult {
+let pub lex(pos src: string): LexResult {
     let mut cur: str.Iter = str.begin(src);
-    let mut out: LexResult = LexResult(
-        tokens = vec.empty(Token),
-        errors = vec.empty(LexError),
-    );
+    let mut tokens: _seq = [];
+    let mut errors: _seq = [];
 
     while (true) {
         let { item, next } = cur |> scan_next;
@@ -522,16 +539,242 @@ let pub lex(src: string): LexResult {
 
         match (item) {
             Token => do {
-                out.tokens = out.tokens |> vec.push(item=item);
+                tokens = tokens |> seq.push(item);
                 if (item.kind ∈ .Eof) {
                     break;
                 }
             },
             LexError => do {
-                out.errors = out.errors |> vec.push(item=item);
+                errors = errors |> seq.push(item);
             },
         };
     }
 
-    out
+    LexResult(tokens = tokens, errors = errors)
 }
+
+// ============================================================================
+// Formatting and CLI driver
+// ============================================================================
+
+let pub token_kind_name(pos kind: TokenKind): string => match (kind) {
+    .Let       => "Let",
+    .Pub       => "Pub",
+    .Mut       => "Mut",
+    .Final     => "Final",
+    .Struct    => "Struct",
+    .Enum      => "Enum",
+    .Has       => "Has",
+    .Fn        => "Fn",
+    .Mutual    => "Mutual",
+    .Trait     => "Trait",
+    .Impl      => "Impl",
+    .Do        => "Do",
+    .If        => "If",
+    .Else      => "Else",
+    .Match     => "Match",
+    .For       => "For",
+    .While     => "While",
+    .Break     => "Break",
+    .Continue  => "Continue",
+    .Return    => "Return",
+    .Ident     => "Ident",
+    .Label     => "Label",
+    .Integer   => "Integer",
+    .Char      => "Char",
+    .String    => "String",
+    .LParen    => "LParen",
+    .RParen    => "RParen",
+    .LBracket  => "LBracket",
+    .RBracket  => "RBracket",
+    .LBrace    => "LBrace",
+    .RBrace    => "RBrace",
+    .Dot       => "Dot",
+    .Comma     => "Comma",
+    .Semi      => "Semi",
+    .Colon     => "Colon",
+    .Eq        => "Eq",
+    .Pipe      => "Pipe",
+    .At        => "At",
+    .FatArrow  => "FatArrow",
+    .ThinArrow => "ThinArrow",
+    .PipeArrow => "PipeArrow",
+    .Plus      => "Plus",
+    .Minus     => "Minus",
+    .Star      => "Star",
+    .Slash     => "Slash",
+    .Percent   => "Percent",
+    .PlusEq    => "PlusEq",
+    .MinusEq   => "MinusEq",
+    .StarEq    => "StarEq",
+    .SlashEq   => "SlashEq",
+    .PercentEq => "PercentEq",
+    .Bang      => "Bang",
+    .AndAnd    => "AndAnd",
+    .OrOr      => "OrOr",
+    .EqEq      => "EqEq",
+    .BangEq    => "BangEq",
+    .Lt        => "Lt",
+    .Le        => "Le",
+    .Gt        => "Gt",
+    .Ge        => "Ge",
+    .In        => "In",
+    .NotIn     => "NotIn",
+    .Tilde     => "Tilde",
+    .Union     => "Union",
+    .Intersect => "Intersect",
+    .Backslash => "Backslash",
+    .DotDot    => "DotDot",
+    .DotDotEq  => "DotDotEq",
+    .DotDotDot => "DotDotDot",
+    .Eof       => "Eof",
+};
+
+let pub error_kind_name(pos kind: LexErrorKind): string => match (kind) {
+    .UnexpectedChar         => "UnexpectedChar",
+    .BareUnderscore         => "BareUnderscore",
+    .InvalidUnderscoreIdent => "InvalidUnderscoreIdent",
+    .InvalidLabel           => "InvalidLabel",
+    .SingleAmpersand        => "SingleAmpersand",
+    .EmptyCharLiteral       => "EmptyCharLiteral",
+    .UnterminatedChar       => "UnterminatedChar",
+    .UnterminatedString     => "UnterminatedString",
+    .InvalidEscape          => "InvalidEscape",
+};
+
+let CliOptions = struct {
+    path:       optional(string) = nothing,
+    show_help:  bool = false,
+    show_eof:   bool = true,
+    summary:    bool = false,
+};
+
+let CliError = struct {
+    message: string,
+};
+
+let parse_cli(pos argv: _seq_of(string)): CliOptions ∪ CliError {
+    let mut opts: CliOptions = CliOptions();
+    let mut positional_only: bool = false;
+
+    for (arg in argv) {
+        if (!positional_only && arg == "--") {
+            positional_only = true;
+            continue;
+        }
+        if (!positional_only && (arg == "-h" || arg == "--help")) {
+            opts.show_help = true;
+            continue;
+        }
+        if (!positional_only && arg == "--no-eof") {
+            opts.show_eof = false;
+            continue;
+        }
+        if (!positional_only && arg == "--summary") {
+            opts.summary = true;
+            continue;
+        }
+        if (!positional_only && arg != "-" && str.has_prefix_at(str.begin(arg), "-")) {
+            return CliError(message = arg);
+        }
+        if (opts.path != nothing) {
+            return CliError(message = "expected a single input file");
+        }
+        opts.path = arg;
+    }
+
+    opts
+}
+
+let print_usage(to: io.Output = io.stdout) {
+    io.print("Usage: chirp examples/07_lexer.chirp -- [OPTIONS] [FILE | -]", to=to);
+    io.print("", to=to);
+    io.print("Defaults to examples/01_fizzbuzz.chirp when no file is given.", to=to);
+    io.print("", to=to);
+    io.print("Options:", to=to);
+    io.print("  -h, --help    Show this help message", to=to);
+    io.print("  --no-eof      Omit the trailing Eof token", to=to);
+    io.print("  --summary     Print token and error counts after output", to=to);
+}
+
+let print_token(pos tok: Token) {
+    io.write("[");
+    io.write(tok.span.start);
+    io.write("..");
+    io.write(tok.span.end);
+    io.write("] ");
+    io.write(token_kind_name(tok.kind));
+    if (str.len(tok.lexeme) > 0) {
+        io.write(" ");
+        io.write(tok.lexeme);
+    }
+    io.print("");
+}
+
+let print_error(pos err: LexError) {
+    io.write("error[", to=io.stderr);
+    io.write(error_kind_name(err.kind), to=io.stderr);
+    io.write("] ", to=io.stderr);
+    io.write(err.span.start, to=io.stderr);
+    io.write("..", to=io.stderr);
+    io.write(err.span.end, to=io.stderr);
+    io.write(": ", to=io.stderr);
+    io.print(err.message, to=io.stderr);
+}
+
+let run_cli() {
+    let parsed = parse_cli(sys.args());
+    match (parsed) {
+        CliError => do {
+            io.write("cli error: ", to=io.stderr);
+            io.print(parsed.message, to=io.stderr);
+            print_usage(to=io.stderr);
+            sys.exit(2);
+        },
+        CliOptions => do {
+            if (parsed.show_help) {
+                print_usage(to=io.stdout);
+                return;
+            }
+            let path = if (parsed.path != nothing) {
+                parsed.path
+            } else {
+                "examples/01_fizzbuzz.chirp"
+            };
+
+            let source = if (path == "-") {
+                io.read_stdin()
+            } else {
+                let res = io.read_file(path);
+                if (res ∈ io.IoError) {
+                    io.write("io error: ", to=io.stderr);
+                    io.print(res.error, to=io.stderr);
+                    sys.exit(1);
+                }
+                res
+            };
+
+            let result = lex(source);
+            for (tok in result.tokens) {
+                if (!parsed.show_eof && tok.kind ∈ .Eof) {
+                    continue;
+                }
+                print_token(tok);
+            }
+            for (err in result.errors) {
+                print_error(err);
+            }
+            if (parsed.summary) {
+                io.write("tokens: ");
+                io.write(seq.len(result.tokens));
+                io.write(", errors: ");
+                io.print(seq.len(result.errors));
+            }
+            if (seq.len(result.errors) > 0) {
+                sys.exit(1);
+            }
+        },
+    };
+}
+
+run_cli();
