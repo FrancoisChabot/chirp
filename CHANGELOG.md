@@ -1,4 +1,4 @@
-## v0.1 - Next Version
+## v0.1
 
 This is the initial reference release. Not everything will be listed in the changelog.
 

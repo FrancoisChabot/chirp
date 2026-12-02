@@ -11,7 +11,7 @@ include = [
     "Cargo.lock",
     "build.rs",
     "LICENSE",
-    "README.md",
+    "/README.md",
     "src/**",
     "lib/chirp/**",
     "docs/llm_guide.md",
