@@ -1,7 +1,5 @@
 ## v0.1 - Next Version
 
-N.B. Do not interpret this as the current state of the repo. It reflects what *will* ship with v0.1. Only once the release is cut does it become official.
-
 This is the initial reference release. Not everything will be listed in the changelog.
 
 > [!WARNING]
@@ -13,11 +11,6 @@ This is the initial reference release. Not everything will be listed in the chan
   - Records, shapes (`has { ... }`, `has [ ... ]`), structs, enums, traits, `mutual` recursive groups, and `_import` modules.
   - Lambdas, named functions, signatures, positional arguments (`pos`), pipes (`|>`), dependent result constraints, and value-dispatched trait calls.
   - Core protocols: `_Orderable`, `_Add`/`_Sub`/`_Mul`/`_Div`/`_Rem`/`_Neg`, `_Dereferenceable`, `_Indexable`, `_Enumerable`, and `_Cursor`.
-- Not included in v0.1:
-  - Static Chirp and the compiled runtime (ahead-of-time static verification and machine-code emission).
-  - Real numbers.
-  - Memory, pointers, and FFI.
-  - Public set-comparison operators (`⊆`, `⊂`, `_coextensive`).
 - Everything is still subject to change.
 
 ### Interpreter

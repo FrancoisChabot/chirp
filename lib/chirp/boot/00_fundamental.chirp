@@ -1,29 +1,5 @@
-// N.B. This file, as well as others in the `boot` directory operate under special rules:
-// - `_import` with format "__chirp_boot" is available. Normal scripts are forbidden from using this format.
-// - underscore-prefixed identifiers can be defined here. Normal scripts can only use them, not define them. This guarantees backwards-compatibility when we introduce new stuff.
-// - Public identifiers defined here appear in the global namespace. Private top-level identifiers stay in boot scope.
-
-// If you are not familiar with chirp: `final` means `unshadowable`, it's what makes `true` effectively a keyword for 
-// all intents and purposes without having to special-case it in the interpreter.
-
-// IMPORTANT:
-//                This
-//                 |
-//                 v
-// let some_var : i64 = 3;
-//
-// Is NOT a type. It's a constraint, in the form of a value whose nature implements the `_Set` trait.
-//
-// - Natures are intrinsic properties of values. A 3 is an integer, no matter what 
-// the constraint of the variable it's assigned to.
-
-// During bootstrap, the interpreter still knows how to parse and construct
-// literals, structs, lambdas, signatures, intersections, and comprehensions. What this file
-// supplies are the public bindings for the intrinsic traits and core natures/protocols.
-
-
 // --------- The Implicit ---------
-// N.B. `_import` is the ONLY identifier provided directly by the interpreter, everything else is derived from it.
+// `_import` is the ONLY identifier provided directly by the interpreter, everything else is derived from it.
 // It's the exact same `_import()` user-side code uses for modules or FFI, just with a special format here.
 
 // let pub _import : (key: string, format: string = "chirp") = HARDCODED;

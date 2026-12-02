@@ -87,7 +87,3 @@ let probe() => r ∈ r;
 Evaluating the *value-range* of `r ∈ r` is simple. It's only obligated to be a *conservative approximation* of which subset of `{true, false}` it can yield. `{true, false}` itself is a perfectly legitimate answer to that. One that the interpreter will reach via some resource exhaustion threshold. 
 
 Because the *value-range* is neither `{true}` or `{false}`, resolving `probe()` becomes mandatorily a runtime computation, one that just happens not to terminate in the same sense as `while (true) {}`.
-
-## Author annotations
-
-N.B. annotations in draft chapters are there for the author's benefit, and will all be removed by the time those chapters are finalized.

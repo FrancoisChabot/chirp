@@ -1,5 +1,3 @@
-(N.B. This guide is for the v0.1 post-proposal state of the language)
-
 # 1. Basics: Values, Natures, and Constraints
 
 ## Hello, Chirp
