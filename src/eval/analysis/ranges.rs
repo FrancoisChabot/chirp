@@ -222,6 +222,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
             RangeKind::Closed,
         ))),
         NativeId::SeqOf => Value::Nature(Nature::SeqOfSet),
+        NativeId::SeqPush | NativeId::SeqConcat | NativeId::SeqSlice => Value::Nature(Nature::Seq),
         NativeId::ComputeLambdaParamOrder
         | NativeId::NaturesConstructionOrder
         | NativeId::CallableDefaultParamOrder

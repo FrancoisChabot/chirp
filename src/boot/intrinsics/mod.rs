@@ -981,6 +981,50 @@ pub fn resolve_boot_intrinsic(
             &[],
         ),
         "seq.of" => native_fn_pos(NativeId::SeqOf, 90, &[("elem", set_c)], &["elem"], &[]),
+        "seq.push" => native_fn_pos(
+            NativeId::SeqPush,
+            167,
+            &[("xs", Value::Nature(Nature::Seq)), ("value", u.clone())],
+            &["xs", "value"],
+            &[],
+        ),
+        "seq.concat" => native_fn_pos(
+            NativeId::SeqConcat,
+            168,
+            &[
+                ("left", Value::Nature(Nature::Seq)),
+                ("right", Value::Nature(Nature::Seq)),
+            ],
+            &["left", "right"],
+            &[],
+        ),
+        "seq.slice" => {
+            let u64_set = eval
+                .env
+                .get("u64")
+                .map(|binding| binding.value.clone())
+                .unwrap_or_else(|| {
+                    Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                        Value::Int(ChirpInt::from_i64(0)),
+                        Value::Int(
+                            ChirpInt::from_decimal_str("18446744073709551615")
+                                .expect("u64 max is valid decimal"),
+                        ),
+                        RangeKind::Closed,
+                    )))
+                });
+            native_fn_pos(
+                NativeId::SeqSlice,
+                169,
+                &[
+                    ("xs", Value::Nature(Nature::Seq)),
+                    ("start", u64_set.clone()),
+                    ("end", u64_set),
+                ],
+                &["xs"],
+                &[],
+            )
+        }
         "labels.name" => native_fn_pos(
             NativeId::LabelsName,
             160,

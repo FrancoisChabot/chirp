@@ -1,0 +1,137 @@
+// `std/seq`: value-semantic sequence operations over `_seq`.
+let seq = _import("std/seq");
+let str = _import("std/string");
+let { nothing } = _import("std/optional");
+
+// Bootstrap intrinsics are pure and terminating
+_expect(_is_pure(_seq_push));
+_expect(_is_terminating(_seq_push));
+_expect(_is_pure(_seq_concat));
+_expect(_is_terminating(_seq_concat));
+_expect(_is_pure(_seq_slice));
+_expect(_is_terminating(_seq_slice));
+
+// `non_empty`, `len`, `is_empty`
+_expect([] ∉ seq.non_empty);
+_expect([1] ∈ seq.non_empty);
+_expect([1, 2] ∈ seq.non_empty);
+_expect(42 ∉ seq.non_empty);
+
+_expect(seq.len([]) == 0);
+_expect(seq.len([10, 20, 30]) == 3);
+_expect(seq.is_empty([]));
+_expect(!seq.is_empty([1]));
+
+let describe_seq(pos xs: _seq): string => match (xs) {
+    seq.non_empty => "non-empty",
+    _any => "empty",
+};
+_expect(describe_seq([]) == "empty");
+_expect(describe_seq([1]) == "non-empty");
+
+// `first`, `last`, `get`
+_expect(seq.first([10, 20, 30]) == 10);
+_expect(seq.last([10, 20, 30]) == 30);
+_expect(seq.first([99]) == 99);
+_expect(seq.last([99]) == 99);
+
+_expect(seq.get([10, 20], 0) == 10);
+_expect(seq.get([10, 20], 1) == 20);
+_expect(seq.get([10, 20], 2) == nothing);
+_expect(seq.get([], 0) == nothing);
+_expect(seq.get([10, 20], 5, default=-1) == -1);
+_expect(seq.get([nothing], 0, default=-1) == nothing);
+_expect(seq.get([nothing], 1, default=-1) == -1);
+
+// `push`, `pop`, `concat`, `flatten`
+let xs0: _seq_of(int) = [];
+let xs1: _seq_of(int) = xs0 |> seq.push(1) |> seq.push(2) |> seq.push(3);
+_expect(xs0 == []);
+_expect(xs1 == [1, 2, 3]);
+
+let popped = seq.pop(xs1);
+_expect(popped.rest == [1, 2]);
+_expect(popped.value == 3);
+let popped_single = seq.pop([42]);
+_expect(popped_single.rest == []);
+_expect(popped_single.value == 42);
+
+_expect(seq.concat([1, 2], [3, 4]) == [1, 2, 3, 4]);
+_expect(seq.concat([], [1]) == [1]);
+_expect(seq.concat([1], []) == [1]);
+_expect(seq.concat([], []) == []);
+
+_expect(seq.flatten([]) == []);
+_expect(seq.flatten([[], [1, 2], [], [3]]) == [1, 2, 3]);
+
+// `slice`, `reverse`, `from`
+_expect(seq.slice([10, 20, 30, 40]) == [10, 20, 30, 40]);
+_expect(seq.slice([10, 20, 30, 40], start=1) == [20, 30, 40]);
+_expect(seq.slice([10, 20, 30, 40], end=2) == [10, 20]);
+_expect(seq.slice([10, 20, 30, 40], start=1, end=3) == [20, 30]);
+_expect(seq.slice([10, 20, 30, 40], start=2, end=2) == []);
+_expect(seq.slice([10, 20, 30, 40], start=4, end=4) == []);
+_expect(seq.slice([], start=0, end=0) == []);
+
+_expect(seq.reverse([]) == []);
+_expect(seq.reverse([1]) == [1]);
+_expect(seq.reverse([1, 2, 3]) == [3, 2, 1]);
+
+_expect(seq.from(1..=4) == [1, 2, 3, 4]);
+_expect(seq.from(0..0) == []);
+_expect(seq.from("abc") == ['a', 'b', 'c']);
+_expect(seq.from(str.lines("a\nb\n")) == ["a", "b"]);
+_expect(seq.from(str.split("x,y,z", ",")) == ["x", "y", "z"]);
+
+// `map`, `filter`, `fold`
+let double(pos n: int): int => n * 2;
+let is_even(pos n: int): bool => n % 2 == 0;
+let add(pos acc: int, pos x: int): int => acc + x;
+
+_expect(([1, 2, 3] |> seq.map(double)) == [2, 4, 6]);
+_expect(([] |> seq.map(double)) == []);
+
+_expect(([1, 2, 3, 4, 5] |> seq.filter(is_even)) == [2, 4]);
+_expect(([] |> seq.filter(is_even)) == []);
+
+_expect(([1, 2, 3, 4] |> seq.fold(add, initial=0)) == 10);
+_expect(([] |> seq.fold(add, initial=7)) == 7);
+// Left-to-right fold order
+let append_item(pos acc: _seq, pos x: int): _seq => seq.push(acc, x);
+_expect(([1, 2, 3] |> seq.fold(append_item, initial=[])) == [1, 2, 3]);
+
+// Pipeline composition
+let pipeline = [1, 2, 3, 4, 5, 6]
+    |> seq.filter(is_even)
+    |> seq.map(fn(pos n: int) => n * 10);
+_expect(pipeline == [20, 40, 60]);
+
+// `any`, `all`, `find` (including short-circuiting)
+_expect(seq.any([1, 3, 4], is_even));
+_expect(!seq.any([1, 3, 5], is_even));
+_expect(!seq.any([], is_even));
+
+_expect(seq.all([2, 4, 6], is_even));
+_expect(!seq.all([2, 3, 6], is_even));
+_expect(seq.all([], is_even));
+
+// Short-circuiting: predicate would trap if invoked on the second element
+let trap_on_zero(pos n: int): bool => 10 / n > 0;
+_expect(seq.any([1, 0], trap_on_zero));
+let false_on_one(pos n: int): bool => if (n == 1) { false } else { 10 / n > 0 };
+_expect(!seq.all([1, 0], false_on_one));
+
+_expect(seq.find([1, 3, 4, 6], is_even) == 4);
+_expect(seq.find([1, 3, 5], is_even) == nothing);
+_expect(seq.find([1, 3, 5], is_even, default=-1) == -1);
+_expect(seq.find([nothing, 1], fn(pos v) => v == nothing, default=-1) == nothing);
+
+// `contains`, `index_of`
+_expect(seq.contains([1, "a", true], "a"));
+_expect(!seq.contains([1, "a", true], 2));
+_expect(!seq.contains([], 1));
+
+_expect(seq.index_of([10, 20, 10], 10) == 0);
+_expect(seq.index_of([10, 20, 10], 20) == 1);
+_expect(seq.index_of([10, 20, 10], 99) == nothing);
+_expect(seq.index_of([], 10) == nothing);

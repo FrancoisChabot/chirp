@@ -8,6 +8,8 @@
 ### Standard Library
 - `std/optional`
   - Added `nothing_nature`, `nothing`, and `optional(T)` for flat set-based optionality.
+- `std/seq`
+  - Added value-semantic sequence operations over `_seq` (`non_empty`, `len`, `is_empty`, `first`, `last`, `get`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`, `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`), backed by `_seq_push`, `_seq_concat`, and `_seq_slice`.
 
 ## v0.1
 

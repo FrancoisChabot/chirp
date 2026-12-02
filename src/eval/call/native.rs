@@ -355,6 +355,54 @@ pub(super) fn invoke_native(
             ))))
         }
 
+        NativeId::SeqPush => {
+            let (Some(Value::Seq(items)), Some(value)) = (rec.0.get("xs"), rec.0.get("value"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `seq.push`", span));
+            };
+            let mut out = Vec::with_capacity(items.len() + 1);
+            out.extend_from_slice(items);
+            out.push(value.clone());
+            Ok(Completion::Value(Value::Seq(Rc::from(out))))
+        }
+
+        NativeId::SeqConcat => {
+            let (Some(Value::Seq(left)), Some(Value::Seq(right))) =
+                (rec.0.get("left"), rec.0.get("right"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `seq.concat`", span));
+            };
+            let mut out = Vec::with_capacity(left.len() + right.len());
+            out.extend_from_slice(left);
+            out.extend_from_slice(right);
+            Ok(Completion::Value(Value::Seq(Rc::from(out))))
+        }
+
+        NativeId::SeqSlice => {
+            let (Some(Value::Seq(items)), Some(Value::Int(start_int)), Some(Value::Int(end_int))) =
+                (rec.0.get("xs"), rec.0.get("start"), rec.0.get("end"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `seq.slice`", span));
+            };
+            let (Some(start), Some(end)) =
+                (start_int.to_usize_checked(), end_int.to_usize_checked())
+            else {
+                return Err(eval.trap_error("`seq.slice` bounds out of range", span));
+            };
+            if start > end || end > items.len() {
+                return Err(eval.trap_error(
+                    format!(
+                        "`seq.slice` bounds {start}..{end} out of bounds for sequence of length {}",
+                        items.len()
+                    ),
+                    span,
+                ));
+            }
+            Ok(Completion::Value(Value::Seq(Rc::from(
+                items[start..end].to_vec(),
+            ))))
+        }
+
         NativeId::LabelsName => {
             let Some(Value::LabelSet(label)) = rec.0.get("label") else {
                 return Err(eval.trap_error("invalid argument for `_label_name`", span));

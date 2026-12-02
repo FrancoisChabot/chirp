@@ -1,0 +1,142 @@
+// Value-semantic sequence operations over `_seq`.
+
+let { nothing, optional } = _import("std/optional");
+
+// Sets and basic queries
+
+let pub final non_empty = { xs: _seq | _seq_len(xs) > 0 };
+
+let pub len(pos xs: _seq): u64 => _seq_len(xs);
+
+let pub is_empty(pos xs: _seq): bool => _seq_len(xs) == 0;
+
+// Element access
+
+let pub first(pos xs: non_empty) => xs[0];
+
+let pub last(pos xs: non_empty) => xs[_seq_len(xs) - 1];
+
+let pub get(pos xs: _seq, pos index: u64, default = nothing) =>
+    if (index < _seq_len(xs)) { xs[index] } else { default };
+
+// Construction and structural updates
+
+let pub push(pos xs: _seq, pos value: _any): _seq => _seq_push(xs, value);
+
+let pub pop(pos xs: non_empty): has { rest: _seq, value: _any } => do {
+    let last_idx = _seq_len(xs) - 1;
+    { rest = _seq_slice(xs, start=0, end=last_idx), value = xs[last_idx] }
+};
+
+let pub concat(pos left: _seq, pos right: _seq): _seq => _seq_concat(left, right);
+
+let pub flatten(pos seqs: _seq_of(_seq)): _seq {
+    let mut out: _seq = [];
+    for (s in seqs) {
+        out = _seq_concat(out, s);
+    }
+    out
+}
+
+let pub slice(pos xs: _seq, start: u64 = 0, end: optional(u64) = nothing): _seq {
+    let resolved_end = if (end != nothing) { end } else { _seq_len(xs) };
+    _seq_slice(xs, start=start, end=resolved_end)
+}
+
+let pub reverse(pos xs: _seq): _seq {
+    let mut out: _seq = [];
+    let mut i: u64 = _seq_len(xs);
+    while (i > 0) {
+        i -= 1;
+        out = _seq_push(out, xs[i]);
+    }
+    out
+}
+
+let pub from(pos source: { v | _is_finite(v) }): _seq {
+    let mut out: _seq = [];
+    for (x in source) {
+        out = _seq_push(out, x);
+    }
+    out
+}
+
+// Higher-order transforms and queries
+
+let pub map(pos xs: _seq, pos f: _Callable): _seq {
+    let mut out: _seq = [];
+    for (x in xs) {
+        out = _seq_push(out, f(x));
+    }
+    out
+}
+
+let pub filter(pos xs: _seq, pos pred: _Callable): _seq {
+    let mut out: _seq = [];
+    for (x in xs) {
+        let keep: bool = pred(x);
+        if (keep) {
+            out = _seq_push(out, x);
+        }
+    }
+    out
+}
+
+let pub fold(pos xs: _seq, initial: _any, pos f: _Callable) {
+    let mut acc: _any = initial;
+    for (x in xs) {
+        acc = f(acc, x);
+    }
+    acc
+}
+
+let pub any(pos xs: _seq, pos pred: _Callable): bool {
+    for (x in xs) {
+        let hit: bool = pred(x);
+        if (hit) {
+            return true;
+        }
+    }
+    false
+}
+
+let pub all(pos xs: _seq, pos pred: _Callable): bool {
+    for (x in xs) {
+        let ok: bool = pred(x);
+        if (!ok) {
+            return false;
+        }
+    }
+    true
+}
+
+let pub find(pos xs: _seq, pos pred: _Callable, default = nothing) {
+    for (x in xs) {
+        let hit: bool = pred(x);
+        if (hit) {
+            return x;
+        }
+    }
+    default
+}
+
+let pub contains(pos xs: _seq, pos value: _any): bool {
+    for (x in xs) {
+        if (x == value) {
+            return true;
+        }
+    }
+    false
+}
+
+let pub index_of(pos xs: _seq, pos value: _any): optional(u64) {
+    let n = _seq_len(xs);
+    let mut i: u64 = 0;
+    while (i < n) {
+        if (xs[i] == value) {
+            return i;
+        }
+        i += 1;
+    }
+    nothing
+}

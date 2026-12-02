@@ -36,8 +36,8 @@ Pure combinators over `_Enumerable`, `_Cursor`, and `_Dereferenceable` ([Enumera
 - Adapters: `map`, `filter`, `take`, `skip`, `enumerate`, `zip`.
 
 ### `std/seq`
-Value-semantic operations on `_seq` (extending bootstrap's `_seq_len` and `_seq_of`; core v0.2 proposal in [std_seq.md](../v0.2/std_seq.md)).
-- Access and construction: `len`, `is_empty`, `get(xs, i, default = nothing)`, `first`, `last`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`.
+Value-semantic operations on `_seq` (core operations shipped in `std/seq`).
+- Access and construction: `non_empty`, `len`, `is_empty`, `get(xs, i, default = nothing)`, `first`, `last`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`.
 - Transforms and queries: `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`, plus future additions `sort` (for `_Orderable` elements), `dedup`, and `subtract` (multiset difference preserving order, used by `test_conformance.chirp`).
 
 ### `std/map`
@@ -111,6 +111,6 @@ Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` a
 ## Open questions
 
 1. **`std/string` vs. `std/text`**: Keep `std/string` (low-level cursor/iterator layer) and `std/text` (high-level string utilities) separate as in the current design targets, or merge them into a single `std/string` module?
-2. **`std/seq` vs. `std/vec`**: [std_seq.md](../v0.2/std_seq.md) proposes consolidating on `std/seq` over `_seq` and `_seq_of(T)` (retrofitting [lexer.chirp](../../design_targets/lexer.chirp) away from `std/vec` and aligning [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
+2. **`std/seq` vs. `std/vec`**: Resolved by consolidating on `std/seq` over `_seq` and `_seq_of(T)` (future cleanup: retrofit [lexer.chirp](../../design_targets/lexer.chirp) away from `std/vec` and align [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
 3. **Formatting vs. f-strings**: Coordinate `std/text.format` with [fstrings.md](fstrings.md) so display formatting is not duplicated across two incompatible mini-languages.
 4. **JSON object representation**: Decide whether `std/json.decode` maps JSON objects to `_record` (requiring a string-to-label primitive) or to `std/map` (or offers both), since arbitrary JSON keys are not always valid Chirp identifiers.

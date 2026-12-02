@@ -1,0 +1,3 @@
+// `std/seq.filter` requires the predicate to yield a `bool`.
+let seq = _import("std/seq");
+let x = seq.filter([1, 2], fn(pos n: int) => n);

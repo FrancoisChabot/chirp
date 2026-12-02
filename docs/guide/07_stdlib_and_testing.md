@@ -44,6 +44,20 @@ let p1 = find_port({ port = 3000 });    // 3000
 let p2 = find_port({ port = nothing }); // 8080
 ```
 
+## `std/seq`
+
+`std/seq` provides value-semantic operations on `_seq` values: queries (`non_empty`, `len`, `is_empty`, `contains`, `index_of`), element access (`first`, `last`, `get`), construction/updates (`push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`), and higher-order transforms (`map`, `filter`, `fold`, `any`, `all`, `find`).
+
+```chirp
+let seq = _import("std/seq");
+
+let doubled_evens = seq.from(1..=6)
+    |> seq.filter(fn(pos n: int) => n % 2 == 0)
+    |> seq.map(fn(pos n: int) => n * 2); // [4, 8, 12]
+
+let total = doubled_evens |> seq.fold(fn(pos acc: int, pos n: int) => acc + n, initial=0); // 24
+```
+
 ## Writing Tests with `chirp test`
 
 ```chirp

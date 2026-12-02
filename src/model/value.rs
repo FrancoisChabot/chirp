@@ -96,6 +96,9 @@ pub enum NativeId {
     SeqIndex,
     SeqLen,
     SeqOf,
+    SeqPush,
+    SeqConcat,
+    SeqSlice,
     LabelsName,
     RecordsLabels,
     RecordsHas,
@@ -227,6 +230,9 @@ impl NativeId {
             | NativeId::SeqIndex
             | NativeId::SeqLen
             | NativeId::SeqOf
+            | NativeId::SeqPush
+            | NativeId::SeqConcat
+            | NativeId::SeqSlice
             | NativeId::LabelsName
             | NativeId::RecordsLabels
             | NativeId::RecordsHas
@@ -362,6 +368,9 @@ impl NativeId {
             NativeId::SeqIndex => "seq.index",
             NativeId::SeqLen => "_seq_len",
             NativeId::SeqOf => "_seq_of",
+            NativeId::SeqPush => "seq.push",
+            NativeId::SeqConcat => "seq.concat",
+            NativeId::SeqSlice => "seq.slice",
             NativeId::LabelsName => "_label_name",
             NativeId::RecordsLabels => "_record_labels",
             NativeId::RecordsHas => "_record_has",

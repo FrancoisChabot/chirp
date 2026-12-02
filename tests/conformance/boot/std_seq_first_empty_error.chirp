@@ -1,0 +1,3 @@
+// `std/seq.first` requires `non_empty`.
+let seq = _import("std/seq");
+let x = seq.first([]);

@@ -147,7 +147,7 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
 - **Natures & Values (`final`):** `int`, `char`, `string`, `bool`, `true`, `false`, `_any`, `_nature`, `_record`, `_empty_record`, `_shape`, `_label`, `_origin`, `_lambda`, `_param_space`, `_signature`, `_trait`, `_seq`, `_range`, `_NatureKind` (`builtin`, `structure`, `enumeration`, `minted`).
 - **Integer Ranges (`final`):** `i8` (`-128..=127`), `i16`, `i32`, `i64`, `u8` (`0..=255`), `u16`, `u32`, `u64`.
 - **Core Traits:** `_Set` (`belongs`, `belongs_range`), `_Callable` (`param_space`, `param_defaults`, `param_order`, `result_space`, `invoke`), `_Orderable` (`le`), `_Dereferenceable` (`can_deref`, `deref`), `_Indexable` (`can_index`, `index`), `_Cursor` (`next`), `_Enumerable` (`can_enumerate`, `is_finite`, `start`), `_Add`/`_Sub`/`_Mul`/`_Div`/`_Rem` (`rhs_domain`, op), `_Neg` (`neg`).
-- **Key Functions:** `_same(pos left, pos right)`, `_nature(of=v)`, `_nature_kind(pos n)`, `_struct_nature`, `_natures_in_set`, `_is_enumerable`, `_is_finite`, `_is_pure`, `_is_terminating`, `_pure_fn`, `_describe_range`, `_seq_len(pos s)`, `_seq_of(pos C)`, `_label_name(pos label)`, `_record_labels(pos record)`, `_record_has(pos record, pos label)`, `_record_get(pos record, pos label)`, `_record_with(pos record, pos label, value)`, `_shape_fields(pos shape)`, `_strip_defaults(pos p)`, `_invoke`, `_promise`, `_panic`, `_seal_trait`, `_exclude(trait, on)`, `_implements(trait, on)`, `_implementation(trait, on)`, `_interface_of`, `_mint_origin`, `_mint_finite`, `_make_shape`, `_make_struct`, `_make_enum`, `_make_trait`, `_make_signature`, `_make_procedure_signature`, `_make_dependent_signature`.
+- **Key Functions:** `_same(pos left, pos right)`, `_nature(of=v)`, `_nature_kind(pos n)`, `_struct_nature`, `_natures_in_set`, `_is_enumerable`, `_is_finite`, `_is_pure`, `_is_terminating`, `_pure_fn`, `_describe_range`, `_seq_len(pos s)`, `_seq_of(pos C)`, `_seq_push(pos xs, pos value)`, `_seq_concat(pos left, pos right)`, `_seq_slice(pos xs, start, end)`, `_label_name(pos label)`, `_record_labels(pos record)`, `_record_has(pos record, pos label)`, `_record_get(pos record, pos label)`, `_record_with(pos record, pos label, value)`, `_shape_fields(pos shape)`, `_strip_defaults(pos p)`, `_invoke`, `_promise`, `_panic`, `_seal_trait`, `_exclude(trait, on)`, `_implements(trait, on)`, `_implementation(trait, on)`, `_interface_of`, `_mint_origin`, `_mint_finite`, `_make_shape`, `_make_struct`, `_make_enum`, `_make_trait`, `_make_signature`, `_make_procedure_signature`, `_make_dependent_signature`.
 
 ## 5. Standard Library (v0.1)
 - **`std/io`**:
@@ -160,6 +160,11 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
   - `exit(pos code: u8 = 0): {}`
 - **`std/optional`**:
   - `nothing_nature` (1-element minted nature), `nothing` (singleton absence value; not a set), `optional(pos T: _Set): _Set` (`T ∪ {nothing}`)
+- **`std/seq`**:
+  - `non_empty` (`{ xs: _seq | _seq_len(xs) > 0 }`), `len(pos xs)`, `is_empty(pos xs)`
+  - `first(pos xs: non_empty)`, `last(pos xs: non_empty)`, `get(pos xs, pos index: u64, default = nothing)`
+  - `push(pos xs, pos value)`, `pop(pos xs: non_empty)` (`{ rest, value }`), `concat(pos left, pos right)`, `flatten(pos seqs: _seq_of(_seq))`, `slice(pos xs, start: u64 = 0, end: optional(u64) = nothing)`, `reverse(pos xs)`, `from(pos source)` (finite `_Enumerable`)
+  - `map(pos xs, pos f)`, `filter(pos xs, pos pred)`, `fold(pos xs, initial, pos f)`, `any(pos xs, pos pred)`, `all(pos xs, pos pred)`, `find(pos xs, pos pred, default = nothing)`, `contains(pos xs, pos value)`, `index_of(pos xs, pos value): optional(u64)`
 - **`std/string`**:
   - `len(pos src: string): u64`, `char_at(pos src: string, pos index: u64): char`
   - `Iter = struct { src: string, pos: u64 = 0 | pos <= len(src) }` (implements `_Dereferenceable`, `_Indexable`, `_Orderable`, `_Add` with `u64`)
