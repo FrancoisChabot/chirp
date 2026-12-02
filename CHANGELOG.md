@@ -1,5 +1,8 @@
 ## Unreleased (v0.2)
 
+### Language
+- Positional sequence shapes `has [...]` now accept nested record shape shorthand `{ field: C, ... }` (desugaring to `has { field: C, ... }`).
+
 ### Standard Library
 - `std/optional`
   - Added `nothing_nature`, `nothing`, and `optional(T)` for flat set-based optionality.

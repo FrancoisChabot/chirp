@@ -145,7 +145,10 @@
                | IDENT <parameter-list> <opt-result-constraint> <fn-body>
 <shape-expression> ::= "has" "{" "}" | "has" "{" <shape-fields> <record-tail> "}"
 <tuple-literal>          ::= "[" <tuple-items> "]"
-<tuple-shape-expression> ::= "has" "[" <tuple-items> "]"
+<tuple-shape-expression> ::= "has" "[" <tuple-shape-items> "]"
+<tuple-shape-items>      ::= ε | <tuple-shape-item-list> <trailing-comma>
+<tuple-shape-item-list>  ::= <tuple-shape-item> | <tuple-shape-item> "," <tuple-shape-item-list>
+<tuple-shape-item>       ::= <expression> | "{" <shape-fields> <trailing-comma> "}"
 <tuple-items>            ::= ε | <expressions> <trailing-comma>
 <shape-fields> ::= <shape-field> | <shape-field> "," <shape-fields>
 <shape-field> ::= IDENT ":" <expression>

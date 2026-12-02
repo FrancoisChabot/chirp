@@ -1198,3 +1198,78 @@ fn raw_line_endings_cannot_continue_a_quoted_literal() {
         }
     }
 }
+
+#[test]
+fn nested_record_shapes_in_has_sequences() {
+    let m = parse_src(
+        r#"
+        let a = has [int, { name: string, age: int, }];
+        let b = has [{ x: int | x > 0 }, { y: int } ];
+        let c = has [{ x: int | x > 0 } ∪ {0}, {}, {1}];
+        let d = has [string, { rows: has [int, { k: string }] }];
+        "#,
+    );
+    assert_eq!(m.entries.len(), 4);
+
+    // `a` second element is ShapeExpr with 2 fields, predicate None
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::TupleShapeExpr(items) => {
+                assert_eq!(items.len(), 2);
+                assert!(matches!(
+                    &items[1].kind,
+                    ExprKind::ShapeExpr {
+                        fields,
+                        predicate: None
+                    } if fields.len() == 2 && fields[0].name == "name" && fields[1].name == "age"
+                ));
+            }
+            other => panic!("expected TupleShapeExpr, got {other:?}"),
+        },
+        other => panic!("expected let, got {other:?}"),
+    }
+
+    // `b` first element is SetPred, second is ShapeExpr
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::TupleShapeExpr(items) => {
+                assert_eq!(items.len(), 2);
+                assert!(matches!(&items[0].kind, ExprKind::PredicateSet { .. }));
+                assert!(matches!(
+                    &items[1].kind,
+                    ExprKind::ShapeExpr {
+                        fields,
+                        predicate: None
+                    } if fields.len() == 1
+                ));
+            }
+            other => panic!("expected TupleShapeExpr, got {other:?}"),
+        },
+        other => panic!("expected let, got {other:?}"),
+    }
+
+    // `c` has Union(PredicateSet, EnumeratedSet), empty EnumeratedSet, singleton EnumeratedSet
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::TupleShapeExpr(items) => {
+                assert_eq!(items.len(), 3);
+                assert!(matches!(
+                    &items[0].kind,
+                    ExprKind::Binary {
+                        op: chirp::syntax::ast::BinaryOp::Union,
+                        ..
+                    }
+                ));
+                assert!(matches!(&items[1].kind, ExprKind::EnumeratedSet(v) if v.is_empty()));
+                assert!(matches!(&items[2].kind, ExprKind::EnumeratedSet(v) if v.len() == 1));
+            }
+            other => panic!("expected TupleShapeExpr, got {other:?}"),
+        },
+        other => panic!("expected let, got {other:?}"),
+    }
+
+    // Rejected forms: whole-record predicate in shorthand, shorthand as binary operand
+    assert_parse_fails("has [{ a: int, b: int | a < b }];");
+    assert_parse_fails("has [{ a: int } ∪ has { b: string }];");
+    assert_parse_fails("has [int ∪ { a: int }];");
+}

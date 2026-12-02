@@ -1225,10 +1225,70 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn parse_tuple_shape_items(&mut self) -> Result<(Vec<Expr>, Span), Trap> {
+        self.expect(&TokenKind::LBracket)?;
+        let mut items = Vec::new();
+        while !self.at(&TokenKind::RBracket) {
+            items.push(self.parse_tuple_shape_item()?);
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self.expect(&TokenKind::RBracket)?;
+        Ok((items, end))
+    }
+
+    fn parse_tuple_shape_item(&mut self) -> Result<Expr, Trap> {
+        if self.at(&TokenKind::LBrace)
+            && matches!(self.peek_n(1).kind, TokenKind::Ident(_))
+            && self.peek_n(2).kind == TokenKind::Colon
+        {
+            let saved_pos = self.pos;
+            let start = self.expect(&TokenKind::LBrace)?;
+            let (first_name, first_sp) = self.expect_ident()?;
+            self.expect(&TokenKind::Colon)?;
+            let first_constraint = self.parse_expression()?;
+            if self.at(&TokenKind::Pipe) {
+                // `{ x: C | pred }` is a predicate set (possibly followed by operators).
+                self.pos = saved_pos;
+                return self.parse_expression();
+            }
+            let mut fields = vec![ShapeField {
+                span: first_sp.merge(first_constraint.span),
+                name: first_name,
+                constraint: first_constraint,
+            }];
+            if self.eat(&TokenKind::Comma) {
+                while !self.at(&TokenKind::RBrace) {
+                    let (name, name_sp) = self.expect_ident()?;
+                    self.expect(&TokenKind::Colon)?;
+                    let constraint = self.parse_expression()?;
+                    fields.push(ShapeField {
+                        span: name_sp.merge(constraint.span),
+                        name,
+                        constraint,
+                    });
+                    if !self.eat(&TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            let end = self.expect(&TokenKind::RBrace)?;
+            return Ok(Expr {
+                span: start.merge(end),
+                kind: ExprKind::ShapeExpr {
+                    fields,
+                    predicate: None,
+                },
+            });
+        }
+        self.parse_expression()
+    }
+
     fn parse_shape_expr(&mut self) -> Result<Expr, Trap> {
         let start = self.expect(&TokenKind::Has)?;
         if self.at(&TokenKind::LBracket) {
-            let (items, end) = self.parse_tuple_items()?;
+            let (items, end) = self.parse_tuple_shape_items()?;
             return Ok(Expr {
                 span: start.merge(end),
                 kind: ExprKind::TupleShapeExpr(items),

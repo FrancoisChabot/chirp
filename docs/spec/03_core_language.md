@@ -144,6 +144,7 @@ A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) e
   - Within it, each declared field or slot name binds the corresponding field or member of the candidate *value*, regardless of declaration order, shadowing outer names.
   - The *whole-record predicate* has a stable *origin* at the declaration site and uses ordinary *computation* *sameness*.
 - `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `fn((...) [-> R])` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
+- Within a positional sequence shape `has [ ... ]`, a position MAY use the shorthand `{ field: C, ... }` (one or more `IDENT : <expression>` entries, with an optional trailing comma, occupying the entire position) as syntactic sugar for `has { field: C, ... }`. Inside `has [ ... ]`, `{}` remains the empty *enumerated set*, `{ e }` remains a singleton *enumerated set*, and `{ x: C | p }` (top-level `|` after the first constraint) remains a *predicate set*; use an explicit `has { ... }` for a *whole-record predicate*, an empty record *shape*, or a record *shape* used as an operand of a larger expression.
 
 ### Enums
 

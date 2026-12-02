@@ -23,6 +23,7 @@ let ok1 = { name = "Ada", age = 36 } ∈ Named;          // true
 let ok2 = { min = 0, max = 10, step = 2 } ∈ NonEmptySpan; // true
 
 let Pair = has [int, string];
+let Tagged = has [string, { id: int }];  // shorthand for has [string, has { id: int }]
 let nums: _seq_of(int) = [1, 2, 3];
 let ok3 = [42, "hi"] ∈ Pair;                           // true
 ```

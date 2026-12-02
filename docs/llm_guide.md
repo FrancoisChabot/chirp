@@ -56,7 +56,7 @@ let Color = enum { red, green, blue };
 let warm = Color \ .blue;            // `.blue` is the label set matching any enum value named `blue`
 
 let Named = has { name: string };    // open structural shape (matches records & structs)
-let Pair = has [int, string];        // fixed-arity sequence shape
+let Pair = has [int, string];        // fixed-arity sequence shape (nested `{ k: C }` omits `has`)
 
 let Span = struct {
     pos lo: int = 0,                 // `pos` opts slot into positional construction

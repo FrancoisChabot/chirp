@@ -1,0 +1,45 @@
+// Nested record shape shorthand inside `has [...]` positional sequence shapes.
+let Phase = enum { header, diagnostics, done };
+
+// Shorthand desugars identically to `has { ... }`, preserving sameness.
+let s1 = has [==Phase.header, { schema: string }];
+let s2 = has [==Phase.header, has { schema: string }];
+_expect(s1 == s2);
+
+// Trailing comma and multiple fields
+let s3 = has [int, { a: int, b: string, }];
+_expect(s3 == has [int, has { a: int, b: string }]);
+
+// Matching and open-record behavior
+let dispatch(pos phase: Phase, pos event: _any): string => match ([phase, event]) {
+    has [==Phase.header, { schema: _any }] => "header",
+    has [==Phase.diagnostics, { event: =="diagnostic" }] => "diag",
+    _any => "other",
+};
+
+_expect(dispatch(Phase.header, { schema = 1, extra = true }) == "header");
+_expect(dispatch(Phase.header, { other = 1 }) == "other");
+_expect(dispatch(Phase.diagnostics, { event = "diagnostic", msg = "ok" }) == "diag");
+_expect(dispatch(Phase.diagnostics, { event = "summary" }) == "other");
+_expect(dispatch(Phase.done, { schema = 1 }) == "other");
+
+// Deep nesting with explicit `has [...]` inside field constraints
+let batch = has [string, { rows: has [int, { tag: string }] }];
+_expect(["b1", { rows = [1, { tag = "ok", extra = 2 }] }] ∈ batch);
+_expect(["b1", { rows = [1, { tag = 99 }] }] ∉ batch);
+
+// Predicate sets, empty sets, singleton sets, and explicit `has {}` / `has { ... | ... }`
+let positive_pair = has [{ x: int | x > 0 }, int];
+_expect([3, -1] ∈ positive_pair);
+_expect([0, -1] ∉ positive_pair);
+
+let empty_first = has [{}, int];
+_expect([1, 2] ∉ empty_first);
+
+let singleton_first = has [{42}, { label: string }];
+_expect([42, { label = "hi" }] ∈ singleton_first);
+_expect([41, { label = "hi" }] ∉ singleton_first);
+
+let record_pair = has [has {}, has { low: int, high: int | low <= high }];
+_expect([_empty_record, { low = 1, high = 2 }] ∈ record_pair);
+_expect([_empty_record, { low = 3, high = 2 }] ∉ record_pair);
