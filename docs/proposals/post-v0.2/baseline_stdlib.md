@@ -16,7 +16,7 @@ A high-level layout for Chirp's baseline `std/` library, grounded in the existin
 No OS or host dependencies.
 
 ### `std/optional`
-Flat set-union optionality ([Nothing](../v0.2/nothing.md)).
+Flat set-union optionality (shipped in `std/optional`).
 - `nothing`, `nothing_nature`, `optional(pos T: _Set): _Set => T ∪ {nothing}`.
 - Candidate future addition: a tagged `Some` *struct* for generic containers that need nestable optionality over `_any`.
 

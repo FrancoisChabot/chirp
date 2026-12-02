@@ -18,7 +18,7 @@ Condensed, by-LLMs-for-LLMs manual for **Dynamic Chirp v0.1**, baked into the `c
   - Standalone code blocks MUST use `do { ... }` (direct `{ ... }` is only allowed as a control body on `if`/`else`/`while`/`for`/`fn`/`let f()`).
 - **Semicolons:** Arrow-bodied named functions (`let f(pos x: int) => x + 1;`) and value-form `do`/`if`/`match` require trailing `;`. Control-bodied `let f(pos x: int) { x + 1 }`, `while`, `for`, `impl`, and statement-only `if`/`do`/`match` may omit `;`.
 - **Loops:** `for (x in col)` traverses any `_Enumerable` (strings, sequences, custom iterators; keeps duplicates). `for (x ∈ set)` additionally requires `set ∈ _Set` and checks belonging per element.
-- **No `null` / `Result` / `Option`:** Model errors and optionality with set unions (`int ∪ ParseError`, `string ∪ _empty_record`) and narrow with `match` or `if (x ∈ ...)`.
+- **No `null` / `Result` / `Option`:** Model errors and optionality with set unions (`int ∪ ParseError`, or `optional(string)` / `nothing` from `std/optional`) and narrow with `match` or `if (x ∈ ...)` / `if (x != nothing)`.
 - **No `_`-prefixed definitions:** Ordinary modules may *use* `_`-prefixed names (`_any`, `_import`, `_Set`, `_seq_len`, ...) but MUST NOT define them (nor `#_` labels).
 - **ASCII operator fallbacks:** `_in` (`∈`), `_notin` (`∉`), `_union` (`∪`), `_inter` (`∩`), `<=` (`≤`), `>=` (`≥`). Run `chirp fmt` to canonicalize to Unicode.
 
@@ -157,6 +157,8 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
 - **`std/sys`**:
   - `args(): _seq_of(string)` (script args after `--`)
   - `exit(pos code: u8 = 0): {}`
+- **`std/optional`**:
+  - `nothing_nature` (1-element minted nature), `nothing` (singleton absence value; not a set), `optional(pos T: _Set): _Set` (`T ∪ {nothing}`)
 - **`std/string`**:
   - `len(pos src: string): u64`, `char_at(pos src: string, pos index: u64): char`
   - `Iter = struct { src: string, pos: u64 = 0 | pos <= len(src) }` (implements `_Dereferenceable`, `_Indexable`, `_Orderable`, `_Add` with `u64`)

@@ -1,3 +1,9 @@
+## Unreleased (v0.2)
+
+### Standard Library
+- `std/optional`
+  - Added `nothing_nature`, `nothing`, and `optional(T)` for flat set-based optionality.
+
 ## v0.1
 
 This is the initial reference release. Not everything will be listed in the changelog.

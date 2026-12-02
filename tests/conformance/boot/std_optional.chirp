@@ -1,0 +1,100 @@
+// `std/optional`: singleton absence value `nothing` and flat `optional(T)`.
+let opt1 = _import("std/optional");
+let { nothing, nothing_nature, optional } = _import("std/optional");
+
+// Shared singleton identity across imports
+_expect(opt1.nothing == nothing);
+_expect(opt1.nothing_nature == nothing_nature);
+_expect(_same(opt1.nothing, nothing));
+
+// Intrinsic nature & disjointness
+_expect(_nature(of=nothing) == nothing_nature);
+_expect(nothing ∈ nothing_nature);
+_expect(nothing ∉ _Set);
+_expect(nothing ∉ int);
+_expect(nothing ∉ bool);
+_expect(nothing ∉ _record);
+_expect(nothing != 0);
+_expect(nothing != false);
+_expect(nothing != _empty_record);
+_expect(nothing == nothing);
+
+// Finite enumeration of `{nothing}` and `nothing_nature`
+_expect(_is_finite({nothing}));
+_expect(_is_finite(nothing_nature));
+let mut count1: int = 0;
+for (v ∈ {nothing}) {
+    _expect(v == nothing);
+    count1 += 1;
+}
+_expect(count1 == 1);
+
+let mut count2: int = 0;
+for (v ∈ nothing_nature) {
+    _expect(v == nothing);
+    count2 += 1;
+}
+_expect(count2 == 1);
+
+// No built-in behavioral traits on `nothing_nature`
+_expect(!_implements(trait=_Orderable, on=nothing_nature));
+_expect(!_implements(trait=_Callable, on=nothing_nature));
+_expect(!_implements(trait=_Dereferenceable, on=nothing_nature));
+_expect(!_implements(trait=_Indexable, on=nothing_nature));
+_expect(!_implements(trait=_Add, on=nothing_nature));
+_expect(!_implements(trait=_Sub, on=nothing_nature));
+_expect(!_implements(trait=_Mul, on=nothing_nature));
+_expect(!_implements(trait=_Div, on=nothing_nature));
+_expect(!_implements(trait=_Rem, on=nothing_nature));
+_expect(!_implements(trait=_Neg, on=nothing_nature));
+
+// `optional(T)` belonging and idempotence
+let OptInt = optional(int);
+_expect(42 ∈ OptInt);
+_expect(nothing ∈ OptInt);
+_expect("hi" ∉ OptInt);
+
+let OptOptInt = optional(OptInt);
+_expect(42 ∈ OptOptInt);
+_expect(nothing ∈ OptOptInt);
+_expect("hi" ∉ OptOptInt);
+
+let OptAny = optional(_any);
+_expect(nothing ∈ OptAny);
+_expect(123 ∈ OptAny);
+
+// Usage with flow-sensitive refinement and match
+let find_port(pos cfg: has { port: optional(int) }): int {
+    let p = cfg.port;
+    if (p != nothing) {
+        p
+    } else {
+        8080
+    }
+}
+
+_expect(find_port({ port = 3000 }) == 3000);
+_expect(find_port({ port = nothing }) == 8080);
+
+let describe_port(pos p: optional(int)): string => match (p) {
+    ==nothing => "default",
+    int => "explicit",
+};
+_expect(describe_port(nothing) == "default");
+_expect(describe_port(80) == "explicit");
+
+let describe_port2(pos p: optional(int)): string => match (p) {
+    {nothing} => "none",
+    int => "some",
+};
+_expect(describe_port2(nothing) == "none");
+_expect(describe_port2(0) == "some");
+
+// Shapes distinguish present `nothing` from absent key
+let user_shape = has {
+    name: string,
+    nickname: optional(string),
+};
+_expect({ name = "Alice", nickname = nothing } ∈ user_shape);
+_expect({ name = "Alice", nickname = "Ali" } ∈ user_shape);
+_expect({ name = "Alice" } ∉ user_shape);

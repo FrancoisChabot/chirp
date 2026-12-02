@@ -1,0 +1,7 @@
+// Singleton absence value and flat optionality helper.
+
+let minted = _mint_finite(1);
+let pub final nothing_nature = minted.nature;
+let pub final nothing = minted.values[0];
+
+let pub optional(pos T: _Set): _Set => T ∪ {nothing};

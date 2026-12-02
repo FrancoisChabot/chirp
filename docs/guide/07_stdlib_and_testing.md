@@ -28,6 +28,22 @@ let s = "hello";
 let sub = str.slice_range(str.begin(s)..(str.begin(s) + 3)); // "hel"
 ```
 
+## `std/optional`
+
+`std/optional` provides a shared singleton absence value `nothing` (of minted nature `nothing_nature`) and a flat optionality helper `optional(T)` (`T ∪ {nothing}`).
+
+```chirp
+let { nothing, optional } = _import("std/optional");
+
+let find_port(pos cfg: has { port: optional(int) }): int {
+    let p = cfg.port;
+    if (p != nothing) { p } else { 8080 }
+}
+
+let p1 = find_port({ port = 3000 });    // 3000
+let p2 = find_port({ port = nothing }); // 8080
+```
+
 ## Writing Tests with `chirp test`
 
 ```chirp
