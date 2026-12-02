@@ -54,7 +54,7 @@ Pure modules with no OS I/O.
 - `std/text`: higher-level string utilities (`contains`, `starts_with`, `ends_with`, `trim`, `trim_start`, `trim_end`, `split`, `lines`, `join`, `replace`, `format`).
 
 ### `std/unicode`
-Unicode character classification and code-point helpers (motivated by [lexer.chirp](../../design_targets/lexer.chirp); v0.2 proposal in [std_unicode.md](../v0.2/std_unicode.md)).
+Unicode character classification and code-point helpers (shipped in `std/unicode`).
 - Predicates: `is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`.
 - Pre-built character *sets* (`ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`) and scalar-value conversions (`scalar_value`, `code_point`, `from_code_point`).
 

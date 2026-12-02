@@ -79,6 +79,7 @@ Standard library modules imported via `_import("std/...")` build on these primit
 - `std/string` provides `len`, `char_at`, `Iter`, `begin`, `end`, `next`, `advance`, `has_prefix_at`, `slice_range` (with `Iter` implementing `_Dereferenceable`, `_Indexable`, `_Orderable`, and `_Add`), and lazy `_Enumerable` splitters `lines` and `split`.
 - `std/optional` provides `nothing_nature`, `nothing`, and `optional(T)`.
 - `std/seq` provides value-semantic operations over `_seq` (`non_empty`, `len`, `is_empty`, `first`, `last`, `get`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`, `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`), backed by `_seq_push`, `_seq_concat`, and `_seq_slice`.
+- `std/unicode` provides Unicode scalar-value conversions (`scalar_value`, `code_point`, `from_code_point`), character classification predicates (`is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`), and corresponding finite-enumerable character *sets* (`ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`).
 - `std/io` provides `stdout`, `stderr`, `IoError`, `print`, `write`, `read_line`, `read_stdin`, and `read_file` (returning `string ∪ IoError`).
 - `std/sys` provides `args` and `exit`.
 

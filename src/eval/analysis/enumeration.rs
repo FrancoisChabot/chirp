@@ -231,8 +231,190 @@ fn normally_yields(
             return normally_yields(eval, tail, &local, budget);
         }
 
+        ExprKind::Call { callee, args } => {
+            return normally_yields_call(eval, callee, args, scope, budget);
+        }
+
         _ => {}
     }
     eval_static_const(eval, expr, scope)
         .map(|value| Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![value]))))
+}
+
+fn range_satisfies_constraint(range: &Value, constraint: &Value) -> bool {
+    match constraint {
+        Value::UniversalSet => true,
+        Value::Nature(expected) => {
+            candidate_nature(range).is_some_and(|actual| same_nature(&actual, expected))
+        }
+        _ => same(range, constraint),
+    }
+}
+
+fn is_total_normal_native(id: NativeId) -> bool {
+    matches!(
+        id,
+        NativeId::UnicodeIsXidStart
+            | NativeId::UnicodeIsXidContinue
+            | NativeId::UnicodeIsWhitespace
+            | NativeId::UnicodeIsAlphabetic
+            | NativeId::UnicodeIsNumeric
+            | NativeId::UnicodeIsLowercase
+            | NativeId::UnicodeIsUppercase
+            | NativeId::UnicodeIsControl
+            | NativeId::CharCodePoint
+            | NativeId::ValuesSame
+            | NativeId::NaturesNatureOf
+            | NativeId::NaturesNatureKind
+            | NativeId::StrLen
+            | NativeId::SeqLen
+            | NativeId::LabelsName
+            | NativeId::RecordsLabels
+            | NativeId::RecordsHas
+            | NativeId::MathIntLe
+            | NativeId::MathCharLe
+            | NativeId::MathStringLe
+            | NativeId::MathIntAdd
+            | NativeId::MathIntSub
+            | NativeId::MathIntMul
+            | NativeId::MathIntNeg
+    )
+}
+
+fn bind_normal_call_args(
+    eval: &Evaluator,
+    args: &CallArgs,
+    param_space: &Shape,
+    param_order: &[String],
+    param_defaults: &Record,
+    scope: &HashMap<String, Value>,
+    budget: usize,
+) -> Option<HashMap<String, Value>> {
+    if param_space.predicate.is_some() {
+        return None;
+    }
+    let mut bound: HashMap<String, Value> = HashMap::new();
+    match args {
+        CallArgs::Empty => {}
+        CallArgs::Named(fields) => {
+            for f in fields {
+                if bound.contains_key(&f.name) || !param_space.fields.contains_key(&f.name) {
+                    return None;
+                }
+                let range = normally_yields(eval, &f.value, scope, budget)?;
+                bound.insert(f.name.clone(), range);
+            }
+        }
+        CallArgs::Positional { unnamed, named } => {
+            for f in named {
+                if bound.contains_key(&f.name) || !param_space.fields.contains_key(&f.name) {
+                    return None;
+                }
+                let range = normally_yields(eval, &f.value, scope, budget)?;
+                bound.insert(f.name.clone(), range);
+            }
+            let remaining: Vec<&String> = param_order
+                .iter()
+                .filter(|name| !bound.contains_key(*name))
+                .collect();
+            if unnamed.len() > remaining.len() {
+                return None;
+            }
+            for (expr, name) in unnamed.iter().zip(remaining) {
+                let range = normally_yields(eval, expr, scope, budget)?;
+                bound.insert(name.clone(), range);
+            }
+        }
+        CallArgs::Spread { .. } => return None,
+    }
+    for (param_name, constraint) in &param_space.fields {
+        let arg_range = if let Some(range) = bound.get(param_name) {
+            range.clone()
+        } else {
+            let default_val = param_defaults.0.get(param_name)?;
+            let range = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![default_val.clone()])));
+            bound.insert(param_name.clone(), range.clone());
+            range
+        };
+        if !range_satisfies_constraint(&arg_range, constraint) {
+            return None;
+        }
+    }
+    Some(bound)
+}
+
+fn normally_yields_call(
+    eval: &Evaluator,
+    callee: &Expr,
+    args: &CallArgs,
+    scope: &HashMap<String, Value>,
+    budget: usize,
+) -> Option<Value> {
+    let Value::Computation(comp) = eval_static_const(eval, callee, scope)? else {
+        return None;
+    };
+    match comp.as_ref() {
+        Computation::Native {
+            id,
+            param_space,
+            param_order,
+            param_defaults,
+            ..
+        } => {
+            if !is_total_normal_native(*id) {
+                return None;
+            }
+            let _bound = bind_normal_call_args(
+                eval,
+                args,
+                param_space,
+                param_order,
+                param_defaults,
+                scope,
+                budget,
+            )?;
+            Some(ranges::native_result_space(eval, *id))
+        }
+        Computation::UserLambda {
+            param_space,
+            param_order,
+            param_defaults,
+            captures,
+            result_constraint,
+            body,
+            ..
+        } => {
+            let StmtKind::Expr(body_expr) = &body.kind else {
+                return None;
+            };
+            let bound = bind_normal_call_args(
+                eval,
+                args,
+                param_space,
+                param_order,
+                param_defaults,
+                scope,
+                budget,
+            )?;
+            let mut call_scope: HashMap<String, Value> = captures
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        name.clone(),
+                        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![value.clone()]))),
+                    )
+                })
+                .collect();
+            call_scope.extend(bound);
+            let yielded = normally_yields(eval, body_expr, &call_scope, budget)?;
+            match result_constraint {
+                None => Some(yielded),
+                Some(ResultConstraint::Fixed(expected)) => {
+                    range_satisfies_constraint(&yielded, expected).then_some(yielded)
+                }
+                Some(ResultConstraint::Dependent(_)) => None,
+            }
+        }
+        _ => None,
+    }
 }

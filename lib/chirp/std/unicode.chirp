@@ -1,0 +1,42 @@
+// Unicode character sets, predicates, and scalar value conversions.
+
+// Scalar values and conversions
+
+let pub final scalar_value = (0..=55295) ∪ (57344..=1114111);
+
+let pub code_point(pos c: char): scalar_value => _char_code_point(c);
+
+let pub from_code_point(pos cp: scalar_value): char => _char_from_code_point(cp);
+
+// Predicates
+
+let pub is_xid_start(pos c: char): bool => _unicode_is_xid_start(c);
+
+let pub is_xid_continue(pos c: char): bool => _unicode_is_xid_continue(c);
+
+let pub is_whitespace(pos c: char): bool => _unicode_is_whitespace(c);
+
+let pub is_alphabetic(pos c: char): bool => _unicode_is_alphabetic(c);
+
+let pub is_numeric(pos c: char): bool => _unicode_is_numeric(c);
+
+let pub is_alphanumeric(pos c: char): bool => is_alphabetic(c) || is_numeric(c);
+
+let pub is_lowercase(pos c: char): bool => _unicode_is_lowercase(c);
+
+let pub is_uppercase(pos c: char): bool => _unicode_is_uppercase(c);
+
+let pub is_control(pos c: char): bool => _unicode_is_control(c);
+
+// Character sets
+
+let pub final ascii = '\u{0}'..='\u{7F}';
+let pub final xid_start = { c: char | is_xid_start(c) };
+let pub final xid_continue = { c: char | is_xid_continue(c) };
+let pub final whitespace = { c: char | is_whitespace(c) };
+let pub final alphabetic = { c: char | is_alphabetic(c) };
+let pub final numeric = { c: char | is_numeric(c) };
+let pub final alphanumeric = { c: char | is_alphanumeric(c) };
+let pub final lowercase = { c: char | is_lowercase(c) };
+let pub final uppercase = { c: char | is_uppercase(c) };
+let pub final control = { c: char | is_control(c) };

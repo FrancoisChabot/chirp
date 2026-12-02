@@ -1,0 +1,3 @@
+// `std/unicode.from_code_point` rejects negative integers.
+let unicode = _import("std/unicode");
+let c = unicode.from_code_point(-1);

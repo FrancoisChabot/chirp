@@ -1025,6 +1025,90 @@ pub fn resolve_boot_intrinsic(
                 &[],
             )
         }
+        "unicode.is_xid_start" => native_fn_pos(
+            NativeId::UnicodeIsXidStart,
+            170,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_xid_continue" => native_fn_pos(
+            NativeId::UnicodeIsXidContinue,
+            171,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_whitespace" => native_fn_pos(
+            NativeId::UnicodeIsWhitespace,
+            172,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_alphabetic" => native_fn_pos(
+            NativeId::UnicodeIsAlphabetic,
+            173,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_numeric" => native_fn_pos(
+            NativeId::UnicodeIsNumeric,
+            174,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_lowercase" => native_fn_pos(
+            NativeId::UnicodeIsLowercase,
+            175,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_uppercase" => native_fn_pos(
+            NativeId::UnicodeIsUppercase,
+            176,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "unicode.is_control" => native_fn_pos(
+            NativeId::UnicodeIsControl,
+            177,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "char.code_point" => native_fn_pos(
+            NativeId::CharCodePoint,
+            178,
+            &[("c", Value::Nature(Nature::Char))],
+            &["c"],
+            &[],
+        ),
+        "char.from_code_point" => {
+            let scalar_value_set = Value::ComposedSet(Rc::new(ComposedSet::Union(
+                Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                    Value::Int(ChirpInt::from_i64(0)),
+                    Value::Int(ChirpInt::from_i64(55295)),
+                    RangeKind::Closed,
+                ))),
+                Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                    Value::Int(ChirpInt::from_i64(57344)),
+                    Value::Int(ChirpInt::from_i64(1_114_111)),
+                    RangeKind::Closed,
+                ))),
+            )));
+            native_fn_pos(
+                NativeId::CharFromCodePoint,
+                179,
+                &[("cp", scalar_value_set)],
+                &["cp"],
+                &[],
+            )
+        }
         "labels.name" => native_fn_pos(
             NativeId::LabelsName,
             160,

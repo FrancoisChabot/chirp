@@ -1,0 +1,3 @@
+// `std/unicode.from_code_point` rejects UTF-16 surrogates.
+let unicode = _import("std/unicode");
+let c = unicode.from_code_point(55296);

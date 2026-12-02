@@ -1,0 +1,147 @@
+// `std/unicode`: character sets, predicates, and scalar value conversions.
+let unicode = _import("std/unicode");
+let str = _import("std/string");
+let seq = _import("std/seq");
+
+// Purity and termination of predicates and conversions
+_expect(_is_pure(unicode.code_point));
+_expect(_is_terminating(unicode.code_point));
+_expect(_is_pure(unicode.from_code_point));
+_expect(_is_terminating(unicode.from_code_point));
+_expect(_is_pure(unicode.is_xid_start));
+_expect(_is_terminating(unicode.is_xid_start));
+_expect(_is_pure(unicode.is_xid_continue));
+_expect(_is_terminating(unicode.is_xid_continue));
+_expect(_is_pure(unicode.is_whitespace));
+_expect(_is_terminating(unicode.is_whitespace));
+_expect(_is_pure(unicode.is_alphabetic));
+_expect(_is_terminating(unicode.is_alphabetic));
+_expect(_is_pure(unicode.is_numeric));
+_expect(_is_terminating(unicode.is_numeric));
+_expect(_is_pure(unicode.is_alphanumeric));
+_expect(_is_terminating(unicode.is_alphanumeric));
+_expect(_is_pure(unicode.is_lowercase));
+_expect(_is_terminating(unicode.is_lowercase));
+_expect(_is_pure(unicode.is_uppercase));
+_expect(_is_terminating(unicode.is_uppercase));
+_expect(_is_pure(unicode.is_control));
+_expect(_is_terminating(unicode.is_control));
+
+// Every exported character set is certified finite-enumerable
+_expect(_is_finite(unicode.scalar_value));
+_expect(_is_finite(unicode.ascii));
+_expect(_is_finite(unicode.xid_start));
+_expect(_is_finite(unicode.xid_continue));
+_expect(_is_finite(unicode.whitespace));
+_expect(_is_finite(unicode.alphabetic));
+_expect(_is_finite(unicode.numeric));
+_expect(_is_finite(unicode.alphanumeric));
+_expect(_is_finite(unicode.lowercase));
+_expect(_is_finite(unicode.uppercase));
+_expect(_is_finite(unicode.control));
+
+// `scalar_value`, `code_point`, `from_code_point`
+_expect(0 ∈ unicode.scalar_value);
+_expect(65 ∈ unicode.scalar_value);
+_expect(55295 ∈ unicode.scalar_value);   // U+D7FF
+_expect(55296 ∉ unicode.scalar_value);   // U+D800 (surrogate start)
+_expect(57343 ∉ unicode.scalar_value);   // U+DFFF (surrogate end)
+_expect(57344 ∈ unicode.scalar_value);   // U+E000
+_expect(1114111 ∈ unicode.scalar_value); // U+10FFFF
+_expect(1114112 ∉ unicode.scalar_value);
+_expect(-1 ∉ unicode.scalar_value);
+
+_expect(unicode.code_point('\u{0}') == 0);
+_expect(unicode.code_point('A') == 65);
+_expect(unicode.code_point('λ') == 955);
+_expect(unicode.code_point('\u{10FFFF}') == 1114111);
+
+_expect(unicode.from_code_point(0) == '\u{0}');
+_expect(unicode.from_code_point(65) == 'A');
+_expect(unicode.from_code_point(955) == 'λ');
+_expect(unicode.from_code_point(1114111) == '\u{10FFFF}');
+
+// Flow-sensitive validation pattern
+let try_char(pos n: int): char =>
+    if (n ∈ unicode.scalar_value) {
+        unicode.from_code_point(n)
+    } else {
+        '?'
+    };
+_expect(try_char(955) == 'λ');
+_expect(try_char(55296) == '?');
+_expect(try_char(-5) == '?');
+
+// Predicates & character sets
+_expect('a' ∈ unicode.ascii);
+_expect('\u{7F}' ∈ unicode.ascii);
+_expect('λ' ∉ unicode.ascii);
+
+_expect(unicode.is_xid_start('a'));
+_expect(unicode.is_xid_start('λ'));
+_expect(!unicode.is_xid_start('_'));
+_expect(!unicode.is_xid_start('0'));
+_expect('a' ∈ unicode.xid_start);
+_expect('λ' ∈ unicode.xid_start);
+_expect('_' ∉ unicode.xid_start);
+
+_expect(unicode.is_xid_continue('a'));
+_expect(unicode.is_xid_continue('_'));
+_expect(unicode.is_xid_continue('0'));
+_expect(unicode.is_xid_continue('λ'));
+_expect(!unicode.is_xid_continue('-'));
+_expect('_' ∈ unicode.xid_continue);
+_expect('0' ∈ unicode.xid_continue);
+
+_expect(unicode.is_whitespace(' '));
+_expect(unicode.is_whitespace('\t'));
+_expect(unicode.is_whitespace('\n'));
+_expect(unicode.is_whitespace('\u{00A0}')); // NBSP
+_expect(!unicode.is_whitespace('a'));
+_expect(' ' ∈ unicode.whitespace);
+
+_expect(unicode.is_alphabetic('a'));
+_expect(unicode.is_alphabetic('λ'));
+_expect(!unicode.is_alphabetic('5'));
+_expect('λ' ∈ unicode.alphabetic);
+
+_expect(unicode.is_numeric('5'));
+_expect(unicode.is_numeric('²')); // No
+_expect(!unicode.is_numeric('a'));
+_expect('5' ∈ unicode.numeric);
+
+_expect(unicode.is_alphanumeric('a'));
+_expect(unicode.is_alphanumeric('5'));
+_expect(!unicode.is_alphanumeric('_'));
+_expect('a' ∈ unicode.alphanumeric);
+_expect('5' ∈ unicode.alphanumeric);
+_expect('_' ∉ unicode.alphanumeric);
+
+_expect(unicode.is_lowercase('a'));
+_expect(unicode.is_lowercase('λ'));
+_expect(!unicode.is_lowercase('A'));
+_expect('a' ∈ unicode.lowercase);
+
+_expect(unicode.is_uppercase('A'));
+_expect(unicode.is_uppercase('Λ'));
+_expect(!unicode.is_uppercase('a'));
+_expect('A' ∈ unicode.uppercase);
+
+_expect(unicode.is_control('\u{0}'));
+_expect(unicode.is_control('\n'));
+_expect(unicode.is_control('\u{7F}'));
+_expect(!unicode.is_control(' '));
+_expect('\n' ∈ unicode.control);
+
+// Composition with dereference sets on `std/string.Iter` and `std/seq.filter`
+let word_start = {'_'} ∪ unicode.xid_start;
+let src = "_foo_123 rest";
+let mut cur: str.Iter = str.begin(src);
+_expect(cur ∈ @word_start);
+while (cur ∈ @unicode.xid_continue) {
+    cur += 1;
+}
+_expect(str.slice_range(str.begin(src)..cur) == "_foo_123");
+
+let letters = seq.from("a1λ!") |> seq.filter(unicode.is_alphabetic);
+_expect(letters == ['a', 'λ']);

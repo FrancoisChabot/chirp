@@ -183,7 +183,7 @@ pub fn lambda_result_space(
     }
 }
 
-fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
+pub(super) fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
     match id {
         NativeId::ValuesSame
         | NativeId::TraitsImplements
@@ -206,7 +206,15 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         | NativeId::ComputeIsRangeProducer
         | NativeId::RecordsHas
         | NativeId::BuiltinSetBelongs
-        | NativeId::IntrinsicCallableInvokePred => Value::Nature(Nature::Bool),
+        | NativeId::IntrinsicCallableInvokePred
+        | NativeId::UnicodeIsXidStart
+        | NativeId::UnicodeIsXidContinue
+        | NativeId::UnicodeIsWhitespace
+        | NativeId::UnicodeIsAlphabetic
+        | NativeId::UnicodeIsNumeric
+        | NativeId::UnicodeIsLowercase
+        | NativeId::UnicodeIsUppercase
+        | NativeId::UnicodeIsControl => Value::Nature(Nature::Bool),
         NativeId::MathIntAdd
         | NativeId::MathIntSub
         | NativeId::MathIntMul
@@ -232,7 +240,19 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::EnumerationStart | NativeId::BuiltinCursorNext => {
             Value::Nature(Nature::EnumerationCursor)
         }
-        NativeId::StrIndex => Value::Nature(Nature::Char),
+        NativeId::StrIndex | NativeId::CharFromCodePoint => Value::Nature(Nature::Char),
+        NativeId::CharCodePoint => Value::ComposedSet(Rc::new(ComposedSet::Union(
+            Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                Value::Int(ChirpInt::from_i64(0)),
+                Value::Int(ChirpInt::from_i64(55295)),
+                RangeKind::Closed,
+            ))),
+            Value::RangeSet(Rc::new(RangeSet::two_bounded(
+                Value::Int(ChirpInt::from_i64(57344)),
+                Value::Int(ChirpInt::from_i64(1_114_111)),
+                RangeKind::Closed,
+            ))),
+        ))),
         NativeId::StrSlice | NativeId::LabelsName => Value::Nature(Nature::String),
         NativeId::NaturesNatureKind => Value::Nature(Nature::Enum(Nature::kind_enum())),
         NativeId::SetsDescribeRange | NativeId::RecordsWith | NativeId::ShapesFields => {

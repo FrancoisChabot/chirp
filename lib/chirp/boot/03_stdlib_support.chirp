@@ -7,6 +7,17 @@ let pub _seq_push = _import(key="seq.push", format="__chirp_boot");
 let pub _seq_concat = _import(key="seq.concat", format="__chirp_boot");
 let pub _seq_slice = _import(key="seq.slice", format="__chirp_boot");
 
+let pub _unicode_is_xid_start = _import(key="unicode.is_xid_start", format="__chirp_boot");
+let pub _unicode_is_xid_continue = _import(key="unicode.is_xid_continue", format="__chirp_boot");
+let pub _unicode_is_whitespace = _import(key="unicode.is_whitespace", format="__chirp_boot");
+let pub _unicode_is_alphabetic = _import(key="unicode.is_alphabetic", format="__chirp_boot");
+let pub _unicode_is_numeric = _import(key="unicode.is_numeric", format="__chirp_boot");
+let pub _unicode_is_lowercase = _import(key="unicode.is_lowercase", format="__chirp_boot");
+let pub _unicode_is_uppercase = _import(key="unicode.is_uppercase", format="__chirp_boot");
+let pub _unicode_is_control = _import(key="unicode.is_control", format="__chirp_boot");
+let pub _char_code_point = _import(key="char.code_point", format="__chirp_boot");
+let pub _char_from_code_point = _import(key="char.from_code_point", format="__chirp_boot");
+
 let pub final _io_print = _import(key="io.print", format="__chirp_boot");
 let pub final _io_write = _import(key="io.write", format="__chirp_boot");
 let pub final _io_eprint = _import(key="io.eprint", format="__chirp_boot");

@@ -10,6 +10,8 @@
   - Added `nothing_nature`, `nothing`, and `optional(T)` for flat set-based optionality.
 - `std/seq`
   - Added value-semantic sequence operations over `_seq` (`non_empty`, `len`, `is_empty`, `first`, `last`, `get`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`, `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`), backed by `_seq_push`, `_seq_concat`, and `_seq_slice`.
+- `std/unicode`
+  - Added Unicode character classification sets (`ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`), boolean predicates (`is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`), and scalar-value conversions (`scalar_value`, `code_point`, `from_code_point`).
 
 ## v0.1
 

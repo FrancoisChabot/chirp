@@ -171,6 +171,10 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
   - `begin(pos src: string): Iter`, `end(pos src: string): Iter`, `next(pos it: Iter): Iter`, `advance(pos it: Iter, count: u64): Iter`
   - `has_prefix_at(pos it: Iter, pos prefix: string): bool`, `slice_range(pos range): string` (half-open `it1..it2` on same `src`)
   - `lines(pos src: string): Lines` and `split(pos src: string, pos sep): Split` (lazy `_Enumerable`; `sep` must be non-empty)
+- **`std/unicode`**:
+  - `scalar_value` (`(0..=55295) ∪ (57344..=1114111)`), `code_point(pos c: char): scalar_value`, `from_code_point(pos cp: scalar_value): char`
+  - Predicates `(pos c: char) -> bool`: `is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`
+  - Finite character sets over `char`: `ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`
 
 ## 6. Not in v0.1 (Do Not Emit)
 - No floating-point / real numbers (`3.14` is invalid).

@@ -403,6 +403,67 @@ pub(super) fn invoke_native(
             ))))
         }
 
+        NativeId::UnicodeIsXidStart
+        | NativeId::UnicodeIsXidContinue
+        | NativeId::UnicodeIsWhitespace
+        | NativeId::UnicodeIsAlphabetic
+        | NativeId::UnicodeIsNumeric
+        | NativeId::UnicodeIsLowercase
+        | NativeId::UnicodeIsUppercase
+        | NativeId::UnicodeIsControl => {
+            let Some(Value::Char(cp)) = rec.0.get("c") else {
+                return Err(eval.trap_error(
+                    format!("invalid argument for `{}`", id.name()),
+                    span,
+                ));
+            };
+            let result = cp.as_char().is_some_and(|ch| match id {
+                NativeId::UnicodeIsXidStart => unicode_ident::is_xid_start(ch),
+                NativeId::UnicodeIsXidContinue => unicode_ident::is_xid_continue(ch),
+                NativeId::UnicodeIsWhitespace => ch.is_whitespace(),
+                NativeId::UnicodeIsAlphabetic => ch.is_alphabetic(),
+                NativeId::UnicodeIsNumeric => ch.is_numeric(),
+                NativeId::UnicodeIsLowercase => ch.is_lowercase(),
+                NativeId::UnicodeIsUppercase => ch.is_uppercase(),
+                NativeId::UnicodeIsControl => ch.is_control(),
+                _ => unreachable!(),
+            });
+            Ok(Completion::Value(Value::Bool(result)))
+        }
+
+        NativeId::CharCodePoint => {
+            let Some(Value::Char(cp)) = rec.0.get("c") else {
+                return Err(eval.trap_error("invalid argument for `char.code_point`", span));
+            };
+            Ok(Completion::Value(Value::Int(
+                crate::model::ChirpInt::from_i64(i64::from(cp.as_u32())),
+            )))
+        }
+
+        NativeId::CharFromCodePoint => {
+            let Some(Value::Int(cp_int)) = rec.0.get("cp") else {
+                return Err(eval.trap_error("invalid argument for `char.from_code_point`", span));
+            };
+            let Some(raw) = cp_int
+                .to_usize_checked()
+                .and_then(|n| u32::try_from(n).ok())
+            else {
+                return Err(eval.trap_error(
+                    format!("`char.from_code_point` value {cp_int} is not a Unicode scalar value"),
+                    span,
+                ));
+            };
+            let Some(ch) = char::from_u32(raw) else {
+                return Err(eval.trap_error(
+                    format!("`char.from_code_point` value {cp_int} is not a Unicode scalar value"),
+                    span,
+                ));
+            };
+            Ok(Completion::Value(Value::Char(
+                crate::model::CodePoint::from_char(ch),
+            )))
+        }
+
         NativeId::LabelsName => {
             let Some(Value::LabelSet(label)) = rec.0.get("label") else {
                 return Err(eval.trap_error("invalid argument for `_label_name`", span));

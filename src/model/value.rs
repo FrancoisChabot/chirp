@@ -99,6 +99,16 @@ pub enum NativeId {
     SeqPush,
     SeqConcat,
     SeqSlice,
+    UnicodeIsXidStart,
+    UnicodeIsXidContinue,
+    UnicodeIsWhitespace,
+    UnicodeIsAlphabetic,
+    UnicodeIsNumeric,
+    UnicodeIsLowercase,
+    UnicodeIsUppercase,
+    UnicodeIsControl,
+    CharCodePoint,
+    CharFromCodePoint,
     LabelsName,
     RecordsLabels,
     RecordsHas,
@@ -233,6 +243,16 @@ impl NativeId {
             | NativeId::SeqPush
             | NativeId::SeqConcat
             | NativeId::SeqSlice
+            | NativeId::UnicodeIsXidStart
+            | NativeId::UnicodeIsXidContinue
+            | NativeId::UnicodeIsWhitespace
+            | NativeId::UnicodeIsAlphabetic
+            | NativeId::UnicodeIsNumeric
+            | NativeId::UnicodeIsLowercase
+            | NativeId::UnicodeIsUppercase
+            | NativeId::UnicodeIsControl
+            | NativeId::CharCodePoint
+            | NativeId::CharFromCodePoint
             | NativeId::LabelsName
             | NativeId::RecordsLabels
             | NativeId::RecordsHas
@@ -371,6 +391,16 @@ impl NativeId {
             NativeId::SeqPush => "seq.push",
             NativeId::SeqConcat => "seq.concat",
             NativeId::SeqSlice => "seq.slice",
+            NativeId::UnicodeIsXidStart => "unicode.is_xid_start",
+            NativeId::UnicodeIsXidContinue => "unicode.is_xid_continue",
+            NativeId::UnicodeIsWhitespace => "unicode.is_whitespace",
+            NativeId::UnicodeIsAlphabetic => "unicode.is_alphabetic",
+            NativeId::UnicodeIsNumeric => "unicode.is_numeric",
+            NativeId::UnicodeIsLowercase => "unicode.is_lowercase",
+            NativeId::UnicodeIsUppercase => "unicode.is_uppercase",
+            NativeId::UnicodeIsControl => "unicode.is_control",
+            NativeId::CharCodePoint => "char.code_point",
+            NativeId::CharFromCodePoint => "char.from_code_point",
             NativeId::LabelsName => "_label_name",
             NativeId::RecordsLabels => "_record_labels",
             NativeId::RecordsHas => "_record_has",

@@ -58,6 +58,19 @@ let doubled_evens = seq.from(1..=6)
 let total = doubled_evens |> seq.fold(fn(pos acc: int, pos n: int) => acc + n, initial=0); // 24
 ```
 
+## `std/unicode`
+
+`std/unicode` provides Unicode character classification sets (`ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`), matching boolean predicates (`is_*`), and `char` ↔ Unicode scalar value conversions (`scalar_value`, `code_point`, `from_code_point`).
+
+```chirp
+let unicode = _import("std/unicode");
+
+let word_start = {'_'} ∪ unicode.xid_start;
+let ok = 'λ' ∈ word_start; // true
+let cp = unicode.code_point('λ'); // 955
+let ch = unicode.from_code_point(cp); // 'λ'
+```
+
 ## Writing Tests with `chirp test`
 
 ```chirp
