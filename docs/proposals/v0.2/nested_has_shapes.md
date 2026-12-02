@@ -1,6 +1,6 @@
 # Nested record shapes in `has` sequences
 
-Status — Draft.
+Status — READY.
 
 Allow a nested record shape to omit its `has` when it occupies a position in `has [...]`. A single selector can then describe a sequence and the named fields of an element. In the conformance runner, the match on `[phase, event]` would read:
 

@@ -1,6 +1,6 @@
 # Record, shape, and label introspection
 
-Status — Draft.
+Status — READY.
 
 Add bootstrap operations that read and build *records* and *shapes* whose labels are only known at runtime. The *callable trait* already exposes `param_space`, `param_defaults`, and `param_order`, but code cannot list a shape's fields, spell a label, or assemble a record field by field. [Callable](../../spec/01_data_model.md#callable)
 
@@ -36,7 +36,6 @@ No operation mints a label from a string. Code that resolves user-supplied text,
 
 The `_record_*` operations accept *records* only. A *struct-value* `s` can be inspected through `{ ...s }`. [Callable entries in record literals](../../spec/03_core_language.md#callable-entries-in-record-literals)
 
-## Open questions
+## Scope
 
-- Whether `_shape_fields` should also expose the *whole-record predicate*, for example through a separate `_shape_invariant`.
-- Whether `_record_get` should accept a default instead of requiring a prior `_record_has` test.
+v0.2 keeps this surface minimal: `_shape_fields` ignores any *whole-record predicate* (no `_shape_invariant` operation is added), and `_record_get` requires the requested key to exist (callers check `_record_has` first when needed).

@@ -1,6 +1,6 @@
 # Nothing, the optionality mechanism
 
-Status — Draft.
+Status — READY.
 
 Provide a standard singleton absence *value* `nothing` and a flat optionality helper `optional(T)` in the standard library (`std/optional`), built directly on `_mint_finite(1)` and set union:
 
@@ -78,6 +78,6 @@ Because set union is idempotent, `optional(optional(T))` is *coextensive* with `
 - Core Chirp protocols already avoid this where needed (for example, `_Dereferenceable` / `_Cursor` uses `can_deref` + `deref` rather than a sentinel return value).
 - When a generic API genuinely needs nestable optionality over arbitrary `T` (including `_any`), it should use a tagged *struct* (such as `struct { pos value: T }` unioned with `{nothing}`) or a private `_mint_finite(1)` sentinel rather than bare `optional(T)`. Keeping this in `std/optional` also makes it easy to add a tagged wrapper alongside `optional` later if needed.
 
-## Open questions
+## Placement
 
-1. **Promoting to bootstrap later**: Starting in `std/optional` keeps the bootstrap minimal and avoids burning global names before real-world use. Revisit moving `nothing` / `optional` into bootstrap only if importing `std/optional` proves pervasive across almost every file, or if bootstrap APIs themselves (such as `_describe_range`, which currently uses `_empty_record` for absent endpoints in [Range and nature inspection](../../spec/04_bootstrapped_environment.md#range-and-nature-inspection)) want to adopt `nothing`.
+`nothing`, `nothing_nature`, and `optional` live in `std/optional` for v0.2 rather than the bootstrapped environment, keeping bootstrap minimal and avoiding burning global names before broader real-world use. Promotion to bootstrap can be reconsidered later if importing `std/optional` proves pervasive or if bootstrap APIs (such as `_describe_range`, which currently uses `_empty_record` for absent endpoints in [Range and nature inspection](../../spec/04_bootstrapped_environment.md#range-and-nature-inspection)) adopt `nothing`.

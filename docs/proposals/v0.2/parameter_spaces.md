@@ -1,6 +1,6 @@
 # First-class parameter spaces and the `->` signature operator
 
-Status — Draft.
+Status — READY.
 
 Introduce a first-class *parameter space* expression `( ... )` (with `()` as the empty parameter space) and a right-associative binary `->` operator that constructs a *signature* from a default-free parameter space and a result constraint.
 
@@ -118,27 +118,19 @@ Consequences:
 > [!Note]
 > Placing `->` tighter than `∪`/`∩` would invert that tradeoff: `predicates ∩ (pos x: Self) -> bool` would need no parentheses, while `(pos self: Self) -> (_Cursor ∩ _Dereferenceable)` would. Binding looser than `∪`/`∩` matches standard function-arrow precedence and avoids silently splitting compound return constraints.
 
-## Open design questions
+## Dependent result constraints
 
-### 1. Dependent result constraints
+When the left-hand side of `->` is a syntactic `<param-space>` literal (with no defaults), its parameter names are in lexical scope in the right-hand side, and any free reference to them forms a dependent result declaration (matching [Dependent result syntax](../../spec/03_core_language.md#dependent-result-syntax)):
 
-In current Chirp, `fn((T: _nature, x | x ∈ T) -> T)` places `T` and `x` in lexical scope on the right-hand side of `->` ([Dependent result syntax](../../spec/03_core_language.md#dependent-result-syntax)).
+```chirp
+let Keep = (T: _nature, x | x ∈ T) -> T;
+let Adder = (pos x: int) -> (pos y: int) -> { z: int | z == x + y };
+```
 
-Making `( ... )` a standalone expression and `->` a binary operator creates a direct tension with dependent results:
+When the left-hand side is any other expression (such as a binding `P` or a parenthesized `((T: _nature))`), `->` evaluates both operands in the surrounding scope and forms a fixed result declaration.
 
-1. **Option A — Syntactic scoping on literal LHS (hybrid binding form)**:
-   - When the LHS of `->` is a syntactic `<param-space>` literal (with no defaults), its parameter names are in lexical scope in the RHS, and any free reference to them forms a dependent result declaration (just as `fn((...) -> R)` does today). This also extends naturally to curried dependent signatures such as `(pos x: int) -> (pos y: int) -> { z: int | z == x + y }`.
-   - When the LHS is any other expression (e.g. a binding `P` or parenthesized `((T: _nature))`), `->` evaluates both operands in the surrounding scope and forms a fixed result declaration.
-   - **Tradeoff**: `->` is no longer strictly referentially transparent. If an outer binding `T` exists, `(T: _nature) -> T` (dependent) and `let P = (T: _nature); P -> T` (fixed, using outer `T`) have different meanings.
-
-2. **Option B — Pure binary `->` (fixed results only)**:
-   - `lhs -> rhs` always evaluates `lhs` and `rhs` in the surrounding scope; `lhs` never binds names in `rhs`.
-   - Dependent signatures are constructed explicitly via `_make_dependent_signature` (or a dedicated dependent-result syntax).
-   - **Tradeoff**: Preserves full referential transparency for `->`, but loses concise surface syntax for dependent signatures and makes them asymmetric with dependent `: R` on lambdas.
-
-### 2. Procedure-signature spelling
-
-Because `_param_space` is not a `_Set`, procedure signatures need a distinct form. This draft uses `fn(P)` (keeping `fn(())` and `fn((pos x: int))` familiar while also accepting a `_param_space` binding `P`). Alternatives are a dedicated operator/wildcard such as `P -> _` or a constructor call `_proc(P)` / `_make_procedure_signature(P)`.
+> [!Note]
+> Syntactic scoping on literal left-hand sides trades strict referential transparency (if an outer binding `T` exists, `(T: _nature) -> T` is dependent while `let P = (T: _nature); P -> T` refers to the outer `T`) in exchange for concise dependent and curried-dependent signature syntax symmetric with `: R` on lambdas.
 
 ## Alternative considered: parameter spaces as procedure signatures (no defaults)
 
