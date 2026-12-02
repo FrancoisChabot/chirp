@@ -617,7 +617,10 @@ pub(super) fn invoke_native(
             };
             let Value::Nature(nat) = nat_val else {
                 return Err(eval.trap_error(
-                    format!("`_implements` `on` must be a nature, got {}", nat_val.nature()),
+                    format!(
+                        "`_implements` `on` must be a nature, got {}",
+                        nat_val.nature()
+                    ),
                     span,
                 ));
             };

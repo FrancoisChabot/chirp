@@ -53,19 +53,32 @@ fn llm_guide_code_blocks_parse_cleanly() {
     let mut rest = doc;
     while let Some(start) = rest.find("```chirp\n") {
         rest = &rest[start + "```chirp\n".len()..];
-        let end = rest.find("```").expect("unclosed ```chirp fence in llm_guide.md");
+        let end = rest
+            .find("```")
+            .expect("unclosed ```chirp fence in llm_guide.md");
         let code = &rest[..end];
         rest = &rest[end + 3..];
         blocks += 1;
 
         let mut sm = SourceMap::new();
         let fid = sm.add_file(format!("llm_guide_block_{blocks}.chirp"), None, code);
-        let tokens = chirp::syntax::lex(fid, code)
-            .unwrap_or_else(|t| panic!("lex error in llm_guide.md block #{blocks}:\n{}", t.render(&sm)));
-        chirp::syntax::parse(chirp::syntax::ModuleId(0), &tokens)
-            .unwrap_or_else(|t| panic!("parse error in llm_guide.md block #{blocks}:\n{}", t.render(&sm)));
+        let tokens = chirp::syntax::lex(fid, code).unwrap_or_else(|t| {
+            panic!(
+                "lex error in llm_guide.md block #{blocks}:\n{}",
+                t.render(&sm)
+            )
+        });
+        chirp::syntax::parse(chirp::syntax::ModuleId(0), &tokens).unwrap_or_else(|t| {
+            panic!(
+                "parse error in llm_guide.md block #{blocks}:\n{}",
+                t.render(&sm)
+            )
+        });
     }
-    assert!(blocks > 0, "expected at least one ```chirp block in llm_guide.md");
+    assert!(
+        blocks > 0,
+        "expected at least one ```chirp block in llm_guide.md"
+    );
 }
 
 #[test]
@@ -74,7 +87,11 @@ fn cli_llm_man_prints_guide() {
         .arg("--llm-man")
         .output()
         .expect("failed to invoke chirp --llm-man");
-    assert!(output.status.success(), "chirp --llm-man failed: {:?}", output.status);
+    assert!(
+        output.status.success(),
+        "chirp --llm-man failed: {:?}",
+        output.status
+    );
     let stdout = String::from_utf8(output.stdout).expect("stdout must be UTF-8");
     assert_eq!(stdout, include_str!("../docs/llm_guide.md"));
 }
