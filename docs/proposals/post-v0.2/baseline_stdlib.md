@@ -36,9 +36,9 @@ Pure combinators over `_Enumerable`, `_Cursor`, and `_Dereferenceable` ([Enumera
 - Adapters: `map`, `filter`, `take`, `skip`, `enumerate`, `zip`.
 
 ### `std/seq`
-Value-semantic operations on `_seq` (extending bootstrap's `_seq_len` and `_seq_of`).
-- Access and construction: `len`, `is_empty`, `get(xs, i)` (yielding `optional(_any)`), `first`, `last`, `push`, `pop`, `concat`, `slice`, `reverse`.
-- Transforms and queries: `map`, `filter`, `fold`, `contains`, `index_of`, `sort` (for `_Orderable` elements), `dedup`, `subtract` (multiset difference preserving order, used by `test_conformance.chirp`).
+Value-semantic operations on `_seq` (extending bootstrap's `_seq_len` and `_seq_of`; core v0.2 proposal in [std_seq.md](../v0.2/std_seq.md)).
+- Access and construction: `len`, `is_empty`, `get(xs, i, default = nothing)`, `first`, `last`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`.
+- Transforms and queries: `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`, plus future additions `sort` (for `_Orderable` elements), `dedup`, and `subtract` (multiset difference preserving order, used by `test_conformance.chirp`).
 
 ### `std/map`
 Value-semantic associative map for dynamic runtime keys (complementing `_record`, whose keys are identifier labels).
@@ -54,9 +54,9 @@ Pure modules with no OS I/O.
 - `std/text`: higher-level string utilities (`contains`, `starts_with`, `ends_with`, `trim`, `trim_start`, `trim_end`, `split`, `lines`, `join`, `replace`, `format`).
 
 ### `std/unicode`
-Unicode character classification and code-point helpers (motivated by [lexer.chirp](../../design_targets/lexer.chirp)).
-- Predicates: `is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_control`.
-- Pre-built character *sets* (`xid_start`, `xid_continue`, `whitespace`) and basic conversions (`code_point`, `from_code_point`, `to_lower`, `to_upper`).
+Unicode character classification and code-point helpers (motivated by [lexer.chirp](../../design_targets/lexer.chirp); v0.2 proposal in [std_unicode.md](../v0.2/std_unicode.md)).
+- Predicates: `is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`.
+- Pre-built character *sets* (`ascii`, `xid_start`, `xid_continue`, `whitespace`, `alphabetic`, `numeric`, `alphanumeric`, `lowercase`, `uppercase`, `control`) and scalar-value conversions (`scalar_value`, `code_point`, `from_code_point`).
 
 ### `std/path`
 Pure path manipulation without touching the filesystem.
@@ -111,6 +111,6 @@ Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` a
 ## Open questions
 
 1. **`std/string` vs. `std/text`**: Keep `std/string` (low-level cursor/iterator layer) and `std/text` (high-level string utilities) separate as in the current design targets, or merge them into a single `std/string` module?
-2. **`std/seq` vs. `std/vec`**: [lexer.chirp](../../design_targets/lexer.chirp) uses `std/vec` (`Vec`, `empty`, `push`) while [test_conformance.chirp](../../design_targets/test_conformance.chirp) uses `std/seq`. Decide whether `std/vec` is a separate homogeneous builder or simply folded into `std/seq`.
+2. **`std/seq` vs. `std/vec`**: [std_seq.md](../v0.2/std_seq.md) proposes consolidating on `std/seq` over `_seq` and `_seq_of(T)` (retrofitting [lexer.chirp](../../design_targets/lexer.chirp) away from `std/vec` and aligning [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
 3. **Formatting vs. f-strings**: Coordinate `std/text.format` with [fstrings.md](fstrings.md) so display formatting is not duplicated across two incompatible mini-languages.
 4. **JSON object representation**: Decide whether `std/json.decode` maps JSON objects to `_record` (requiring a string-to-label primitive) or to `std/map` (or offers both), since arbitrary JSON keys are not always valid Chirp identifiers.
