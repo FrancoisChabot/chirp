@@ -353,7 +353,7 @@ Each entry `k [: C_k] = rhs_k` of a `mutual { ... }` expression is classified st
 - **`_Set`**: any other expression `rhs_k`.
 
 > [!Note]
-> Syntactic classification before evaluation is required because an entry's `: C_k` *constraint* may itself reference sibling knots (for example `eval : fn((e: Expr) -> int) = ...`). A `_struct_nature` entry must be a direct `struct { ... }` literal so that the knot *itself* is the *struct-definition* rather than an alias of a separately minted *nature*. Non-set, non-struct, non-lambda *values* (such as integers or records) cannot form recursive knots and belong in ordinary `let` *bindings* outside `mutual`.
+> Syntactic classification before evaluation is required because an entry's `: C_k` *constraint* may itself reference sibling knots (for example `eval : (e: Expr) -> int = ...`). A `_struct_nature` entry must be a direct `struct { ... }` literal so that the knot *itself* is the *struct-definition* rather than an alias of a separately minted *nature*. Non-set, non-struct, non-lambda *values* (such as integers or records) cannot form recursive knots and belong in ordinary `let` *bindings* outside `mutual`.
 
 ### Evaluating a recursive group
 
@@ -413,7 +413,7 @@ A sufficient proof that a *callable* is a [predicate](01_data_model.md#predicate
 Evaluating `belongs` on a [signature](01_data_model.md#signatures) is sound with respect to mathematical belonging: it yields `true` only when belonging is established and `false` only when non-belonging is established (for example, when the candidate does not *implement* the *callable trait*, has an incompatible *parameter space*, requires an extra parameter for which it supplies no default, or has a witness *invocation* violating its *result constraint*). If neither can be established, evaluating `belongs` is an **error**.
 
 > [!Note]
-> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `fn(() -> string)` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `fn(() -> string)` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
+> Separating mathematical belonging from executable `belongs` avoids requiring an impossible semi-decider for nontermination (e.g. a wrapper that runs an arbitrary computation `p` which can only return normally or diverge, and then yields `0` mathematically *belongs* to `() -> string` iff `p` diverges). In Dynamic Chirp, testing such an undecided wrapper against `() -> string` traps with an **error** rather than claiming a bogus `false` or demanding an uncomputable test.
 
 For a [signature](01_data_model.md#signatures) with a fixed result constraint `R`, a sufficient proof of the result condition covers the completed arguments by a candidate set `P` within the *parameter space*, establishes value production over `P`, and shows that the reported range `S` over `P` satisfies `S ⊆ R` in every reachable return registry state. For a *pure* callable the entry state suffices. An inconclusive range leaves room for other evidence.
 

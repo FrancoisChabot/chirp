@@ -942,11 +942,13 @@ impl Evaluator {
                 free_vars,
                 expr.span,
             ),
-            ExprKind::Signature {
+            ExprKind::ParamSpace {
                 params,
                 param_predicate,
-                result,
-            } => self.eval_signature_expr(params, param_predicate.as_ref(), result.as_deref()),
+                ..
+            } => self.eval_param_space_expr(params, param_predicate.as_ref()),
+            ExprKind::SignatureArrow { lhs, rhs } => self.eval_signature_arrow_expr(lhs, rhs),
+            ExprKind::ProcedureSignature { params } => self.eval_procedure_signature_expr(params),
             ExprKind::DoBlock {
                 label,
                 constraint,

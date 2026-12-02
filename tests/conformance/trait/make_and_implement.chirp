@@ -1,10 +1,10 @@
 let Tagged = _make_trait(fn(Self: _nature) => struct {
     tag: string,
-    describe: fn((v: Self) -> string),
+    describe: (v: Self) -> string,
 });
 let Other = _make_trait(fn(Self: _nature) => struct {
     tag: string,
-    describe: fn((v: Self) -> string),
+    describe: (v: Self) -> string,
 });
 
 _expect(Tagged != Other);

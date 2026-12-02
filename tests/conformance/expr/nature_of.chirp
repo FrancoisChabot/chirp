@@ -13,8 +13,8 @@ _expect(42 ∈ _nature(of=42));
 // `_nature` implements `_Callable` directly and is pure and terminating.
 _expect(_is_pure(_nature));
 _expect(_is_terminating(_nature));
-_expect(_nature ∈ fn((of: _any) -> _nature));
-_expect(_nature ∉ fn((pos of: _any) -> _nature));
+_expect(_nature ∈ (of: _any) -> _nature);
+_expect(_nature ∉ (pos of: _any) -> _nature);
 
 let nat_call = _implementation(trait=_Callable, on=_nature);
 _expect(nat_call.param_space(_nature) == has { of: _any });

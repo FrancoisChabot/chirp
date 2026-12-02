@@ -3,6 +3,7 @@
 ### Language
 - Positional sequence shapes `has [...]` now accept nested record shape shorthand `{ field: C, ... }` (desugaring to `has { field: C, ... }`).
 - Added bootstrap record, shape, and label introspection operations: `_label_name`, `_record_labels`, `_record_has`, `_record_get`, `_record_with`, and `_shape_fields`.
+- Added first-class parameter spaces (`_param_space`, `( ... )` / `()`, `_strip_defaults`) and the right-associative `->` signature operator (`P -> R`, replacing `fn((...) -> R)`), with `fn(P)` for procedure signatures.
 
 ### Standard Library
 - `std/optional`

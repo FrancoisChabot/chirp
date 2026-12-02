@@ -108,7 +108,7 @@ A *trait* is a *value* describing an *interface* that *natures* can *implement*.
 ```chirp
 let addition = trait(Self) {
     zero: Self,
-    add: fn((left: Self, right: Self) -> Self),
+    add: (left: Self, right: Self) -> Self,
 };
 
 impl addition for int {
@@ -404,10 +404,20 @@ A *signature* is a *set* of *callables* specifying the *calls* a caller may make
 (For evaluating `belongs` on a *signature*, see [Establishing facts](02_exec_model.md#establishing-facts).)
 
 > [!Note]
-> - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `fn((v: u8) -> string)` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `fn((v: u8) -> string)` (or even `fn((v: u8) -> _any)`), though it *belongs* to `fn((v: u8))`.
-> - For `fn((v: u8) -> string)`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `fn((v: u8) -> string)` because `has { v: u8 } ⊆ has { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
-> - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `fn((a: int) -> int)` and `fn((a: int, b: int) -> int)`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `fn((a: int) -> int) ∩ fn((a: int, b: int) -> int)`.
-> - For a positional *signature* `fn((pos x: int) -> int)`, `fn(pos x: int = 0) => x` and `fn(pos x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int) => x` and `fn(pos y: int = 0, pos x: int) => x + y` do not, because their *positional orders* do not supply a positional argument to `x`.
+> - Requiring a *value producer* whenever a *result constraint* is present ensures that calling a *value* constrained to `(v: u8) -> string` in a value context can never complete normally without supplying a `string`. A statement-only *computation* that completes normally without a *value* does not *belong* to `(v: u8) -> string` (or even `(v: u8) -> _any`), though it *belongs* to `fn((v: u8))`.
+> - For `(v: u8) -> string`, every admitted *call* supplies `{v=...}` with `v ∈ u8`. A *computation* declared as `fn(v: int) => "hello"` *belongs* to `(v: u8) -> string` because `has { v: u8 } ⊆ has { v: int }`, it always yields a *value* on normal completion, and every yielded *value* *belongs* to `string` (established by `{"hello"} ⊆ string`).
+> - A *signature* carries no defaults of its own, though *callables* *belonging* to it may have additional defaulted fields. For example, `fn(a: int, b: int = 0) => a + b` *belongs* to both `(a: int) -> int` and `(a: int, b: int) -> int`. A caller that needs to omit `b` on some *calls* and supply it on others can constrain the *binding* to their *intersection* `((a: int) -> int) ∩ ((a: int, b: int) -> int)`.
+> - For a positional *signature* `(pos x: int) -> int`, `fn(pos x: int = 0) => x` and `fn(pos x: int, y: int = 0) => x + y` both *belong*, whereas `fn(x: int) => x` and `fn(pos y: int = 0, pos x: int) => x + y` do not, because their *positional orders* do not supply a positional argument to `x`.
+
+### Parameter spaces (`_param_space`)
+
+A *parameter space* is a first-class *value* of the built-in non-set *nature* `_param_space` bundling three components:
+
+- `shape`: a `_shape` (declared parameter names, field *constraints*, and optional *whole-record predicate*).
+- `order`: a `_seq` of distinct `_label` *values* naming the `pos`-marked parameters in source order (`[]` when none are marked).
+- `defaults`: a `_record` mapping each defaulted parameter name to its default *value* (each default *value* MUST *belong* to its field's *constraint*; `_empty_record` when none are present).
+
+Two `_param_space` *values* are the *same* if and only if their `shape`, `order`, and `defaults` are pairwise the *same*. `_param_space` does not implement `_Set`.
 
 #### Dereference sets
 
@@ -500,4 +510,4 @@ A *recursive set* is a *value* of the built-in *recursive-set nature*, which *im
 - Two *recursive sets* are the *same* under the [recursive group](#recursive-groups) origin-and-components rule.
 
 > [!Note]
-> Defining mathematical belonging for a *recursive set* via normal completion with `true`—matching user-defined sets ([Sets](#sets)) and *predicate sets* ([03_core_language.md](03_core_language.md#predicate-sets))—keeps unguarded or contravariant self-references free of paradox: if `R` resolves to `~R`, testing `v ∈ R` diverges so `R` is *coextensive* with `{}`; if `BadFn` resolves to `fn((x: BadFn) -> {})`, testing a candidate callable triggers an undecided belonging **error** rather than a classical contradiction.
+> Defining mathematical belonging for a *recursive set* via normal completion with `true`—matching user-defined sets ([Sets](#sets)) and *predicate sets* ([03_core_language.md](03_core_language.md#predicate-sets))—keeps unguarded or contravariant self-references free of paradox: if `R` resolves to `~R`, testing `v ∈ R` diverges so `R` is *coextensive* with `{}`; if `BadFn` resolves to `(x: BadFn) -> {}`, testing a candidate callable triggers an undecided belonging **error** rather than a classical contradiction.

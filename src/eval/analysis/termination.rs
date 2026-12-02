@@ -282,19 +282,23 @@ fn expr_is_terminating(
                 .is_none_or(|r| r.dependent || expr_is_terminating(eval, r, caps, params))
         }
 
-        ExprKind::Signature {
-            params: cparams,
-            result,
-            ..
-        } => {
-            cparams.iter().all(|p| {
-                p.constraint
-                    .as_ref()
-                    .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
-            }) && result
+        ExprKind::ParamSpace {
+            params: cparams, ..
+        } => cparams.iter().all(|p| {
+            p.constraint
                 .as_ref()
-                .is_none_or(|r| r.dependent || expr_is_terminating(eval, r, caps, params))
+                .is_none_or(|c| expr_is_terminating(eval, c, caps, params))
+                && p.default
+                    .as_ref()
+                    .is_none_or(|d| expr_is_terminating(eval, d, caps, params))
+        }),
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            expr_is_terminating(eval, lhs, caps, params)
+                && (rhs.dependent || expr_is_terminating(eval, rhs, caps, params))
         }
+
+        ExprKind::ProcedureSignature { params: p } => expr_is_terminating(eval, p, caps, params),
 
         ExprKind::DoBlock {
             constraint,

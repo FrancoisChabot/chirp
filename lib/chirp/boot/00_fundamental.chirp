@@ -123,7 +123,9 @@ let pub final _Set = _import(key="traits.set", format="__chirp_boot");
 let pub final _trait = _nature(of=_Set);
 let pub final _Callable = _import(key="traits.callable", format="__chirp_boot");
 
-// Signature constructors and signature nature.
+// Signature constructors, parameter spaces, and signature nature.
+let pub final _param_space = _nature(of=());
+let pub _strip_defaults = _import(key="params.strip_defaults", format="__chirp_boot");
 let pub _make_signature = _import(key="compute.make_signature", format="__chirp_boot");
 let pub _make_dependent_signature = _import(key="compute.make_dependent_signature", format="__chirp_boot");
 let pub _make_procedure_signature = _import(key="compute.make_procedure_signature", format="__chirp_boot");
@@ -136,7 +138,7 @@ let char_le = _import(key="math.char_le", format="__chirp_boot");
 let string_le = _import(key="math.string_le", format="__chirp_boot");
 
 let pub _Orderable = _make_trait(fn(Self: _nature) => struct {
-    le: predicates ∩ fn((pos left: Self, pos right: Self) -> {true, false}),
+    le: predicates ∩ ((pos left: Self, pos right: Self) -> {true, false}),
 });
 
 _implement(
@@ -168,15 +170,15 @@ register(key="traits.orderable", value=_Orderable);
 // ------------------ Dereference and indexing protocols ------------------ //
 
 let pub _Dereferenceable = _make_trait(fn(Self: _nature) => struct {
-    can_deref: predicates ∩ fn((pos self: Self) -> {true, false}),
+    can_deref: predicates ∩ ((pos self: Self) -> {true, false}),
     deref:     _pure_fn ∩ _Callable,
-    | deref ∈ fn((pos self: { x: Self | can_deref(self=x) }) -> _any)
+    | deref ∈ (pos self: { x: Self | can_deref(self=x) }) -> _any
 });
 
 let pub _Indexable = _make_trait(fn(Self: _nature) => struct {
-    can_index: predicates ∩ fn((pos self: Self, pos index) -> {true, false}),
+    can_index: predicates ∩ ((pos self: Self, pos index) -> {true, false}),
     index:     _pure_fn ∩ _Callable,
-    | index ∈ fn((pos self: Self, pos index | can_index(self=self, index=index)) -> _any)
+    | index ∈ (pos self: Self, pos index | can_index(self=self, index=index)) -> _any
 });
 
 register(key="traits.dereferenceable", value=_Dereferenceable);
@@ -189,14 +191,14 @@ let decisions = predicates ∩ {v | _is_terminating(v)};
 
 let pub _Cursor = _make_trait(fn(Self: _nature) => struct {
     next: _pure_fn ∩ _Callable,
-    | next ∈ fn((pos self: {x: Self | can_advance(x)}) -> Self)
+    | next ∈ (pos self: {x: Self | can_advance(x)}) -> Self
 });
 
 let pub _Enumerable = _make_trait(fn(Self: _nature) => struct {
-    can_enumerate: decisions ∩ fn((pos self: Self) -> bool),
-    is_finite:     decisions ∩ fn((pos self: Self) -> bool),
+    can_enumerate: decisions ∩ ((pos self: Self) -> bool),
+    is_finite:     decisions ∩ ((pos self: Self) -> bool),
     start:         _pure_fn ∩ _Callable,
-    | start ∈ fn((pos self: {x: Self | can_enumerate(self=x)}) -> _Cursor ∩ _Dereferenceable)
+    | start ∈ (pos self: {x: Self | can_enumerate(self=x)}) -> _Cursor ∩ _Dereferenceable
 });
 
 register(key="traits.cursor", value=_Cursor);

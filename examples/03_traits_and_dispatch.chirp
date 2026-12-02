@@ -21,7 +21,7 @@ impl _Orderable for Vec2 {
 
 // Define a custom trait and dispatch on values with `Trait.method`.
 let Metric = trait(Self) {
-    norm_sq: _pure_fn ∩ fn((pos self: Self) -> >=0),
+    norm_sq: _pure_fn ∩ ((pos self: Self) -> >=0),
 };
 
 impl Metric for int {

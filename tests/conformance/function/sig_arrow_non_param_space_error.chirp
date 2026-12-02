@@ -1,0 +1,2 @@
+// `->` requires a `_param_space` on its left-hand side.
+let bad = int -> int;

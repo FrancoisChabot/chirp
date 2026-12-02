@@ -1,0 +1,2 @@
+// Parameter space with defaults cannot be used on the LHS of `->`.
+let bad = (x: int = 0) -> int;

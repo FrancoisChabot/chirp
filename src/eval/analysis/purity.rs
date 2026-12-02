@@ -287,19 +287,23 @@ fn expr_is_pure(
                 .is_none_or(|r| r.dependent || expr_is_pure(eval, r, caps, params, visited))
         }
 
-        ExprKind::Signature {
-            params: sparams,
-            result,
-            ..
-        } => {
-            sparams.iter().all(|p| {
-                p.constraint
-                    .as_ref()
-                    .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
-            }) && result
+        ExprKind::ParamSpace {
+            params: sparams, ..
+        } => sparams.iter().all(|p| {
+            p.constraint
                 .as_ref()
-                .is_none_or(|r| r.dependent || expr_is_pure(eval, r, caps, params, visited))
+                .is_none_or(|c| expr_is_pure(eval, c, caps, params, visited))
+                && p.default
+                    .as_ref()
+                    .is_none_or(|d| expr_is_pure(eval, d, caps, params, visited))
+        }),
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            expr_is_pure(eval, lhs, caps, params, visited)
+                && (rhs.dependent || expr_is_pure(eval, rhs, caps, params, visited))
         }
+
+        ExprKind::ProcedureSignature { params: p } => expr_is_pure(eval, p, caps, params, visited),
 
         ExprKind::DoBlock {
             constraint,

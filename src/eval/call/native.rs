@@ -416,6 +416,19 @@ pub(super) fn invoke_native(
             )))))
         }
 
+        NativeId::ParamsStripDefaults => {
+            let Some(Value::ParamSpace(ps)) = rec.0.get("p") else {
+                return Err(eval.trap_error("invalid argument for `_strip_defaults`", span));
+            };
+            Ok(Completion::Value(Value::ParamSpace(Rc::new(
+                crate::model::ParamSpace {
+                    shape: ps.shape.clone(),
+                    order: ps.order.clone(),
+                    defaults: Rc::new(Record::empty()),
+                },
+            ))))
+        }
+
         NativeId::TraitCanIndex => {
             let (Some(Value::Trait(tr)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
             else {

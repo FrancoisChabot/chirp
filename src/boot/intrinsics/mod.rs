@@ -1033,6 +1033,13 @@ pub fn resolve_boot_intrinsic(
             &["shape"],
             &[],
         ),
+        "params.strip_defaults" => native_fn_pos(
+            NativeId::ParamsStripDefaults,
+            166,
+            &[("p", Value::Nature(Nature::ParamSpace))],
+            &["p"],
+            &[],
+        ),
         "io.print" => native_fn_pos(NativeId::IoPrint, 39, &[("v", u.clone())], &["v"], &[]),
         "io.write" => native_fn_pos(NativeId::IoWrite, 40, &[("v", u.clone())], &["v"], &[]),
         "io.eprint" => native_fn_pos(NativeId::IoEprint, 150, &[("v", u.clone())], &["v"], &[]),

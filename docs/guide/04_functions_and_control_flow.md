@@ -19,7 +19,7 @@ let r5 = 10 |> add5;                // 15
 ## Signatures and Dependent Results
 
 ```chirp
-let UnaryInt = fn((pos x: u8) -> int);
+let UnaryInt = (pos x: u8) -> int;
 let widen(pos x: int): int => x + 1;
 let cb: UnaryInt = widen;           // u8 ⊆ int
 

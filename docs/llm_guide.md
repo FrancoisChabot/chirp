@@ -5,7 +5,7 @@ Condensed, by-LLMs-for-LLMs manual for **Dynamic Chirp v0.1**, baked into the `c
 ## 1. Mental Model (3 Rules)
 1. **Nature vs. Constraint** (never say "type"): every value has one immutable intrinsic **nature** (`int`, `char`, `string`, `bool`, `_seq`, `_record`, a `struct`, an `enum`, ...). A **constraint** (`: C`) is any expression yielding a **set** (a value whose nature implements `_Set`).
 2. **Values are immutable; bindings hold values.** `1` is always `1` (`int`); `u8` is literally the range `0..=255`. Closures capture outer bindings **by value**.
-3. **Sets all the way down.** Natures, traits, ranges (`0..=255`, `>=0`), shapes (`has { ... }`), signatures (`fn((...) -> R)`), label sets (`.red`), dereference sets (`@T`), and predicates (`{ x: int | x % 2 == 0 }`) are all first-class set values usable in constraints, `∈`, and `match`.
+3. **Sets all the way down.** Natures, traits, ranges (`0..=255`, `>=0`), shapes (`has { ... }`), signatures (`(...) -> R`, `fn(P)`), label sets (`.red`), dereference sets (`@T`), and predicates (`{ x: int | x % 2 == 0 }`) are all first-class set values usable in constraints, `∈`, and `match`.
 
 ## 2. Top Gotchas (Read Before Writing Code)
 - **Named args by default.** Parameters and struct slots require named calls (`f(a=1, b=2)`) unless marked `pos` (`let f(pos a: int, b: int = 0) => ...;`).
@@ -48,7 +48,7 @@ let adult = >=18;                    // one-bound ranges: `<b`, `<=b`, `>a`, `>=
 let eq_and_neq = (==5) ∪ (!=5);      // `==b` is `{b}`, `!=b` is `~{b}`
 let ok = 4 ∈ evens && 3 ∉ small;     // belonging / non-belonging
 ```
-Precedence (tightest → loosest): postfix (`.f`, `[i]`, `(...)`) → prefix (`~`, `!`, `-`, `@`, `*`, prefix `==`/`!=`/`<`/`<=`/`>`/`>=`) → `* / %` → `+ -` → `.. ..=` → `∩` → `∪ \` → `|>` → binary comparisons (`== != ∈ ∉ < <= > >=`) → `&&` → `||` → arrow lambdas / `return` / `break` / `continue`.
+Precedence (tightest → loosest): postfix (`.f`, `[i]`, `(...)`) → prefix (`~`, `!`, `-`, `@`, `*`, prefix `==`/`!=`/`<`/`<=`/`>`/`>=`) → `* / %` → `+ -` → `.. ..=` → `∩` → `∪ \` → `->` (right-assoc) → `|>` → binary comparisons (`== != ∈ ∉ < <= > >=`) → `&&` → `||` → arrow lambdas / `return` / `break` / `continue`.
 
 ### Structs, Enums, Shapes
 ```chirp
@@ -80,15 +80,16 @@ let r2 = add(1, a=0);                // named `a=0` reserved; positional `1` fil
 let r3 = 5 |> inc(step=2) |> add(3); // `|>` prepends lhs as first positional arg -> 10
 let r4 = 5 |> (fn(pos x: int) => x * 2); // parenthesize call/arrow lambda on rhs of `|>`
 
-// Signatures (sets of callables): `fn((params [| inv]) [-> R])`
-let Cb = fn((pos x: u8) -> int);     // procedure signature omits `-> R`: `fn((pos x: int))`
+// Parameter spaces (`_param_space`, non-set) & signatures (`_signature`): `P -> R` and `fn(P)`
+let BinaryInt = (pos left: int, pos right: int); // first-class `_param_space` (use `_strip_defaults(P)` to drop defaults)
+let Cb = (pos x: u8) -> int;         // right-associative `->`; procedure signature uses `fn((pos x: int))` or `fn(BinaryInt)`
 let keep(T: _nature, x | x ∈ T): T => x; // dependent result constraint (`T` references parameter)
 ```
 
 ### Traits, `impl`, Value-Dispatched Calls
 ```chirp
 let Show = trait(Self) {
-    fmt: fn((pos self: Self) -> string),
+    fmt: (pos self: Self) -> string,
 };
 impl Show for int {
     fmt(pos self: int): string => "int",
@@ -127,7 +128,7 @@ let found = do #search : int {
 let calc = mutual {
     Add = struct { left: Expr, right: Expr },
     Expr = int ∪ Add,
-    eval: fn((pos e: Expr) -> int) = fn(pos e: Expr) => match (e) {
+    eval: (pos e: Expr) -> int = fn(pos e: Expr) => match (e) {
         int => e,
         Add => eval(e.left) + eval(e.right),
     },
@@ -143,10 +144,10 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
 ```
 
 ## 4. Built-in Globals & Protocols (v0.1)
-- **Natures & Values (`final`):** `int`, `char`, `string`, `bool`, `true`, `false`, `_any`, `_nature`, `_record`, `_empty_record`, `_shape`, `_label`, `_origin`, `_lambda`, `_signature`, `_trait`, `_seq`, `_range`, `_NatureKind` (`builtin`, `structure`, `enumeration`, `minted`).
+- **Natures & Values (`final`):** `int`, `char`, `string`, `bool`, `true`, `false`, `_any`, `_nature`, `_record`, `_empty_record`, `_shape`, `_label`, `_origin`, `_lambda`, `_param_space`, `_signature`, `_trait`, `_seq`, `_range`, `_NatureKind` (`builtin`, `structure`, `enumeration`, `minted`).
 - **Integer Ranges (`final`):** `i8` (`-128..=127`), `i16`, `i32`, `i64`, `u8` (`0..=255`), `u16`, `u32`, `u64`.
 - **Core Traits:** `_Set` (`belongs`, `belongs_range`), `_Callable` (`param_space`, `param_defaults`, `param_order`, `result_space`, `invoke`), `_Orderable` (`le`), `_Dereferenceable` (`can_deref`, `deref`), `_Indexable` (`can_index`, `index`), `_Cursor` (`next`), `_Enumerable` (`can_enumerate`, `is_finite`, `start`), `_Add`/`_Sub`/`_Mul`/`_Div`/`_Rem` (`rhs_domain`, op), `_Neg` (`neg`).
-- **Key Functions:** `_same(pos left, pos right)`, `_nature(of=v)`, `_nature_kind(pos n)`, `_struct_nature`, `_natures_in_set`, `_is_enumerable`, `_is_finite`, `_is_pure`, `_is_terminating`, `_pure_fn`, `_describe_range`, `_seq_len(pos s)`, `_seq_of(pos C)`, `_label_name(pos label)`, `_record_labels(pos record)`, `_record_has(pos record, pos label)`, `_record_get(pos record, pos label)`, `_record_with(pos record, pos label, value)`, `_shape_fields(pos shape)`, `_invoke`, `_promise`, `_panic`, `_seal_trait`, `_exclude(trait, on)`, `_implements(trait, on)`, `_implementation(trait, on)`, `_interface_of`, `_mint_origin`, `_mint_finite`, `_make_shape`, `_make_struct`, `_make_enum`, `_make_trait`, `_make_signature`, `_make_procedure_signature`, `_make_dependent_signature`.
+- **Key Functions:** `_same(pos left, pos right)`, `_nature(of=v)`, `_nature_kind(pos n)`, `_struct_nature`, `_natures_in_set`, `_is_enumerable`, `_is_finite`, `_is_pure`, `_is_terminating`, `_pure_fn`, `_describe_range`, `_seq_len(pos s)`, `_seq_of(pos C)`, `_label_name(pos label)`, `_record_labels(pos record)`, `_record_has(pos record, pos label)`, `_record_get(pos record, pos label)`, `_record_with(pos record, pos label, value)`, `_shape_fields(pos shape)`, `_strip_defaults(pos p)`, `_invoke`, `_promise`, `_panic`, `_seal_trait`, `_exclude(trait, on)`, `_implements(trait, on)`, `_implementation(trait, on)`, `_interface_of`, `_mint_origin`, `_mint_finite`, `_make_shape`, `_make_struct`, `_make_enum`, `_make_trait`, `_make_signature`, `_make_procedure_signature`, `_make_dependent_signature`.
 
 ## 5. Standard Library (v0.1)
 - **`std/io`**:

@@ -25,8 +25,8 @@ _expect(Point(x = 1, y = 2) ∈ Marker);
 
 let Summarizable = trait(Self) {
     label: string = "item",
-    summarize: fn((pos self: Self) -> string),
-    combine: fn((left: Self, right: Self) -> Self),
+    summarize: (pos self: Self) -> string,
+    combine: (left: Self, right: Self) -> Self,
 };
 
 impl Summarizable for int {

@@ -1,9 +1,9 @@
 // Unified `fn((...) [-> R])` signature syntax and reclaimed `sig` identifier.
 let s_empty_proc = fn(());
-let s_empty_val = fn(() -> int);
+let s_empty_val = () -> int;
 let s_proc = fn((x: int));
-let s_val = fn((x: int) -> int);
-let s_pred = fn((x: int, y: int | x < y) -> bool);
+let s_val = (x: int) -> int;
+let s_pred = (x: int, y: int | x < y) -> bool;
 
 _expect(s_empty_proc ∈ _signature);
 _expect(s_empty_val ∈ _signature);
@@ -27,11 +27,11 @@ _expect(id ∈ s_val);
 _expect(lt ∈ s_pred);
 
 // Set algebra without extra parentheses around `-> R`
-let nonzero_fn = fn((x: int) -> int ∩ !=0);
+let nonzero_fn = (x: int) -> int ∩ !=0;
 let always_one(x: int): {1} => 1;
 _expect(always_one ∈ nonzero_fn);
 
-let poly_adder = fn((a: int) -> int) ∩ fn((a: int, b: int) -> int);
+let poly_adder = ((a: int) -> int) ∩ ((a: int, b: int) -> int);
 let add(a: int, b: int = 0): int => a + b;
 _expect(add ∈ poly_adder);
 
@@ -50,12 +50,12 @@ _expect(matched == "proc sig");
 
 // `sig` is now an ordinary user identifier (binding, parameter, field, struct slot)
 let sig = fn(pos x: int) => x;
-let f: fn((pos x: int) -> int) = sig;
+let f: (pos x: int) -> int = sig;
 _expect(f(7) == 7);
 
 let wrap(sig: int) => { sig = sig }.sig;
 _expect(wrap(sig = 9) == 9);
 
-let Holder = struct { sig: fn((pos x: int) -> int) };
+let Holder = struct { sig: (pos x: int) -> int };
 let h = Holder(sig = sig);
 _expect(h.sig(4) == 4);

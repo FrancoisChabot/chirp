@@ -271,12 +271,12 @@ fn set_comparisons_mandatory_floor_with_zero_budget() {
     };
 
     // Internal subset proofs tested via signature belonging:
-    // `(fn(x: B) => 0) ∈ fn((x: A) -> int)` checks `A ⊆ B`.
+    // `(fn(x: B) => 0) ∈ (x: A) -> int` checks `A ⊆ B`.
     let (res, stdout) = run_core_with_config(
         r#"
-        _print((fn(x: int) => 0) ∈ fn((x: int) -> {0}));
-        _print((fn(x: {3, 2, 1}) => 0) ∈ fn((x: {1, 2}) -> {0}));
-        _print((fn(x: {1, 2}) => 0) ∈ fn((x: {3, 2, 1}) -> {0}));
+        _print((fn(x: int) => 0) ∈ (x: int) -> {0});
+        _print((fn(x: {3, 2, 1}) => 0) ∈ (x: {1, 2}) -> {0});
+        _print((fn(x: {1, 2}) => 0) ∈ (x: {3, 2, 1}) -> {0});
         "#,
         cfg.clone(),
     );
@@ -285,8 +285,8 @@ fn set_comparisons_mandatory_floor_with_zero_budget() {
 
     let (result, output) = run_core_with_config(
         r#"
-        _print((fn(x: int) => 0) ∈ fn((x: 0..=10) -> int));
-        _print((fn(pos x: {1, 2, 3}, extra: int = 0): int => x) ∈ fn((pos x: 1..=3) -> int));
+        _print((fn(x: int) => 0) ∈ (x: 0..=10) -> int);
+        _print((fn(pos x: {1, 2, 3}, extra: int = 0): int => x) ∈ (pos x: 1..=3) -> int);
         _print((fn(x: {1, 3}) => 0) ∈ fn((x: 1..=3)));
         _print((fn(x: {}) => 0) ∈ fn((x: 2..1)));
         _print((fn(x: >=0) => 0) ∈ fn((x: >=1)));
@@ -300,7 +300,7 @@ fn set_comparisons_mandatory_floor_with_zero_budget() {
         r#"
         let a = { x: int | x % 2 == 0 };
         let b = { x: int | x % 4 == 0 };
-        (fn(x: a) => 0) ∈ fn((x: b) -> int);
+        (fn(x: a) => 0) ∈ (x: b) -> int;
         "#,
     );
 }
@@ -381,7 +381,7 @@ fn comparison_sets_and_one_sided_ranges() {
         _print(evals);
 
         // One-sided ranges, ASCII/Unicode equivalence, cross-nature behavior, and internal subset proofs
-        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ fn((x: a) -> int);
+        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ (x: a) -> int;
         let is_coext(a: _Set, b: _Set) => is_sub(a=a, b=b) && is_sub(a=b, b=a);
         _print((<=3) == (≤3));
         _print((>=3) == (≥3));
@@ -444,8 +444,8 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     let out = run_core_stdout(
         r#"
         // Omitted constraints equal `_any`
-        _print(fn((x)) == fn((x: _any)));
-        _print((fn(x) => x) ∈ fn((x: _any) -> _any));
+        _print(fn((pos x)) == fn((pos x: _any)));
+        _print((fn(x) => x) ∈ (x: _any) -> _any);
         _print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
         _print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
 
@@ -455,27 +455,27 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
         let val_s = _make_signature(input=req, result=int);
         let any_s = _make_signature(input=req, result=_any);
         _print(proc_s == fn((x: int)));
-        _print(val_s == fn((x: int) -> int));
+        _print(val_s == ((x: int) -> int));
         _print(proc_s != any_s);
         _print(_nature(of=fn(())) == _signature);
 
         // Explicit positional signature rules & abstract positional call
-        let apply(pos f: fn((pos x: int) -> int)) => f(4);
-        let one: fn((pos x: int) -> int) = fn(pos x: int = 0) => x;
-        let offset: fn((pos x: int) -> int) = fn(pos x: int, y: int = 0) => x + y;
+        let apply(pos f: (pos x: int) -> int) => f(4);
+        let one: (pos x: int) -> int = fn(pos x: int = 0) => x;
+        let offset: (pos x: int) -> int = fn(pos x: int, y: int = 0) => x + y;
         let named_only(x: int = 0, y: int = 0) => x + y;
         _print(one ∈ fn((pos x: int)));
         _print(offset ∈ fn((pos x: int)));
-        _print(named_only ∈ fn((pos x: int) -> int));
+        _print(named_only ∈ (pos x: int) -> int);
         _print(named_only ∈ fn((x: int)));
         _print(named_only ∈ _make_procedure_signature(input=has { x: int }, order=[.x]));
         _print(apply(one));
         _print(apply(offset));
 
-        // Statement-only callable belongs to `fn(())` but not `fn(() -> _any)`
+        // Statement-only callable belongs to `fn(())` but not `() -> _any`
         let say_yo = fn() => _print("yo");
         _print(say_yo ∈ fn(()));
-        _print(say_yo ∈ fn(() -> _any));
+        _print(say_yo ∈ () -> _any);
         "#,
     );
     assert_eq!(
@@ -492,14 +492,14 @@ fn signatures_constructors_omitted_any_and_single_field_rules() {
     expect_core_error(
         r#"
         let sum(x: int = 0, y: int = 0) => x + y;
-        let bad: fn((pos x: int) -> int) = sum;
+        let bad: (pos x: int) -> int = sum;
         "#,
     );
 
-    // Reject assigning statement-only callable to `fn(() -> _any)`
+    // Reject assigning statement-only callable to `() -> _any`
     expect_core_error(
         r#"
-        let bad: fn(() -> _any) = fn() => _print("yo");
+        let bad: () -> _any = fn() => _print("yo");
         "#,
     );
 
@@ -564,7 +564,7 @@ fn enum_label_sets_and_set_only_match_selectors() {
         _print(42 ∈ .red);
 
         // Nominal subsetting and enumeration via intersection / difference
-        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ fn((x: a) -> int);
+        let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ (x: a) -> int;
         let is_coext(a: _Set, b: _Set) => is_sub(a=a, b=b) && is_sub(a=b, b=a);
         let warm = colors ∩ (.red ∪ .blue);
         _print(is_coext(a=warm, b={colors.red, colors.blue}));
@@ -634,8 +634,8 @@ fn integer_proofs_compose_with_sequence_constraints_at_zero_budget() {
     let (result, output) = common::run_with_config(
         r#"
         let io = _import("std/io");
-        io.print((fn(x: _seq_of(int)) => 0) ∈ fn((x: has [1..=3, {5}]) -> int));
-        io.print((fn(x: _seq_of(>=0)) => 0) ∈ fn((x: _seq_of(1..=3)) -> int));
+        io.print((fn(x: _seq_of(int)) => 0) ∈ (x: has [1..=3, {5}]) -> int);
+        io.print((fn(x: _seq_of(>=0)) => 0) ∈ (x: _seq_of(1..=3)) -> int);
     "#,
         cfg,
     );

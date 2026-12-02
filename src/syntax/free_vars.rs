@@ -389,24 +389,55 @@ impl FreeVarCollector {
                 }
             }
 
-            ExprKind::Signature {
+            ExprKind::ParamSpace {
                 params,
                 param_predicate,
-                result,
+                ..
             } => {
                 let mut param_names = Vec::with_capacity(params.len());
                 for p in params {
                     if let Some(c) = &mut p.constraint {
                         self.visit_expr(c);
                     }
+                    if let Some(d) = &mut p.default {
+                        self.visit_expr(d);
+                    }
                     param_names.push(p.name.clone());
                 }
                 if let Some(p) = param_predicate {
                     self.visit_predicate_clause(&param_names, p);
                 }
-                if let Some(r) = result {
-                    self.visit_result_clause(&param_names, r);
+            }
+
+            ExprKind::SignatureArrow { lhs, rhs } => {
+                if let ExprKind::ParamSpace {
+                    params,
+                    param_predicate,
+                    grouped: false,
+                } = &mut lhs.kind
+                {
+                    let mut param_names = Vec::with_capacity(params.len());
+                    for p in params {
+                        if let Some(c) = &mut p.constraint {
+                            self.visit_expr(c);
+                        }
+                        if let Some(d) = &mut p.default {
+                            self.visit_expr(d);
+                        }
+                        param_names.push(p.name.clone());
+                    }
+                    if let Some(p) = param_predicate {
+                        self.visit_predicate_clause(&param_names, p);
+                    }
+                    self.visit_result_clause(&param_names, rhs);
+                } else {
+                    self.visit_expr(lhs);
+                    self.visit_expr(&mut rhs.expr);
                 }
+            }
+
+            ExprKind::ProcedureSignature { params } => {
+                self.visit_expr(params);
             }
 
             ExprKind::Mutual(m) => {

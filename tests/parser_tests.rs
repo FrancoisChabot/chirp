@@ -210,13 +210,13 @@ fn parenthesized_forms_lambdas_and_signatures() {
         let final fnamed(x: int) => x;
         let pub final pfnamed(x: int) => do { x };
         let c0 = fn(());
-        let c0r = fn(() -> int);
-        let c1 = fn((v: u8) -> string);
-        let c1_trail = fn((x: int,) -> int);
+        let c0r = () -> int;
+        let c1 = (v: u8) -> string;
+        let c1_trail = (x: int,) -> int;
         let c2 = fn((self: Self, params | params ∈ space(self)));
-        let c2_r = fn((x: int | x > 0) -> int);
-        let c3 = fn((a: int) -> int) ∩ fn((a: int, b: int) -> int);
-        let nested = fn((x: int) -> fn((y: int) -> int));
+        let c2_r = (x: int | x > 0) -> int;
+        let c3 = ((a: int) -> int) ∩ ((a: int, b: int) -> int);
+        let nested = (x: int) -> (y: int) -> int;
         let fname = 1;
         let signal = 2;
         let neg_sig = ~fn(());
@@ -228,12 +228,11 @@ fn parenthesized_forms_lambdas_and_signatures() {
     // invalid signatures, and old lambda/callable-set syntax.
     assert_parse_fails("let mut f(x: int) => x;");
     assert_parse_fails("let f() => do {} let y = 1;");
-    assert_parse_fails("let bad = fn(() ->);");
-    assert_parse_fails("let bad = fn((x: int) ->);");
+    assert_parse_fails("let bad = () ->;");
+    assert_parse_fails("let bad = (x: int) ->;");
     assert_parse_fails("let bad = fn((| true));");
-    assert_parse_fails("let bad = fn((x: int = 0) -> int);");
+    assert_parse_fails("let bad = (x = 0);");
     assert_parse_fails("let old_lam = (x: int) => x;");
-    assert_parse_fails("let old_sig = (x: int) -> int;");
 }
 
 #[test]
@@ -385,7 +384,7 @@ fn comparison_sets_prefix_precedence_and_grouping() {
         let sum_bound = <(a + b);
         let prod_vs_prefix = <a + b;
         let safe_div(num: int, den: int ∩ !=0) => num / den;
-        let non_neg_fn = fn((x: int) -> >=0);
+        let non_neg_fn = (x: int) -> >=0;
         let uni = ≤10 ∪ ≥20;
         let nested = ==!=0;
         "#,
@@ -674,7 +673,7 @@ fn inline_result_constraint_parsing_and_free_vars() {
         }
         let f1 = fn(x: int): u8 ∪ {256} => x;
         let f2 = fn(x: int): {1, 2} { x };
-        let f3 = fn(x: int): fn((y: int) -> int) => fn(y: int): int => x + y;
+        let f3 = fn(x: int): (y: int) -> int => fn(y: int): int => x + y;
         let f4 = fn(x: int): >=0 => x;
         let f5 = fn(x: int): if (c) { int } else { string } => x;
         let f6 = fn(x: int): make_set(a=1) match (x) { {0} => 1, _any => 2 };
@@ -883,7 +882,7 @@ fn dereference_sets_and_unary_deref_parsing() {
         other => panic!("expected let idx, got {other:?}"),
     }
 
-    // Old provisional `->S` syntax must be rejected outside `fn((...) -> R)`
+    // Old provisional `->S` syntax must be rejected outside `(...) -> R`
     assert_parse_fails("let old = ->int;");
     assert_parse_fails("let old = ->{'a'};");
 }
@@ -1023,12 +1022,12 @@ fn fn_signature_syntax_and_reclaimed_sig_identifier() {
     let m = parse_src(
         r#"
         let s0 = fn(());
-        let s1 = fn(() -> int);
+        let s1 = () -> int;
         let s2 = fn((x: int));
-        let s3 = fn((x: int) -> int);
-        let s4 = fn((x: int, y: int | x < y) -> bool);
-        let s5 = fn((x: int) -> int ∩ !=0);
-        let s6 = fn((a: int) -> int) ∩ fn((a: int, b: int) -> int);
+        let s3 = (x: int) -> int;
+        let s4 = (x: int, y: int | x < y) -> bool;
+        let s5 = (x: int) -> int ∩ !=0;
+        let s6 = ((a: int) -> int) ∩ ((a: int, b: int) -> int);
         let make(): fn((x: int)) { fn(x: int) {} }
         let l0 = fn() => 1;
         let l1 = fn() {};
@@ -1040,10 +1039,103 @@ fn fn_signature_syntax_and_reclaimed_sig_identifier() {
     );
     assert_eq!(m.entries.len(), 14);
 
-    assert_parse_fails("let bad = fn((x: int) ->);");
-    assert_parse_fails("let bad = fn((x: int = 0) -> int);");
-    assert_parse_fails("let bad = fn((| true) -> int);");
-    assert_parse_fails("let bad = fn((x: int -> int));");
+    assert_parse_fails("let bad = (x: int) ->;");
+    assert_parse_fails("let bad = (x = 0);");
+    assert_parse_fails("let bad = (| true) -> int;");
+}
+
+#[test]
+fn first_class_param_spaces_and_sig_arrow() {
+    let m = parse_src(
+        r#"
+        let empty = ();
+        let grouped_x = (x);
+        let grouped_pos = (pos);
+        let grouped_ps = ((T: _nature));
+        let pair_ps = (x, y);
+        let pred_ps = (x | x != 0);
+        let defaulted = (pos x: int = 0, pos y: int = 0 | x != y);
+        let curried = (pos x: int) -> (pos y: int) -> int;
+        let union_ret = (pos x: int) -> int ∪ string;
+        let bound_proc = fn(pair_ps);
+        let make(): fn(pair_ps) { fn(x, y) {} }
+        let matched = match (f) {
+            (pos x: int) -> int => 1,
+            fn(pair_ps) => 2,
+            _any => 3,
+        };
+        "#,
+    );
+    assert_eq!(m.entries.len(), 12);
+
+    // `empty`: ParamSpace with 0 params, grouped=false
+    match &m.entries[0].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::ParamSpace {
+                params,
+                param_predicate: None,
+                grouped: false,
+            } if params.is_empty()
+        )),
+        other => panic!("expected empty param space, got {other:?}"),
+    }
+
+    // `grouped_x`: Ident("x"), NOT ParamSpace
+    match &m.entries[1].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::Ident(s) if s == "x"))
+        }
+        other => panic!("expected Ident(x), got {other:?}"),
+    }
+
+    // `grouped_pos`: Ident("pos"), NOT ParamSpace
+    match &m.entries[2].kind {
+        StmtKind::Let { init, .. } => {
+            assert!(matches!(&init.kind, ExprKind::Ident(s) if s == "pos"))
+        }
+        other => panic!("expected Ident(pos), got {other:?}"),
+    }
+
+    // `grouped_ps`: ParamSpace with grouped=true
+    match &m.entries[3].kind {
+        StmtKind::Let { init, .. } => assert!(matches!(
+            &init.kind,
+            ExprKind::ParamSpace { grouped: true, .. }
+        )),
+        other => panic!("expected grouped ParamSpace, got {other:?}"),
+    }
+
+    // `curried`: right-associative SignatureArrow(_, SignatureArrow(_, _))
+    match &m.entries[7].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::SignatureArrow { rhs, .. } => {
+                assert!(matches!(rhs.expr.kind, ExprKind::SignatureArrow { .. }));
+            }
+            other => panic!("expected SignatureArrow, got {other:?}"),
+        },
+        other => panic!("expected let curried, got {other:?}"),
+    }
+
+    // `union_ret`: `->` binds looser than `∪`
+    match &m.entries[8].kind {
+        StmtKind::Let { init, .. } => match &init.kind {
+            ExprKind::SignatureArrow { rhs, .. } => {
+                assert!(matches!(
+                    rhs.expr.kind,
+                    ExprKind::Binary {
+                        op: chirp::syntax::ast::BinaryOp::Union,
+                        ..
+                    }
+                ));
+            }
+            other => panic!("expected SignatureArrow, got {other:?}"),
+        },
+        other => panic!("expected let union_ret, got {other:?}"),
+    }
+
+    assert_parse_fails("let bad = (x = 0);");
+    assert_parse_fails("if (x = 0) { 1 }");
 }
 
 #[test]

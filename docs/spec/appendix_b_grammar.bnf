@@ -80,7 +80,8 @@
 <disjunction> ::= <conjunction> | <disjunction> "||" <conjunction>
 <conjunction> ::= <comparison> | <conjunction> "&&" <comparison>
 <comparison> ::= <pipe> | <pipe> <comparison-op> <pipe>
-<pipe> ::= <union> | <pipe> "|>" <union>
+<pipe> ::= <sig-arrow> | <pipe> "|>" <sig-arrow>
+<sig-arrow> ::= <union> | <union> "->" <sig-arrow>
 <comparison-op> ::= "==" | "!=" | "∈" | "∉"
                   | "<" | "≤" | ">" | "≥"
 <union> ::= <intersection> | <union> "∪" <intersection> | <union> "\" <intersection>
@@ -94,26 +95,28 @@
 <postfix> ::= <primary> | <postfix> "." IDENT | <postfix> "[" <expression> "]"
             | <postfix> "(" <arguments> ")"
 <primary> ::= IDENT | "." IDENT | INTEGER | CHAR | STRING | "(" <expression> ")"
+            | <param-space>
             | <braced-literal> | <tuple-literal> | <struct-definition> | <enum-definition>
             | <trait-definition> | <shape-expression> | <tuple-shape-expression>
             | <mutual-expression> | <value-block>
             | <value-if> | <value-match>
-            | <control-lambda-literal> | <signature-expression>
+            | <control-lambda-literal> | <procedure-signature>
 
 <opt-result-constraint>  ::= ε | ":" <result-constraint-expr>
 <result-constraint-expr> ::= <disjunction>
 <control-lambda-literal> ::= "fn" <parameter-list> <opt-result-constraint> <statement-body>
 <arrow-lambda-literal>   ::= "fn" <parameter-list> <opt-result-constraint> <arrow-statement-body>
 <lambda-literal>         ::= <control-lambda-literal> | <arrow-lambda-literal>
-<signature-expression> ::= "fn" "(" "(" <signature-input> ")" <signature-result> ")"
-<signature-input> ::= ε | <required-parameters> <record-tail>
-<signature-result> ::= ε | "->" <expression>
+<procedure-signature>    ::= "fn" "(" <expression> ")"
+<param-space>            ::= "(" ")" | "(" <param-space-items> <record-tail> ")"
+<param-space-items>      ::= <param-space-item> | <param-space-item> "," <param-space-items>
+<param-space-item>       ::= "pos" IDENT <constraint> <default>
+                           | IDENT ":" <expression> <default>
+                           | IDENT <default> /* only when followed by "," or "|" */
 <opt-pos> ::= ε | "pos"
 <parameter-list> ::= "(" ")" | "(" <parameters> <record-tail> ")"
 <parameters> ::= <parameter> | <parameter> "," <parameters>
 <parameter> ::= <opt-pos> IDENT <constraint> <default>
-<required-parameters> ::= <required-parameter> | <required-parameter> "," <required-parameters>
-<required-parameter> ::= <opt-pos> IDENT <constraint>
 <arguments> ::= ε | <expressions> <trailing-comma> | <fields> <trailing-comma>
               | <expressions> "," <fields> <trailing-comma>
               | "..." <expression> <spread-tail>

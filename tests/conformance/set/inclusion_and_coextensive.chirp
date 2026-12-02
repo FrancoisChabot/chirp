@@ -1,5 +1,5 @@
 // Internal subset proofs exercised via signature belonging
-let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ fn((x: a) -> int);
+let is_sub(a: _Set, b: _Set) => (fn(x: b) => 0) ∈ (x: a) -> int;
 let is_coext(a: _Set, b: _Set) => is_sub(a=a, b=b) && is_sub(a=b, b=a);
 
 _expect(is_sub(a={1, 2}, b={1, 2, 3}));

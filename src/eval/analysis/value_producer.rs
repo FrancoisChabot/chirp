@@ -244,14 +244,16 @@ fn expr_contains_bare_return(expr: &Expr) -> bool {
                 .is_some_and(|result| expr_contains_bare_return(&result.expr))
         }
 
-        ExprKind::Signature { params, result, .. } => {
-            params
-                .iter()
-                .any(|p| p.constraint.as_ref().is_some_and(expr_contains_bare_return))
-                || result
-                    .as_deref()
-                    .is_some_and(|result| expr_contains_bare_return(&result.expr))
+        ExprKind::ParamSpace { params, .. } => params.iter().any(|p| {
+            p.constraint.as_ref().is_some_and(expr_contains_bare_return)
+                || p.default.as_ref().is_some_and(expr_contains_bare_return)
+        }),
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            expr_contains_bare_return(lhs) || expr_contains_bare_return(&rhs.expr)
         }
+
+        ExprKind::ProcedureSignature { params } => expr_contains_bare_return(params),
 
         ExprKind::Call { callee, args } => {
             expr_contains_bare_return(callee)

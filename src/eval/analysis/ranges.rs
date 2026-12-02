@@ -247,6 +247,7 @@ fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         ]))),
         NativeId::OriginsMint => Value::Nature(Nature::Origin),
         NativeId::ShapesMake => Value::Nature(Nature::Shape),
+        NativeId::ParamsStripDefaults => Value::Nature(Nature::ParamSpace),
         NativeId::TraitsMake => Value::Nature(Nature::Trait),
         NativeId::NaturesNatureOf
         | NativeId::NaturesMakeStruct
@@ -779,7 +780,10 @@ pub(super) fn expr_range(
         ExprKind::TraitDef(_) => Value::Nature(Nature::Trait),
         ExprKind::Mutual(_) => Value::Nature(Nature::Record),
         ExprKind::Lambda { .. } => Value::Nature(Nature::Computation),
-        ExprKind::Signature { .. } => Value::Nature(Nature::Signature),
+        ExprKind::ParamSpace { .. } => Value::Nature(Nature::ParamSpace),
+        ExprKind::SignatureArrow { .. } | ExprKind::ProcedureSignature { .. } => {
+            Value::Nature(Nature::Signature)
+        }
         ExprKind::DoBlock {
             label,
             constraint,

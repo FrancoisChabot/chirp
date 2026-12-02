@@ -48,12 +48,12 @@ _expect(seq_of_impl.belongs_range(self=_seq_of(u8), candidates=has [int, u8]) ==
 _expect(seq_of_impl.belongs_range(self=_seq_of(int), candidates=has []) == {true});
 
 // 4. Internal proof floor (via signature belonging)
-_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: has [u8, int]) -> int));
-_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: has []) -> int));
-_expect((fn(xs: _seq_of(_any)) => 0) ∈ fn((xs: _seq) -> int));
-_expect((fn(xs: _seq) => 0) ∈ fn((xs: _seq_of(int)) -> int));
-_expect((fn(xs: _seq_of(int)) => 0) ∈ fn((xs: _seq_of(u8)) -> int));
-_expect((fn(xs: {[]}) => 0) ∈ fn((xs: _seq_of({})) -> int));
+_expect((fn(xs: _seq_of(int)) => 0) ∈ (xs: has [u8, int]) -> int);
+_expect((fn(xs: _seq_of(int)) => 0) ∈ (xs: has []) -> int);
+_expect((fn(xs: _seq_of(_any)) => 0) ∈ (xs: _seq) -> int);
+_expect((fn(xs: _seq) => 0) ∈ (xs: _seq_of(int)) -> int);
+_expect((fn(xs: _seq_of(int)) => 0) ∈ (xs: _seq_of(u8)) -> int);
+_expect((fn(xs: {[]}) => 0) ∈ (xs: _seq_of({})) -> int);
 
 // Indexing into `_seq_of(C)` propagates element constraint `C`
 let first_u8(pos xs: _seq_of(u8)): u8 => xs[0];

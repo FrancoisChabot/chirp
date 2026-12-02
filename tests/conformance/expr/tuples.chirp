@@ -20,16 +20,16 @@ _expect([] == []);
 _expect(has [] ∈ _Set);
 _expect(has [int, string, bool] ∈ _Set);
 _expect([] ∈ has []);
-_expect((fn(x: {[]}) => 0) ∈ fn((x: has []) -> int));
-_expect((fn(x: has []) => 0) ∈ fn((x: {[]}) -> int));
+_expect((fn(x: {[]}) => 0) ∈ (x: has []) -> int);
+_expect((fn(x: has []) => 0) ∈ (x: {[]}) -> int);
 _expect(row ∈ has [int, string, bool]);
 _expect([1, "yo", 3] ∉ has [int, string, bool]);
 _expect([1, "yo"] ∉ has [int, string, bool]);
 _expect("not a tuple" ∉ has []);
 _expect(has [int, string] == has [int, string]);
 _expect(has [int, string] != has [string, int]);
-_expect((fn(x: has [int, string]) => 0) ∈ fn((x: has [u8, string]) -> int));
-_expect((fn(x: _nature(of=[1, "yo"])) => 0) ∈ fn((x: has [u8, string]) -> int));
+_expect((fn(x: has [int, string]) => 0) ∈ (x: has [u8, string]) -> int);
+_expect((fn(x: _nature(of=[1, "yo"])) => 0) ∈ (x: has [u8, string]) -> int);
 
 // Indexing and _Indexable
 _expect(row ∈ _Indexable);

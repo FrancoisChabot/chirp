@@ -48,16 +48,16 @@ let ba_fn = fn(pos b: int, pos a: int): int => a - b;
 let abc_fn = fn(pos a: int, pos b: int, pos c: int = 0): int => a + b + c;
 let named_ab = fn(a: int, b: int): int => a + b;
 
-_expect(ab_fn ∈ fn((pos a: int, pos b: int) -> int));
-_expect(ba_fn ∉ fn((pos a: int, pos b: int) -> int));
-_expect(abc_fn ∈ fn((pos a: int, pos b: int) -> int));
-_expect(named_ab ∉ fn((pos a: int, pos b: int) -> int));
-_expect(named_ab ∈ fn((a: int, b: int) -> int));
+_expect(ab_fn ∈ (pos a: int, pos b: int) -> int);
+_expect(ba_fn ∉ (pos a: int, pos b: int) -> int);
+_expect(abc_fn ∈ (pos a: int, pos b: int) -> int);
+_expect(named_ab ∉ (pos a: int, pos b: int) -> int);
+_expect(named_ab ∈ (a: int, b: int) -> int);
 
 // Signature with order `[a]` over `{a, b}` accepts callable ordered `[b, a]`
 // because `b` is named-only in the signature and thus always reserved by name.
-_expect(ba_fn ∈ fn((pos a: int, b: int) -> int));
-_expect(ab_fn ∈ fn((pos a: int, b: int) -> int));
+_expect(ba_fn ∈ (pos a: int, b: int) -> int);
+_expect(ab_fn ∈ (pos a: int, b: int) -> int);
 
 // Empty signature order skips `param_order` lookup even on a custom `_Callable` whose `param_order` panics.
 let BadOrder = struct { v: int };
@@ -69,12 +69,12 @@ impl _Callable for BadOrder {
     invoke(pos self: BadOrder, params) => self.v + params.x,
 }
 let bad = BadOrder(v=1);
-_expect(bad ∈ fn((x: int) -> int));
+_expect(bad ∈ (x: int) -> int);
 _expect(bad(x=4) == 5);
 
 // Signature sameness includes positional order
-_expect(fn((pos a: int, pos b: int) -> int) != fn((pos b: int, pos a: int) -> int));
-_expect(fn((pos a: int, pos b: int) -> int) != fn((a: int, b: int) -> int));
+_expect((pos a: int, pos b: int) -> int != ((pos b: int, pos a: int) -> int));
+_expect((pos a: int, pos b: int) -> int != ((a: int, b: int) -> int));
 
 // 6. Constructive factories with `order=[.a, .b]`
 let ab_shape = has { a: int, b: int };
@@ -84,7 +84,7 @@ _expect(ms.a == 3 && ms.b == 4);
 _expect(MadeStruct(4, a=3) == ms);
 
 let made_sig = _make_signature(input=ab_shape, order=[.a, .b], result=int);
-_expect(made_sig == fn((pos a: int, pos b: int) -> int));
+_expect(made_sig == ((pos a: int, pos b: int) -> int));
 _expect(ab_fn ∈ made_sig);
 _expect(ba_fn ∉ made_sig);
 

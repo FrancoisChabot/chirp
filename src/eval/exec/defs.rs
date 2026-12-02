@@ -422,18 +422,17 @@ impl Evaluator {
     }
 
     #[inline(never)]
-    pub(super) fn eval_signature_expr(
+    pub(super) fn eval_param_space_expr(
         &mut self,
-        params: &[ast::SignatureParam],
+        params: &[ast::LambdaParam],
         param_predicate: Option<&PredicateClause>,
-        result: Option<&ast::ResultClause>,
     ) -> EvalResult {
         let mut field_map = BTreeMap::new();
-        let mut param_order = Vec::new();
+        let mut order = Vec::new();
         for p in params {
             if field_map.contains_key(&p.name) {
                 return Err(self.trap_error(
-                    format!("duplicate parameter `{}` in signature", p.name),
+                    format!("duplicate parameter `{}` in parameter space", p.name),
                     Some(p.span),
                 ));
             }
@@ -443,27 +442,103 @@ impl Evaluator {
                     sets::require_set(self, &cv, Some(ce.span))?;
                     cv
                 }
-
                 None => Value::UniversalSet,
             };
             field_map.insert(p.name.clone(), c);
             if p.is_pos {
-                param_order.push(p.name.clone());
+                order.push(p.name.clone());
+            }
+        }
+        let mut defaults_map = BTreeMap::new();
+        for p in params {
+            if let Some(de) = &p.default {
+                let dv = self.eval_value(de)?;
+                let c = field_map.get(&p.name).unwrap().clone();
+                self.stability.push(StabilityMode::Strict);
+                let ok = sets::belongs(self, &dv, &c, Some(de.span));
+                let stab = self.stability.finish_strict(Some(de.span));
+                if !ok? {
+                    return Err(self.trap_error(
+                        format!(
+                            "default value {dv} for parameter `{}` does not belong to its constraint {c}",
+                            p.name
+                        ),
+                        Some(de.span),
+                    ));
+                }
+                stab?;
+                defaults_map.insert(p.name.clone(), dv);
             }
         }
         let pred_comp = match param_predicate {
             Some(p) => Some(self.build_predicate_lambda(&field_map, p)?),
             None => None,
         };
-        let input = Rc::new(Shape {
+        let shape = Rc::new(Shape {
             fields: field_map,
             predicate: pred_comp,
         });
-        let result = self.form_result_constraint(result, &input)?;
+        Ok(Completion::Value(Value::ParamSpace(Rc::new(
+            crate::model::ParamSpace {
+                shape,
+                order,
+                defaults: Rc::new(Record(defaults_map)),
+            },
+        ))))
+    }
+
+    #[inline(never)]
+    pub(super) fn eval_signature_arrow_expr(
+        &mut self,
+        lhs: &ast::Expr,
+        rhs: &ast::ResultClause,
+    ) -> EvalResult {
+        let lhs_val = self.eval_value(lhs)?;
+        let Value::ParamSpace(ps) = lhs_val else {
+            return Err(self.trap_error(
+                format!(
+                    "`->` requires a `_param_space` on the left-hand side, got {}",
+                    lhs_val.nature()
+                ),
+                Some(lhs.span),
+            ));
+        };
+        if !ps.defaults.0.is_empty() {
+            return Err(self.trap_error(
+                "signature parameter space cannot have default values",
+                Some(lhs.span),
+            ));
+        }
+        let result = self.form_result_constraint(Some(rhs), &ps.shape)?;
         Ok(Completion::Value(Value::Signature(Rc::new(Signature {
-            input,
-            param_order,
+            input: ps.shape.clone(),
+            param_order: ps.order.clone(),
             result,
+        }))))
+    }
+
+    #[inline(never)]
+    pub(super) fn eval_procedure_signature_expr(&mut self, params: &ast::Expr) -> EvalResult {
+        let val = self.eval_value(params)?;
+        let Value::ParamSpace(ps) = val else {
+            return Err(self.trap_error(
+                format!(
+                    "procedure signature `fn(...)` requires a `_param_space`, got {}",
+                    val.nature()
+                ),
+                Some(params.span),
+            ));
+        };
+        if !ps.defaults.0.is_empty() {
+            return Err(self.trap_error(
+                "procedure signature parameter space cannot have default values",
+                Some(params.span),
+            ));
+        }
+        Ok(Completion::Value(Value::Signature(Rc::new(Signature {
+            input: ps.shape.clone(),
+            param_order: ps.order.clone(),
+            result: None,
         }))))
     }
 

@@ -232,14 +232,6 @@ pub struct LambdaParam {
 }
 
 #[derive(Debug, Clone)]
-pub struct SignatureParam {
-    pub span: Span,
-    pub is_pos: bool,
-    pub name: String,
-    pub constraint: Option<Expr>,
-}
-
-#[derive(Debug, Clone)]
 pub struct MutualEntry {
     pub span: Span,
     pub name: String,
@@ -363,10 +355,17 @@ pub enum ExprKind {
         body: Box<Stmt>,
         free_vars: Vec<String>,
     },
-    Signature {
-        params: Vec<SignatureParam>,
+    ParamSpace {
+        params: Vec<LambdaParam>,
         param_predicate: Option<PredicateClause>,
-        result: Option<Box<ResultClause>>,
+        grouped: bool,
+    },
+    SignatureArrow {
+        lhs: Box<Expr>,
+        rhs: Box<ResultClause>,
+    },
+    ProcedureSignature {
+        params: Box<Expr>,
     },
     Mutual(Box<MutualDef>),
     DoBlock {
@@ -856,17 +855,26 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
             dump_stmt(body, depth + 2, out);
         }
 
-        ExprKind::Signature {
+        ExprKind::ParamSpace {
             params,
             param_predicate,
-            result,
+            grouped,
         } => {
-            out.push_str("Signature\n");
+            out.push_str(&format!("ParamSpace(grouped={grouped})\n"));
             for p in params {
                 indent(depth + 1, out);
-                out.push_str(&format!("param {}\n", p.name));
+                out.push_str(&format!(
+                    "param {}{}\n",
+                    if p.is_pos { "pos " } else { "" },
+                    p.name
+                ));
                 if let Some(c) = &p.constraint {
                     dump_expr(c, depth + 2, out);
+                }
+                if let Some(d) = &p.default {
+                    indent(depth + 2, out);
+                    out.push_str("default:\n");
+                    dump_expr(d, depth + 3, out);
                 }
             }
             if let Some(p) = param_predicate {
@@ -874,11 +882,21 @@ fn dump_expr(expr: &Expr, depth: usize, out: &mut String) {
                 out.push_str(&format!("param_predicate(free={:?}):\n", p.free_vars));
                 dump_expr(&p.expr, depth + 2, out);
             }
-            if let Some(r) = result {
-                indent(depth + 1, out);
-                out.push_str("result:\n");
-                dump_expr(r, depth + 2, out);
-            }
+        }
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            out.push_str("SignatureArrow\n");
+            indent(depth + 1, out);
+            out.push_str("lhs:\n");
+            dump_expr(lhs, depth + 2, out);
+            indent(depth + 1, out);
+            out.push_str("rhs:\n");
+            dump_expr(rhs, depth + 2, out);
+        }
+
+        ExprKind::ProcedureSignature { params } => {
+            out.push_str("ProcedureSignature\n");
+            dump_expr(params, depth + 1, out);
         }
 
         ExprKind::Mutual(m) => {

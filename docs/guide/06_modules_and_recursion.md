@@ -23,7 +23,7 @@ let calc = mutual {
     Neg = struct { inner: Expr },
     Expr = int ∪ Add ∪ Neg,
 
-    eval: fn((pos e: Expr) -> int) = fn(pos e: Expr) => match (e) {
+    eval: (pos e: Expr) -> int = fn(pos e: Expr) => match (e) {
         int => e,
         Add => eval(e.left) + eval(e.right),
         Neg => -eval(e.inner),

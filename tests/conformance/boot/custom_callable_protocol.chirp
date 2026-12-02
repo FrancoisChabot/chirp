@@ -16,8 +16,8 @@ let named10 = NamedAdder(base = 10);
 _expect(named10 ∈ _Callable);
 _expect(named10(x=5) == 15);
 _expect(named10(x=5, y=3) == 18);
-_expect(named10 ∈ fn((x: u8) -> int));
-_expect(named10 ∉ fn((pos x: u8) -> int));
+_expect(named10 ∈ (x: u8) -> int);
+_expect(named10 ∉ (pos x: u8) -> int);
 
 // Custom `_Callable` with explicit `param_order` supporting positional calls.
 let Adder = struct { base: int };
@@ -39,5 +39,5 @@ _expect(add10 ∈ _Callable);
 _expect(add10(5) == 15);
 _expect(add10(x=5, y=3) == 18);
 _expect(add10(y=4, x=2) == 16);
-_expect(add10 ∈ fn((pos x: u8) -> int));
-_expect(add10 ∈ fn((x: u8) -> int));
+_expect(add10 ∈ (pos x: u8) -> int);
+_expect(add10 ∈ (x: u8) -> int);

@@ -844,8 +844,20 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
         | ExprKind::CharLit(_)
         | ExprKind::StringLit(_)
         | ExprKind::EnumDef { .. }
-        | ExprKind::Lambda { .. }
-        | ExprKind::Signature { .. } => false,
+        | ExprKind::Lambda { .. } => false,
+        ExprKind::ParamSpace { params, .. } => params.iter().any(|p| {
+            p.constraint
+                .as_ref()
+                .is_some_and(|c| expr_has_targeted_value_break(c, label))
+                || p.default
+                    .as_ref()
+                    .is_some_and(|d| expr_has_targeted_value_break(d, label))
+        }),
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            expr_has_targeted_value_break(lhs, label)
+                || (!rhs.dependent && expr_has_targeted_value_break(&rhs.expr, label))
+        }
+        ExprKind::ProcedureSignature { params } => expr_has_targeted_value_break(params, label),
         ExprKind::Unary { expr: inner, .. } => expr_has_targeted_value_break(inner, label),
         ExprKind::Binary { left, right, .. } => {
             expr_has_targeted_value_break(left, label)

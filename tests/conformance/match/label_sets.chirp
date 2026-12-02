@@ -22,10 +22,10 @@ _expect("Let" ∉ .Let);
 // Subsetting enum definitions with label sets
 let kw = TokenKind ∩ (.Let ∪ .Pub ∪ .Mut);
 let non_eof = TokenKind \ .Eof;
-_expect((fn(x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut}) => 0) ∈ fn((x: kw) -> int));
-_expect((fn(x: kw) => 0) ∈ fn((x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut}) -> int));
-_expect((fn(x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut, TokenKind.Ident}) => 0) ∈ fn((x: non_eof) -> int));
-_expect((fn(x: non_eof) => 0) ∈ fn((x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut, TokenKind.Ident}) -> int));
+_expect((fn(x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut}) => 0) ∈ (x: kw) -> int);
+_expect((fn(x: kw) => 0) ∈ (x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut}) -> int);
+_expect((fn(x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut, TokenKind.Ident}) => 0) ∈ (x: non_eof) -> int);
+_expect((fn(x: non_eof) => 0) ∈ (x: {TokenKind.Let, TokenKind.Pub, TokenKind.Mut, TokenKind.Ident}) -> int);
 
 // Set-based matching with `.L` and unions
 let classify(pos tok: TokenKind) => match (tok) {

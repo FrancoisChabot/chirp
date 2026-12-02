@@ -8,8 +8,8 @@ use crate::model::nature::{
     EnumDef, FiniteNature, GroupRef, MutualEntrySlot, Nature, RecursiveKey, StructDef,
 };
 use crate::model::set::{
-    ComposedSet, DerefSet, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeSet, Record,
-    RecursiveSet, ResultConstraint, SeqOfSet, Shape, Signature, StructInputSet, TupleShape,
+    ComposedSet, DerefSet, EnumeratedSet, LabelSet, ParamSpace, PredicateSet, RangeBound, RangeSet,
+    Record, RecursiveSet, ResultConstraint, SeqOfSet, Shape, Signature, StructInputSet, TupleShape,
 };
 use crate::syntax::{ast, OriginId};
 
@@ -102,6 +102,7 @@ pub enum NativeId {
     RecordsGet,
     RecordsWith,
     ShapesFields,
+    ParamsStripDefaults,
     TraitCanIndex,
     TraitIndex,
     SetsDescribeRange,
@@ -232,6 +233,7 @@ impl NativeId {
             | NativeId::RecordsGet
             | NativeId::RecordsWith
             | NativeId::ShapesFields
+            | NativeId::ParamsStripDefaults
             | NativeId::TraitCanIndex
             | NativeId::TraitIndex
             | NativeId::SetsDescribeRange
@@ -366,6 +368,7 @@ impl NativeId {
             NativeId::RecordsGet => "_record_get",
             NativeId::RecordsWith => "_record_with",
             NativeId::ShapesFields => "_shape_fields",
+            NativeId::ParamsStripDefaults => "_strip_defaults",
             NativeId::TraitCanIndex => "trait.can_index",
             NativeId::TraitIndex => "trait.index",
             NativeId::SetsDescribeRange => "_describe_range",
@@ -900,6 +903,18 @@ pub(super) fn try_upgrade_value(val: &Value) -> Option<Value> {
         Value::SeqOfSet(sos) => {
             try_upgrade_value(&sos.0).map(|u| Value::SeqOfSet(Rc::new(SeqOfSet(u))))
         }
+        Value::ParamSpace(ps) => {
+            let us = try_upgrade_shape(&ps.shape);
+            let ud = try_upgrade_record(&ps.defaults);
+            if us.is_none() && ud.is_none() {
+                return None;
+            }
+            Some(Value::ParamSpace(Rc::new(ParamSpace {
+                shape: us.unwrap_or_else(|| ps.shape.clone()),
+                order: ps.order.clone(),
+                defaults: ud.unwrap_or_else(|| ps.defaults.clone()),
+            })))
+        }
         Value::Signature(sig) => {
             let ui = try_upgrade_shape(&sig.input);
             let ur = sig.result.as_ref().and_then(try_upgrade_result);
@@ -1039,6 +1054,7 @@ pub enum Value {
     Shape(Rc<Shape>),
     TupleShape(Rc<TupleShape>),
     SeqOfSet(Rc<SeqOfSet>),
+    ParamSpace(Rc<ParamSpace>),
     Signature(Rc<Signature>),
     PredicateSet(Rc<PredicateSet>),
     ComposedSet(Rc<ComposedSet>),
@@ -1072,6 +1088,7 @@ impl Value {
             Value::Shape(_) => Nature::Shape,
             Value::TupleShape(_) => Nature::TupleShape,
             Value::SeqOfSet(_) => Nature::SeqOfSet,
+            Value::ParamSpace(_) => Nature::ParamSpace,
             Value::Signature(_) => Nature::Signature,
             Value::PredicateSet(_) => Nature::PredicateSet,
             Value::ComposedSet(_) => Nature::ComposedSet,
@@ -1180,11 +1197,36 @@ impl fmt::Display for Value {
             }
 
             Value::SeqOfSet(sos) => write!(f, "_seq_of({})", sos.0),
+            Value::ParamSpace(ps) => {
+                write!(f, "(")?;
+                for (idx, (k, v)) in ps.shape.fields.iter().enumerate() {
+                    if idx > 0 {
+                        write!(f, ", ")?;
+                    }
+                    if ps.order.iter().any(|p| p == k) {
+                        write!(f, "pos ")?;
+                    }
+                    write!(f, "{k}: {v}")?;
+                    if let Some(d) = ps.defaults.0.get(k) {
+                        write!(f, " = {d}")?;
+                    }
+                }
+                if ps.shape.predicate.is_some() {
+                    write!(f, " | <pred>")?;
+                }
+                write!(f, ")")
+            }
             Value::Signature(sig) => {
-                write!(f, "fn((")?;
+                if sig.result.is_none() {
+                    write!(f, "fn(")?;
+                }
+                write!(f, "(")?;
                 for (idx, (k, v)) in sig.input.fields.iter().enumerate() {
                     if idx > 0 {
                         write!(f, ", ")?;
+                    }
+                    if sig.param_order.iter().any(|p| p == k) {
+                        write!(f, "pos ")?;
                     }
                     write!(f, "{k}: {v}")?;
                 }
@@ -1193,13 +1235,12 @@ impl fmt::Display for Value {
                 }
                 write!(f, ")")?;
                 match &sig.result {
-                    Some(ResultConstraint::Fixed(set)) => write!(f, " -> {set}")?,
+                    Some(ResultConstraint::Fixed(set)) => write!(f, " -> {set}"),
                     Some(ResultConstraint::Dependent(result)) => {
-                        write!(f, " -> <result@{}>", result.computation.origin())?
+                        write!(f, " -> <result@{}>", result.computation.origin())
                     }
-                    None => {}
+                    None => write!(f, ")"),
                 }
-                write!(f, ")")
             }
 
             Value::PredicateSet(ps) => {

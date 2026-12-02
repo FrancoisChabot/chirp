@@ -71,7 +71,15 @@ pub struct TupleShape(pub Vec<Value>);
 #[derive(Debug, Clone)]
 pub struct SeqOfSet(pub Value);
 
-/// Signature set `fn((params) [-> result])`.
+/// First-class parameter space `( ... )` (`_param_space` nature, non-set).
+#[derive(Debug, Clone)]
+pub struct ParamSpace {
+    pub shape: Rc<Shape>,
+    pub order: Vec<String>,
+    pub defaults: Rc<Record>,
+}
+
+/// Signature set `(...) -> R` or `fn(P)`.
 #[derive(Debug, Clone)]
 pub struct Signature {
     pub input: Rc<Shape>,

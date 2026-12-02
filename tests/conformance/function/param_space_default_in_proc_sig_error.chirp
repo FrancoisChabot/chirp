@@ -1,0 +1,2 @@
+// Parameter space with defaults cannot be used in `fn(P)`.
+let bad = fn((x: int = 0));

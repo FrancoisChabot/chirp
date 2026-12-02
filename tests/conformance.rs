@@ -23,7 +23,7 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
         let probe() => r ∈ r;
         let ps_impl = _implementation(trait=_Set, on=_nature(of=r));
         io.print(ps_impl.belongs_range(self=r, candidates={r}));
-        io.print(probe ∈ fn(() -> bool));
+        io.print(probe ∈ () -> bool);
         "#,
         cfg.clone(),
     );
@@ -307,15 +307,15 @@ fn branch_refinement_and_open_trait_short_circuit_stability() {
         let io = _import("std/io");
         // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
         let clamp_u8(val: int) if (val >= 0 && val <= 255) { val } else { 0 }
-        io.print(clamp_u8 ∈ fn((val: int) -> u8));
+        io.print(clamp_u8 ∈ (val: int) -> u8);
 
         // `∉` true-branch and false-branch refinements
         let non_zero(x: u8) if (x ∉ {0}) { x } else { 1 }
-        io.print(non_zero ∈ fn((x: u8) -> (1..=255)));
+        io.print(non_zero ∈ (x: u8) -> (1..=255));
 
         // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
         let collapse_low(x: 0..=2) if (x == 0 || x == 1) { 10 } else { x }
-        io.print(collapse_low ∈ fn((x: 0..=2) -> {2, 10}));
+        io.print(collapse_low ∈ (x: 0..=2) -> {2, 10});
 
         // Short-circuit `||` discards open-trait absence from a false left operand
         // when the right operand holds permanently!

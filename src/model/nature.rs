@@ -250,6 +250,7 @@ pub enum Nature {
     Computation,
     Origin,
     Seq,
+    ParamSpace,
     EnumerationCursor,
 
     // Built-in set natures
@@ -345,6 +346,7 @@ impl fmt::Display for Nature {
             Nature::Origin => write!(f, "_origin"),
             Nature::EnumerationCursor => write!(f, "_enumeration_cursor"),
             Nature::Seq => write!(f, "_seq"),
+            Nature::ParamSpace => write!(f, "_param_space"),
             Nature::EnumeratedSet => write!(f, "_enumerated_set"),
             Nature::Shape => write!(f, "_shape"),
             Nature::TupleShape => write!(f, "_tuple_shape"),

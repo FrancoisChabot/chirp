@@ -9,7 +9,7 @@ _expect(show != describe.tag);
 _expect(show != _Orderable.show);
 _expect(show ∈ {describe.show});
 _expect(show ∉ _Callable);
-_expect(show ∉ fn((pos value: int) -> int));
+_expect(show ∉ (pos value: int) -> int);
 _expect(!_is_pure(show) && !_is_terminating(show));
 
 let install(pos n: int) {
@@ -36,7 +36,7 @@ _expect(2 |> _Orderable.le(3));
 let compare(pos a: int, pos b: int): bool {
     return a |> _Orderable.le(b);
 }
-let callback: fn((pos a: int, pos b: int) -> bool) = compare;
+let callback: (pos a: int, pos b: int) -> bool = compare;
 _expect(callback(2, 3));
 
 // Only the selected operation runs and completion without a value propagates.

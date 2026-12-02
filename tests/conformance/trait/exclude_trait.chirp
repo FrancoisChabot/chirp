@@ -1,5 +1,5 @@
 let Printable = _make_trait(fn(Self: _nature) => struct {
-    render: fn((value: Self) -> string),
+    render: (value: Self) -> string,
 });
 
 let Password = struct { secret: string };

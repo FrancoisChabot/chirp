@@ -54,16 +54,16 @@ _expect(make_id(_any) != make_unconstrained());
 // Result-space bounding and signature belonging
 let unknown(pos v: _any) => v;
 let bounded(pos v: _any): u8 => unknown(v);
-_expect(bounded ∈ fn((pos v: _any) -> u8));
+_expect(bounded ∈ (pos v: _any) -> u8);
 
 let tighter(v: u8): int => v;
-_expect(tighter ∈ fn((v: u8) -> u8));
+_expect(tighter ∈ (v: u8) -> u8);
 
 let callable_impl = _implementation(trait=_Callable, on=_lambda);
 let rs_bounded = callable_impl.result_space(self=bounded, params=has { v: _any });
-_expect((fn(x: u8) => 0) ∈ fn((x: rs_bounded) -> int));
+_expect((fn(x: u8) => 0) ∈ (x: rs_bounded) -> int);
 let rs_tighter = callable_impl.result_space(self=tighter, params=has { v: u8 });
-_expect((fn(x: u8) => 0) ∈ fn((x: rs_tighter) -> int));
+_expect((fn(x: u8) => 0) ∈ (x: rs_tighter) -> int);
 
 // Open-trait result constraint succeeds in expression context, and persists after sealing
 let OpenT = _make_trait(fn(pos Self: _nature) => struct { tag: int });

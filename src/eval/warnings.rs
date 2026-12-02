@@ -144,7 +144,9 @@ fn collect_assigned_vars_expr_deep(expr: &Expr, out: &mut Vec<String>) {
         | ExprKind::EnumDef { .. }
         | ExprKind::Continue { .. }
         | ExprKind::Lambda { .. }
-        | ExprKind::Signature { .. }
+        | ExprKind::ParamSpace { .. }
+        | ExprKind::SignatureArrow { .. }
+        | ExprKind::ProcedureSignature { .. }
         | ExprKind::PredicateSet { .. }
         | ExprKind::ShapeExpr { .. }
         | ExprKind::StructDef { .. }
@@ -416,10 +418,10 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
             ))))
         }
 
-        ExprKind::Signature {
+        ExprKind::ParamSpace {
             params,
             param_predicate: None,
-            result,
+            ..
         } => {
             let mut fields = BTreeMap::new();
             for p in params {
@@ -431,35 +433,64 @@ fn eval_lex_const(eval: &Evaluator, expr: &Expr, env: &LexEnv) -> Option<Value> 
                         }
                         v
                     }
-
                     None => Value::UniversalSet,
                 };
                 fields.insert(p.name.clone(), c);
             }
-            let res = match result {
-                Some(re) if re.dependent => return None,
-                Some(re) => {
-                    let v = eval_lex_const(eval, re, env)?;
-                    if !sets::is_set(eval, &v) {
-                        return None;
-                    }
-                    Some(crate::model::ResultConstraint::Fixed(v))
+            let mut defaults = BTreeMap::new();
+            for p in params {
+                if let Some(de) = &p.default {
+                    let v = eval_lex_const(eval, de, env)?;
+                    defaults.insert(p.name.clone(), v);
                 }
-
-                None => None,
-            };
-            let param_order: Vec<String> = params
+            }
+            let order: Vec<String> = params
                 .iter()
                 .filter(|p| p.is_pos)
                 .map(|p| p.name.clone())
                 .collect();
-            Some(Value::Signature(Rc::new(Signature {
-                input: Rc::new(Shape {
+            Some(Value::ParamSpace(Rc::new(crate::model::ParamSpace {
+                shape: Rc::new(Shape {
                     fields,
                     predicate: None,
                 }),
-                param_order,
-                result: res,
+                order,
+                defaults: Rc::new(crate::model::Record(defaults)),
+            })))
+        }
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            if rhs.dependent {
+                return None;
+            }
+            let Value::ParamSpace(ps) = eval_lex_const(eval, lhs, env)? else {
+                return None;
+            };
+            if !ps.defaults.0.is_empty() {
+                return None;
+            }
+            let v = eval_lex_const(eval, rhs, env)?;
+            if !sets::is_set(eval, &v) {
+                return None;
+            }
+            Some(Value::Signature(Rc::new(Signature {
+                input: ps.shape.clone(),
+                param_order: ps.order.clone(),
+                result: Some(crate::model::ResultConstraint::Fixed(v)),
+            })))
+        }
+
+        ExprKind::ProcedureSignature { params } => {
+            let Value::ParamSpace(ps) = eval_lex_const(eval, params, env)? else {
+                return None;
+            };
+            if !ps.defaults.0.is_empty() {
+                return None;
+            }
+            Some(Value::Signature(Rc::new(Signature {
+                input: ps.shape.clone(),
+                param_order: ps.order.clone(),
+                result: None,
             })))
         }
 
@@ -1432,10 +1463,10 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
             Value::Nature(Nature::Computation)
         }
 
-        ExprKind::Signature {
+        ExprKind::ParamSpace {
             params,
             param_predicate,
-            result,
+            ..
         } => {
             let mut param_bindings = Vec::with_capacity(params.len());
             for p in params {
@@ -1447,14 +1478,27 @@ fn analyze_expr(eval: &mut Evaluator, expr: &Expr, env: &mut LexEnv, depth: usiz
                         eval_lex_const(eval, c, env).filter(|v| sets::is_set(eval, v))
                     })
                     .unwrap_or(Value::UniversalSet);
+                if let Some(d) = &p.default {
+                    let _ = analyze_expr(eval, d, env, depth - 1);
+                }
                 param_bindings.push((p.name.clone(), pc));
             }
             if let Some(pred) = param_predicate {
                 analyze_predicate_clause(eval, pred, &param_bindings, env, depth);
             }
-            if let Some(r) = result {
-                let _ = analyze_expr(eval, r, env, depth - 1);
+            Value::Nature(Nature::ParamSpace)
+        }
+
+        ExprKind::SignatureArrow { lhs, rhs } => {
+            let _ = analyze_expr(eval, lhs, env, depth - 1);
+            if !rhs.dependent {
+                let _ = analyze_expr(eval, rhs, env, depth - 1);
             }
+            Value::Nature(Nature::Signature)
+        }
+
+        ExprKind::ProcedureSignature { params } => {
+            let _ = analyze_expr(eval, params, env, depth - 1);
             Value::Nature(Nature::Signature)
         }
 

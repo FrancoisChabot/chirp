@@ -26,16 +26,17 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         io.print(struct { a: int } ∈ _struct_nature);
         io.print(int ∈ _struct_nature);
         io.print(_nature(of=fn(())) == _signature);
-        io.print(fn((x)) == fn((x: _any)));
+        io.print(_nature(of=()) == _param_space);
+        io.print(fn((pos x)) == fn((pos x: _any)));
         io.print(_implementation(trait=_Callable, on=_lambda).param_space(fn(x) => x) == has { x: _any });
         io.print("hi" ∈ { x | x != 0 } && 0 ∉ { x | x != 0 });
-        io.print(_make_signature(input=has { x: int }, result=int) == fn((x: int) -> int));
+        io.print(_make_signature(input=has { x: int }, result=int) == ((x: int) -> int));
         io.print(_make_procedure_signature(input=has { x: int }) == fn((x: int)));
         io.print(fn(()));
-        io.print(fn(() -> int));
+        io.print(() -> int);
         io.print(fn((x: int)));
-        io.print(fn((x: int) -> int));
-        io.print(fn((x: int | x > 0) -> int));
+        io.print((x: int) -> int);
+        io.print((x: int | x > 0) -> int);
         io.print(_signature);
         "#,
     );
@@ -43,8 +44,8 @@ fn bootstrap_loads_cleanly_and_exposes_only_public_bindings() {
         out,
         concat!(
             "true\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\nfalse\n",
-            "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
-            "fn(())\nfn(() -> int)\nfn((x: int))\nfn((x: int) -> int)\nfn((x: int | <pred>) -> int)\n_signature\n",
+            "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+            "fn(())\n() -> int\nfn((x: int))\n(x: int) -> int\n(x: int | <pred>) -> int\n_signature\n",
         )
     );
 
@@ -189,7 +190,7 @@ fn custom_user_callable_implementation_and_obligation_trap() {
         io.print(add10());
         io.print(add10(x=5));
         io.print(add10(7));
-        io.print(add10 ∈ fn((pos x: u8) -> int));
+        io.print(add10 ∈ (pos x: u8) -> int);
         "#,
     );
     assert_eq!(out, "true\n10\n15\n17\ntrue\n");
@@ -315,9 +316,9 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         // Tight integer range propagation through `_Add` and `_Sub`
         let add_bounded(x: 0..=10, y: 1..=2) => x + y;
         let sub_bounded(x: 10..=20, y: 1..=3) => x - y;
-        io.print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=12));
-        io.print(add_bounded ∈ fn((x: 0..=10, y: 1..=2) -> 1..=11));
-        io.print(sub_bounded ∈ fn((x: 10..=20, y: 1..=3) -> 7..=19));
+        io.print(add_bounded ∈ (x: 0..=10, y: 1..=2) -> 1..=12);
+        io.print(add_bounded ∈ (x: 0..=10, y: 1..=2) -> 1..=11);
+        io.print(sub_bounded ∈ (x: 10..=20, y: 1..=3) -> 7..=19);
 
         // Heterogeneous iterator stepping (`Iter + u64 -> Iter` and `Iter - Iter -> int`)
         // plus custom `_Orderable` supporting `<`, `<=`, ranges, and ordered enumeration
@@ -368,7 +369,7 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
 
         // Result-space propagation through custom `_Add`
         let step_one(it: Iter) => it + 1;
-        io.print(step_one ∈ fn((it: Iter) -> Iter));
+        io.print(step_one ∈ (it: Iter) -> Iter);
 
         // Ordered iteration over an enumerated set of custom `_Orderable` values
         for (it ∈ {end, start, cur}) do {
@@ -433,14 +434,14 @@ fn orderable_add_and_sub_protocols_and_heterogeneous_stepping() {
         let disj_ne(x: u8, y: string) => x ∈ !=y;
         let same_eq(x: {5}, y: {5}) => x ∈ ==y;
         let same_ne(x: {5}, y: {5}) => x ∈ !=y;
-        io.print(disj_eq ∈ fn((x: u8, y: string) -> {false}));
-        io.print(disj_ne ∈ fn((x: u8, y: string) -> {true}));
-        io.print(same_eq ∈ fn((x: {5}, y: {5}) -> {true}));
-        io.print(same_ne ∈ fn((x: {5}, y: {5}) -> {false}));
+        io.print(disj_eq ∈ (x: u8, y: string) -> {false});
+        io.print(disj_ne ∈ (x: u8, y: string) -> {true});
+        io.print(same_eq ∈ (x: {5}, y: {5}) -> {true});
+        io.print(same_ne ∈ (x: {5}, y: {5}) -> {false});
 
         // Flow-sensitive refinement with one-sided ranges
         let clamp_via_sets(x: int) if (x ∈ >=0 && x ∈ <256) { x } else { 0 }
-        io.print(clamp_via_sets ∈ fn((x: int) -> u8));
+        io.print(clamp_via_sets ∈ (x: int) -> u8);
         "#,
     );
     assert_eq!(
@@ -697,8 +698,8 @@ fn dereference_sets_indexing_and_registry_stability() {
         io.print((@int) == (@int));
         io.print((@{1, 2}) == (@{2, 1}));
         io.print((@int) != (@char));
-        io.print((fn(x: @int) => 0) ∈ fn((x: @u8) -> int));
-        io.print((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
+        io.print((fn(x: @int) => 0) ∈ (x: @u8) -> int);
+        io.print((fn(x: _Dereferenceable) => 0) ∈ (x: @u8) -> int);
 
         // `belongs_range` on `@S`
         let ds_impl = _implementation(trait=_Set, on=_nature(of=@int));

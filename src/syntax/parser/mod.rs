@@ -15,6 +15,7 @@ pub fn parse(module_id: ModuleId, tokens: &[Token]) -> Result<Module, Trap> {
         tokens,
         pos: 0,
         next_origin: 0,
+        in_result_constraint: false,
     };
     let mut module = parser.parse_module()?;
     resolve_free_vars(&mut module);
@@ -62,6 +63,7 @@ struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
     next_origin: u32,
+    in_result_constraint: bool,
 }
 
 impl<'a> Parser<'a> {

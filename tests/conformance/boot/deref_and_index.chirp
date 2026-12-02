@@ -20,5 +20,5 @@ _expect(b0 ∉ @_any);
 _expect(b0 ∈ (Box \ @_any));
 _expect(*b1 == 10);
 _expect("chirp"[2] == 'i');
-_expect((fn(x: @int) => 0) ∈ fn((x: @u8) -> int));
-_expect((fn(x: _Dereferenceable) => 0) ∈ fn((x: @u8) -> int));
+_expect((fn(x: @int) => 0) ∈ (x: @u8) -> int);
+_expect((fn(x: _Dereferenceable) => 0) ∈ (x: @u8) -> int);

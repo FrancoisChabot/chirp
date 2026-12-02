@@ -16,8 +16,9 @@ pub use nature::{
 };
 pub use same::{same, same_hash, same_nature, SameKey};
 pub use set::{
-    ComposedSet, DependentResult, EnumeratedSet, LabelSet, PredicateSet, RangeBound, RangeKind,
-    RangeSet, Record, RecursiveSet, ResultConstraint, SeqOfSet, Shape, Signature, TupleShape,
+    ComposedSet, DependentResult, EnumeratedSet, LabelSet, ParamSpace, PredicateSet, RangeBound,
+    RangeKind, RangeSet, Record, RecursiveSet, ResultConstraint, SeqOfSet, Shape, Signature,
+    TupleShape,
 };
 pub use traits::{FrozenWorld, TraitRegistry};
 pub use value::{

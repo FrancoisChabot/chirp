@@ -9,10 +9,10 @@ _expect(callable.param_defaults(_panic) == { message = "explicit panic" });
 _expect(callable.result_space(self = _panic, params = has { message: string }) == {});
 
 // Empty value-range `{}` satisfies any result constraint
-_expect(_panic ∈ fn((message: string) -> {}));
-_expect(_panic ∈ fn(() -> {}));
-_expect(_panic ∈ fn((message: string) -> int));
-_expect(_panic ∈ fn(() -> string));
+_expect(_panic ∈ (message: string) -> {});
+_expect(_panic ∈ () -> {});
+_expect(_panic ∈ (message: string) -> int);
+_expect(_panic ∈ () -> string);
 
 // Usable in value-producing branches without widening surrounding constraints
 let choose(pos c: bool): int => if (c) { 12 } else { _panic("nope") };

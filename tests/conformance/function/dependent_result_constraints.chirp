@@ -2,25 +2,25 @@ let T = string;
 let keep(T: _nature, x | x ∈ T): T => x;
 _expect(keep(T=int, x=2) == 2);
 _expect(keep(T=string, x="two") == "two");
-_expect(keep ∈ fn((T: _nature, x | x ∈ T) -> T));
-_expect(keep ∈ fn((T: {int}, x: int) -> int));
+_expect(keep ∈ (T: _nature, x | x ∈ T) -> T);
+_expect(keep ∈ (T: {int}, x: int) -> int);
 
 let identity(x: int): {x} => x;
 _expect(identity(x=4) == 4);
 let plain(x: {2, 4}): int => x;
-_expect(plain ∈ fn((x: {2, 4}) -> {x}));
+_expect(plain ∈ (x: {2, 4}) -> {x});
 let swapped(x: {2, 4}): int => if (x == 2) { 4 } else { 2 };
-_expect(swapped ∉ fn((x: {2, 4}) -> {x}));
+_expect(swapped ∉ (x: {2, 4}) -> {x});
 let takes_two(x: {2}) => 2;
-_expect(takes_two ∉ fn((x: {2}) -> x));
-_expect(takes_two ∉ fn((x: {2}) -> if (x == 2) { _panic("result failure") } else { int }));
+_expect(takes_two ∉ (x: {2}) -> x);
+_expect(takes_two ∉ (x: {2}) -> if (x == 2) { _panic("result failure") } else { int });
 
 let space = has { S: _nature, x: int };
 let project(S: _nature, x: int) => S;
 let a = _make_dependent_signature(input=space, result_fn=project);
 let b = _make_dependent_signature(input=space, result_fn=project);
 _expect(a == b);
-_expect(a != fn((S: _nature, x: int) -> S));
+_expect(a != ((S: _nature, x: int) -> S));
 let narrow(S: _nature, x: int, default: int=1): S => x;
 _expect(narrow ∈ a);
 
@@ -54,11 +54,11 @@ _expect(recursion.f(n=2) == 3);
 _expect(recursion.f(n=2, x=7) == 7);
 
 let no_normal_return(x: int) { while (true) {} }
-_expect(no_normal_return ∈ fn((x: int) -> {x}));
-_expect(takes_two ∉ fn((x: {2}) -> do { while (true) {} {x} }));
+_expect(no_normal_return ∈ (x: int) -> {x});
+_expect(takes_two ∉ (x: {2}) -> do { while (true) {} {x} });
 
 let explicit = mutual {
-    keep: fn((n: int, S: _nature, x | x ∈ S) -> S) =
+    keep: (n: int, S: _nature, x | x ∈ S) -> S =
         fn(n: int, S: _nature, x | x ∈ S) =>
             if (n <= 0) { x } else { keep(n=n-1, S=S, x=x) },
     repeat = fn(n: int, x: int): {x} =>

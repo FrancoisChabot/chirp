@@ -70,6 +70,11 @@ pub fn same(a: &Value, b: &Value) -> bool {
             x.0.len() == y.0.len() && x.0.iter().zip(y.0.iter()).all(|(ca, cb)| same(ca, cb))
         }
         (Value::SeqOfSet(x), Value::SeqOfSet(y)) => same(&x.0, &y.0),
+        (Value::ParamSpace(x), Value::ParamSpace(y)) => {
+            same_shape(&x.shape, &y.shape)
+                && x.order == y.order
+                && same_record(&x.defaults, &y.defaults)
+        }
         (Value::Signature(x), Value::Signature(y)) => {
             same_shape(&x.input, &y.input)
                 && x.param_order == y.param_order
@@ -114,6 +119,7 @@ pub fn same_nature(a: &Nature, b: &Nature) -> bool {
         | (Nature::Computation, Nature::Computation)
         | (Nature::Origin, Nature::Origin)
         | (Nature::Seq, Nature::Seq)
+        | (Nature::ParamSpace, Nature::ParamSpace)
         | (Nature::EnumerationCursor, Nature::EnumerationCursor)
         | (Nature::EnumeratedSet, Nature::EnumeratedSet)
         | (Nature::Shape, Nature::Shape)
@@ -420,6 +426,12 @@ pub fn same_hash<H: Hasher>(v: &Value, state: &mut H) {
             14u8.hash(state);
             hash_shape(sh, state);
         }
+        Value::ParamSpace(ps) => {
+            29u8.hash(state);
+            hash_shape(&ps.shape, state);
+            ps.order.hash(state);
+            hash_record(&ps.defaults, state);
+        }
         Value::Signature(cs) => {
             15u8.hash(state);
             hash_shape(&cs.input, state);
@@ -542,6 +554,7 @@ fn hash_nature<H: Hasher>(n: &Nature, state: &mut H) {
         Nature::Computation => 7u8.hash(state),
         Nature::Origin => 24u8.hash(state),
         Nature::Seq => 8u8.hash(state),
+        Nature::ParamSpace => 29u8.hash(state),
         Nature::EnumerationCursor => 28u8.hash(state),
         Nature::EnumeratedSet => 9u8.hash(state),
         Nature::Shape => 10u8.hash(state),

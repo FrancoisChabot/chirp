@@ -365,22 +365,33 @@ impl ControlFlowValidator {
                 res
             }
 
-            ExprKind::Signature {
+            ExprKind::ParamSpace {
                 params,
                 param_predicate,
-                result,
+                ..
             } => {
                 for p in params {
                     if let Some(c) = &p.constraint {
                         self.validate_expr(c)?;
                     }
+                    if let Some(d) = &p.default {
+                        self.validate_expr(d)?;
+                    }
                 }
                 if let Some(pp) = param_predicate {
                     self.validate_predicate(pp)?;
                 }
-                if let Some(r) = result {
-                    self.validate_result_clause(r)?;
-                }
+                Ok(())
+            }
+
+            ExprKind::SignatureArrow { lhs, rhs } => {
+                self.validate_expr(lhs)?;
+                self.validate_result_clause(rhs)?;
+                Ok(())
+            }
+
+            ExprKind::ProcedureSignature { params } => {
+                self.validate_expr(params)?;
                 Ok(())
             }
 

@@ -118,6 +118,6 @@ let narrowed_fn = fn(pos x: {1, 2}) => do {
     let y: {2} = x;
     "two"
 };
-_expect(narrowed_fn ∈ fn((pos x: {1, 2}) -> string));
+_expect(narrowed_fn ∈ (pos x: {1, 2}) -> string);
 _expect(narrowed_fn(1) == "one");
 _expect(narrowed_fn(2) == "two");

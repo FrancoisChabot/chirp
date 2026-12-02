@@ -6,14 +6,14 @@ let none = None.none;
 
 // 1. Single recursive computation: explicit signature, inline result constraint, control body, defaulted accumulator
 let fib = mutual {
-    fib : fn((pos n: u64) -> >=0) = fn(pos n: u64) =>
+    fib : (pos n: u64) -> >=0 = fn(pos n: u64) =>
         if (n <= 1) { n } else { fib(n - 1) + fib(n - 2) },
 }.fib;
 _expect(fib(0) == 0);
 _expect(fib(1) == 1);
 _expect(fib(10) == 55);
 _expect(_is_pure(fib));
-_expect(fib ∈ fn((pos n: u64) -> >=0));
+_expect(fib ∈ (pos n: u64) -> >=0);
 
 let fib_inline = mutual {
     fib = fn(pos n: u64): >=0 {
@@ -24,7 +24,7 @@ _expect(fib_inline(8) == 21);
 _expect(_is_pure(fib_inline));
 
 let sum_acc = mutual {
-    sum_acc : fn((pos n: u32) -> int) ∩ fn((pos n: u32, acc: int) -> int) =
+    sum_acc : ((pos n: u32) -> int) ∩ ((pos n: u32, acc: int) -> int) =
         fn(pos n: u32, acc: int = 0) =>
             if (n == 0) { acc } else { sum_acc(n=n - 1, acc=acc + n) },
 }.sum_acc;
@@ -36,14 +36,14 @@ let sum_unannotated = mutual {
     sum = fn(pos n: u32) => if (n == 0) { 0 } else { n + sum(n - 1) },
 }.sum;
 _expect(sum_unannotated(10) == 55);
-_expect(sum_unannotated ∈ fn((pos n: u32) -> int));
+_expect(sum_unannotated ∈ (pos n: u32) -> int);
 _expect(_is_pure(sum_unannotated));
 
 // 3. Mutually recursive functions + coinductive purity
 let parity = mutual {
-    is_even : _pure_fn ∩ fn((pos n: u32) -> bool) = fn(pos n: u32) =>
+    is_even : _pure_fn ∩ ((pos n: u32) -> bool) = fn(pos n: u32) =>
         if (n == 0) { true } else { is_odd(n - 1) },
-    is_odd : _pure_fn ∩ fn((pos n: u32) -> bool) = fn(pos n: u32) =>
+    is_odd : _pure_fn ∩ ((pos n: u32) -> bool) = fn(pos n: u32) =>
         if (n == 0) { false } else { is_even(n - 1) },
 };
 _expect(parity.is_even(6));
@@ -108,7 +108,7 @@ let calc = mutual {
     Add  = struct { left: Expr, right: Expr },
     Neg  = struct { inner: Expr },
     Expr = int ∪ Add ∪ Neg,
-    eval : fn((e: Expr) -> int) = fn(e: Expr) => match (e) {
+    eval : (e: Expr) -> int = fn(e: Expr) => match (e) {
         int => e,
         Add => eval(e=e.left) + eval(e=e.right),
         Neg => -eval(e=e.inner),
@@ -124,8 +124,8 @@ _expect(42 ∈ calc.Expr);
 _expect("nope" ∉ calc.Expr);
 _expect(calc.eval(e=term) == 7);
 _expect(_natures_in_set(calc.Expr) == {int, calc.Add, calc.Neg});
-_expect((fn(x: calc.Expr) => 0) ∈ fn((x: calc.Add) -> int));
-_expect((fn(x: calc.Expr) => 0) ∈ fn((x: calc.Expr) -> int));
+_expect((fn(x: calc.Expr) => 0) ∈ (x: calc.Add) -> int);
+_expect((fn(x: calc.Expr) => 0) ∈ (x: calc.Expr) -> int);
 
 // 7. Capture by value: mutating outer binding does not affect resolved group
 let mut cap_base: int = 100;

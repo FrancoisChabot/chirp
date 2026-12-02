@@ -225,6 +225,7 @@ impl Evaluator {
             ("_record", Value::Nature(Nature::Record)),
             ("_empty_record", Value::Record(Rc::new(Record::empty()))),
             ("_shape", Value::Nature(Nature::Shape)),
+            ("_param_space", Value::Nature(Nature::ParamSpace)),
             ("_signature", Value::Nature(Nature::Signature)),
             ("_origin", Value::Nature(Nature::Origin)),
             ("_label", Value::Nature(Nature::LabelSet)),

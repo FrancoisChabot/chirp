@@ -8,7 +8,7 @@ let calc = mutual {
 
     Expr = int ∪ Add ∪ Mul ∪ Neg,
 
-    eval : fn((pos e: Expr) -> int) = fn(pos e: Expr) => match (e) {
+    eval : (pos e: Expr) -> int = fn(pos e: Expr) => match (e) {
         int => e,
         Add => eval(e.left) + eval(e.right),
         Mul => eval(e.left) * eval(e.right),

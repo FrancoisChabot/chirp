@@ -10,36 +10,36 @@ let int_neg = _import(key="math.int_neg", format="__chirp_boot");
 let pub _Add = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     add:        _pure_fn ∩ _Callable,
-    | add ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
+    | add ∈ (pos self: Self, pos rhs: rhs_domain) -> _any
 });
 
 let pub _Sub = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     sub:        _pure_fn ∩ _Callable,
-    | sub ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
+    | sub ∈ (pos self: Self, pos rhs: rhs_domain) -> _any
 });
 
 let pub _Mul = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     mul:        _pure_fn ∩ _Callable,
-    | mul ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
+    | mul ∈ (pos self: Self, pos rhs: rhs_domain) -> _any
 });
 
 let pub _Div = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     div:        _pure_fn ∩ _Callable,
-    | div ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
+    | div ∈ (pos self: Self, pos rhs: rhs_domain) -> _any
 });
 
 let pub _Rem = _make_trait(fn(Self: _nature) => struct {
     rhs_domain: _Set,
     rem:        _pure_fn ∩ _Callable,
-    | rem ∈ fn((pos self: Self, pos rhs: rhs_domain) -> _any)
+    | rem ∈ (pos self: Self, pos rhs: rhs_domain) -> _any
 });
 
 let pub _Neg = _make_trait(fn(Self: _nature) => struct {
     neg: _pure_fn ∩ _Callable,
-    | neg ∈ fn((pos self: Self) -> _any)
+    | neg ∈ (pos self: Self) -> _any
 });
 
 _implement(

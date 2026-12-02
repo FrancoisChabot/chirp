@@ -4,7 +4,7 @@
 
 ```chirp
 let Describable = trait(Self) {
-    describe: fn((pos self: Self) -> string),
+    describe: (pos self: Self) -> string,
 };
 
 let Point = struct { x: int, y: int };

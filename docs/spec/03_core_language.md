@@ -61,7 +61,7 @@ The *add trait*, *subtract trait*, *multiply trait*, *divide trait*, and *remain
 
 - An *implementation* of the *add trait* (`_Add`), *subtract trait* (`_Sub`), *multiply trait* (`_Mul`), *divide trait* (`_Div`), or *remainder trait* (`_Rem`) supplies:
   - `rhs_domain`, which MUST be a *set*.
-  - `add` (respectively `sub`, `mul`, `div`, `rem`), which MUST be a *pure* *callable* that *belongs* to the *signature* `fn((self: Self, rhs: rhs_domain) -> _any)`.
+  - `add` (respectively `sub`, `mul`, `div`, `rem`), which MUST be a *pure* *callable* that *belongs* to the *signature* `(pos self: Self, pos rhs: rhs_domain) -> _any`.
 - Each *implementation* has the **obligation** that its operation (`add`, `sub`, `mul`, `div`, or `rem`) respects *sameness* in both `self` and `rhs`.
 - Evaluating `lhs + rhs` (and symmetrically `lhs - rhs`, `lhs * rhs`, `lhs / rhs`, `lhs % rhs`):
   1. Evaluate `lhs` (yielding `a`), then `rhs` (yielding `b`), each in a value context.
@@ -75,7 +75,7 @@ The *add trait*, *subtract trait*, *multiply trait*, *divide trait*, and *remain
 The *negate trait* (`_Neg`) equips an implementing *nature* `Self` with unary `-`.
 
 - An *implementation* of the *negate trait* supplies:
-  - `neg`, which MUST be a *pure* *callable* that *belongs* to the *signature* `fn((self: Self) -> _any)`.
+  - `neg`, which MUST be a *pure* *callable* that *belongs* to the *signature* `(pos self: Self) -> _any`.
 - An *implementation* of `_Neg` has the **obligation** that `neg` respects *sameness* in `self`.
 - Evaluating `-expr`:
   1. Evaluate `expr` in a value context, yielding `a`.
@@ -143,7 +143,7 @@ A braced record update `{ ...base, k1 = e1, ..., kn = en }` (or `{ ...base }`) e
   - It is a *predicate* that captures free outer *bindings* by value when the *shape* or *struct-definition* is created.
   - Within it, each declared field or slot name binds the corresponding field or member of the candidate *value*, regardless of declaration order, shadowing outer names.
   - The *whole-record predicate* has a stable *origin* at the declaration site and uses ordinary *computation* *sameness*.
-- `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, and `fn((...) [-> R])` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
+- `has { ... }`, `struct { ... }`, `enum { ... }`, `trait(Self) { ... }`, `(...) -> R`, and `fn(P)` lower directly to their intrinsic factory operations ([Definition factories and origins](02_exec_model.md#definition-factories-and-origins)) without performing any binding lookup. Each syntactic `struct`, `enum`, and `trait` expression supplies its unique, stable definition-site token `O_site ∈ _origin` as `origin`.
 - Within a positional sequence shape `has [ ... ]`, a position MAY use the shorthand `{ field: C, ... }` (one or more `IDENT : <expression>` entries, with an optional trailing comma, occupying the entire position) as syntactic sugar for `has { field: C, ... }`. Inside `has [ ... ]`, `{}` remains the empty *enumerated set*, `{ e }` remains a singleton *enumerated set*, and `{ x: C | p }` (top-level `|` after the first constraint) remains a *predicate set*; use an explicit `has { ... }` for a *whole-record predicate*, an empty record *shape*, or a record *shape* used as an operand of a larger expression.
 
 ### Enums
@@ -316,11 +316,15 @@ let between(lo: int, hi: int) => (>=lo) ∩ (<hi);
 - A parameter list may end with `| predicate` under the same scope and capture rules as a shape invariant.
 - A named call supplies arguments by name. Each parameter MUST receive at most one supplied argument, and each omitted parameter MUST have a default. A supplied argument takes precedence over its default.
 - The completed arguments undergo the field and predicate checks for [record completion](02_exec_model.md#record-completion). On success the body receives the fields of the resulting argument record as its parameter bindings.
-- A signature expression `fn((params [| p]) [-> R])` constructs a *signature*:
-  1. Evaluate the parameter *constraints* once in declaration order in the surrounding scope. Each MUST yield a *set*. Parameter identifiers MUST be pairwise distinct. Parameters MUST omit defaults.
-  2. Form the optional *whole-record predicate* (`| p`) under the usual *shape* capture and definition-site rules, with parameter names in scope within `p` (see [Structs, enums, and definition sites](#structs-enums-and-definition-sites)). A predicate requires at least one parameter.
-  3. Construct the input shape from these fields and predicate. If `-> R` is present, form the result declaration using the [same lexical rules as `: R`](02_exec_model.md#forming-and-invoking-a-result-constrained-lambda). An arrow without a following expression is a syntax **error**.
-  4. Construct the signature directly without looking up a constructor binding.
+- A *parameter space* expression `( ... )` (or `()` for the empty *parameter space*) evaluates to a *value* of *nature* `_param_space`:
+  1. Parenthesized forms in `<primary>` are disambiguated syntactically: `()`, `(pos IDENT ...)`, `(IDENT : ...)`, `(IDENT , ...)`, and `(IDENT | ...)` parse as `<param-space>`. `(x)` and `(pos)` remain parenthesized expressions, and single-item `(x = d)` is a syntax **error** (write `(x: _any = d)` or `(pos x = d)`).
+  2. Evaluate parameter *constraints* once in declaration order in the surrounding scope (each MUST yield a *set*; omitted constraints denote `_any`). Parameter identifiers MUST be pairwise distinct. Then evaluate any default expressions once in declaration order in the surrounding scope; each default MUST *belong* to its parameter's *constraint* under strict registry stability.
+  3. Form the optional *whole-record predicate* (`| p`) under the usual *shape* capture and definition-site rules, with parameter names in scope within `p`. A predicate requires at least one parameter.
+- The right-associative binary `->` operator (`<sig-arrow>`, looser than `∪`/`\`/`∩` and tighter than `|>` and comparisons) constructs a value-producing *signature* (`lhs -> rhs`):
+  1. `lhs` MUST evaluate to a `_param_space` whose `defaults` is `_empty_record`. Passing a non-`_param_space` or a `_param_space` containing defaults is an **error**.
+  2. When `lhs` is a syntactic `<param-space>` literal (not wrapped in outer grouping parentheses), its parameter names are in lexical scope in `rhs`, and any free reference to them forms a dependent result declaration using the [same lexical rules as `: R`](02_exec_model.md#forming-and-invoking-a-result-constrained-lambda). When `lhs` is any other expression (such as a binding `P` or a parenthesized `((T: _nature))`), `rhs` is evaluated in the surrounding scope (and MUST yield a *set*) to form a fixed result declaration.
+  3. Construct the *signature* directly without looking up a constructor binding.
+- A procedure signature expression `fn(P)` evaluates `P` in the surrounding scope; `P` MUST yield a `_param_space` whose `defaults` is `_empty_record`, and constructs the corresponding procedure *signature* (with no result declaration).
 
 ### Dependent result syntax
 
@@ -406,7 +410,7 @@ To call a *trait dispatcher*:
 let compare(pos a: int, pos b: int): bool {
     return a |> _Orderable.le(b);
 }
-let callback: fn((pos a: int, pos b: int) -> bool) = compare;
+let callback: (pos a: int, pos b: int) -> bool = compare;
 ```
 
 ## Conditional evaluation and iteration
@@ -500,7 +504,7 @@ let calc = mutual {
     Add  = struct { left: Expr, right: Expr },
     Neg  = struct { inner: Expr },
     Expr = int ∪ Add ∪ Neg,
-    eval : fn((e: Expr) -> int) = fn(e: Expr) => match (e) {
+    eval : (e: Expr) -> int = fn(e: Expr) => match (e) {
         int => e,
         Add => eval(e=e.left) + eval(e=e.right),
         Neg => -eval(e=e.inner),

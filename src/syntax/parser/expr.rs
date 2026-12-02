@@ -10,6 +10,7 @@ impl<'a> Parser<'a> {
         let lhs = self.parse_range_from(lhs)?;
         let lhs = self.parse_intersection_from(lhs)?;
         let lhs = self.parse_union_from(lhs)?;
+        let lhs = self.parse_sig_arrow_from(lhs)?;
         let lhs = self.parse_pipe_from(lhs)?;
         let lhs = self.parse_comparison_from(lhs)?;
         let lhs = self.parse_and_from(lhs)?;
@@ -101,15 +102,72 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn is_signature_start(&self) -> bool {
-        self.peek_n(0).kind == TokenKind::Fn
-            && self.peek_n(1).kind == TokenKind::LParen
-            && self.peek_n(2).kind == TokenKind::LParen
+    fn token_after_fn_parens(&self) -> Option<&TokenKind> {
+        if self.peek_n(0).kind != TokenKind::Fn || self.peek_n(1).kind != TokenKind::LParen {
+            return None;
+        }
+        // `fn((...))` is always a procedure signature, never a lambda parameter list.
+        if self.peek_n(2).kind == TokenKind::LParen {
+            return None;
+        }
+        let mut i = 2;
+        let mut depth = 1usize;
+        loop {
+            match self.peek_n(i).kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(&self.peek_n(i + 1).kind);
+                    }
+                }
+                TokenKind::Eof => return None,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    fn is_lambda_start(&self) -> bool {
+        if self.in_result_constraint {
+            return false;
+        }
+        matches!(
+            self.token_after_fn_parens(),
+            Some(
+                TokenKind::FatArrow
+                    | TokenKind::Colon
+                    | TokenKind::LBrace
+                    | TokenKind::If
+                    | TokenKind::Match
+                    | TokenKind::While
+                    | TokenKind::For
+                    | TokenKind::Do
+            )
+        )
+    }
+
+    fn is_control_lambda_start(&self) -> bool {
+        if self.in_result_constraint {
+            return false;
+        }
+        matches!(
+            self.token_after_fn_parens(),
+            Some(
+                TokenKind::Colon
+                    | TokenKind::LBrace
+                    | TokenKind::If
+                    | TokenKind::Match
+                    | TokenKind::While
+                    | TokenKind::For
+                    | TokenKind::Do
+            )
+        )
     }
 
     pub(super) fn parse_expression(&mut self) -> Result<Expr, Trap> {
         match self.peek_kind() {
-            TokenKind::Fn if !self.is_signature_start() => self.parse_lambda_expr_in_expr_pos(),
+            TokenKind::Fn if self.is_lambda_start() => self.parse_lambda_expr_in_expr_pos(),
             TokenKind::Return | TokenKind::Break | TokenKind::Continue => self.parse_jump_expr(),
             _ => self.parse_or(),
         }
@@ -225,13 +283,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_pipe(&mut self) -> Result<Expr, Trap> {
-        let lhs = self.parse_union()?;
+        let lhs = self.parse_sig_arrow()?;
         self.parse_pipe_from(lhs)
     }
 
     fn parse_pipe_from(&mut self, mut lhs: Expr) -> Result<Expr, Trap> {
         while self.eat(&TokenKind::PipeGt) {
-            let rhs = self.parse_union()?;
+            let rhs = self.parse_sig_arrow()?;
             let span = lhs.span.merge(rhs.span);
             let rhs_span = rhs.span;
             let (callee, unnamed, named, is_call_form) = match rhs.kind {
@@ -263,6 +321,28 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(lhs)
+    }
+
+    fn parse_sig_arrow(&mut self) -> Result<Expr, Trap> {
+        let lhs = self.parse_union()?;
+        self.parse_sig_arrow_from(lhs)
+    }
+
+    fn parse_sig_arrow_from(&mut self, lhs: Expr) -> Result<Expr, Trap> {
+        if self.eat(&TokenKind::ThinArrow) {
+            let origin = self.fresh_origin();
+            let rhs_expr = self.parse_sig_arrow()?;
+            let span = lhs.span.merge(rhs_expr.span);
+            Ok(Expr {
+                span,
+                kind: ExprKind::SignatureArrow {
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(ResultClause::new(origin, rhs_expr)),
+                },
+            })
+        } else {
+            Ok(lhs)
+        }
     }
 
     fn parse_union(&mut self) -> Result<Expr, Trap> {
@@ -605,18 +685,10 @@ impl<'a> Parser<'a> {
                 })
             }
 
-            TokenKind::LParen => {
-                let start = self.expect(&TokenKind::LParen)?;
-                let inner = self.parse_expression()?;
-                let end = self.expect(&TokenKind::RParen)?;
-                Ok(Expr {
-                    span: start.merge(end),
-                    kind: inner.kind,
-                })
-            }
+            TokenKind::LParen => self.parse_paren_or_param_space(),
 
-            TokenKind::Fn if self.is_signature_start() => self.parse_signature_expr(),
-            TokenKind::Fn => self.parse_control_lambda_literal(),
+            TokenKind::Fn if self.is_control_lambda_start() => self.parse_control_lambda_literal(),
+            TokenKind::Fn => self.parse_procedure_signature_expr(),
             TokenKind::LBrace => self.parse_braced_literal(),
             TokenKind::LBracket => self.parse_tuple_lit(),
             TokenKind::Struct => self.parse_struct_def(),
@@ -739,7 +811,11 @@ impl<'a> Parser<'a> {
     ) -> Result<Option<Box<ResultClause>>, Trap> {
         if self.eat(&TokenKind::Colon) {
             let origin = self.fresh_origin();
-            Ok(Some(Box::new(ResultClause::new(origin, self.parse_or()?))))
+            let prev = self.in_result_constraint;
+            self.in_result_constraint = true;
+            let res = self.parse_or();
+            self.in_result_constraint = prev;
+            Ok(Some(Box::new(ResultClause::new(origin, res?))))
         } else {
             Ok(None)
         }
@@ -771,18 +847,52 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_signature_expr(&mut self) -> Result<Expr, Trap> {
-        let start = self.expect(&TokenKind::Fn)?;
-        self.expect(&TokenKind::LParen)?;
-        self.expect(&TokenKind::LParen)?;
-        let mut params: Vec<SignatureParam> = Vec::new();
+    fn is_param_space_start(&self) -> bool {
+        if self.peek_n(0).kind != TokenKind::LParen {
+            return false;
+        }
+        match &self.peek_n(1).kind {
+            TokenKind::RParen => true,
+            TokenKind::Ident(s)
+                if s == "pos" && matches!(self.peek_n(2).kind, TokenKind::Ident(_)) =>
+            {
+                true
+            }
+            TokenKind::Ident(_) => matches!(
+                self.peek_n(2).kind,
+                TokenKind::Colon | TokenKind::Comma | TokenKind::Pipe | TokenKind::Eq
+            ),
+            _ => false,
+        }
+    }
+
+    fn parse_paren_or_param_space(&mut self) -> Result<Expr, Trap> {
+        if self.is_param_space_start() {
+            return self.parse_param_space_expr();
+        }
+        let start = self.expect(&TokenKind::LParen)?;
+        let mut inner = self.parse_expression()?;
+        let end = self.expect(&TokenKind::RParen)?;
+        if let ExprKind::ParamSpace { grouped, .. } = &mut inner.kind {
+            *grouped = true;
+        }
+        Ok(Expr {
+            span: start.merge(end),
+            kind: inner.kind,
+        })
+    }
+
+    fn parse_param_space_expr(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::LParen)?;
+        let mut params: Vec<LambdaParam> = Vec::new();
         let mut param_predicate: Option<PredicateClause> = None;
+        let mut saw_comma = false;
 
         if !self.at(&TokenKind::RParen) {
             loop {
                 if self.at(&TokenKind::Pipe) {
                     return Err(Trap::error(
-                        "signature predicate requires at least one parameter",
+                        "parameter space predicate requires at least one parameter",
                         Some(self.peek().span),
                     ));
                 }
@@ -799,22 +909,27 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                if self.at(&TokenKind::Eq) {
-                    return Err(Trap::error(
-                        "signature parameters cannot have default values",
-                        Some(self.peek().span),
-                    ));
-                }
+                let default = if self.eat(&TokenKind::Eq) {
+                    Some(self.parse_expression()?)
+                } else {
+                    None
+                };
                 let start_sp = pos_sp.unwrap_or(name_sp);
-                let end_sp = constraint.as_ref().map(|e| e.span).unwrap_or(name_sp);
-                params.push(SignatureParam {
+                let end_sp = default
+                    .as_ref()
+                    .map(|e| e.span)
+                    .or_else(|| constraint.as_ref().map(|e| e.span))
+                    .unwrap_or(name_sp);
+                params.push(LambdaParam {
                     span: start_sp.merge(end_sp),
                     is_pos: pos_sp.is_some(),
                     name,
                     constraint,
+                    default,
                 });
 
                 if self.eat(&TokenKind::Comma) {
+                    saw_comma = true;
                     if self.at(&TokenKind::RParen) || self.at(&TokenKind::Pipe) {
                         break;
                     }
@@ -828,23 +943,42 @@ impl<'a> Parser<'a> {
             }
         }
 
-        self.expect(&TokenKind::RParen)?;
-        let result = if self.eat(&TokenKind::ThinArrow) {
-            let origin = self.fresh_origin();
-            Some(Box::new(ResultClause::new(
-                origin,
-                self.parse_expression()?,
-            )))
-        } else {
-            None
-        };
+        let end = self.expect(&TokenKind::RParen)?;
+        let span = start.merge(end);
+
+        // Single-item `(x = d)` is deliberately rejected to avoid assignment-in-condition typos.
+        if params.len() == 1
+            && !params[0].is_pos
+            && params[0].constraint.is_none()
+            && params[0].default.is_some()
+            && !saw_comma
+            && param_predicate.is_none()
+        {
+            return Err(Trap::error(
+                "single defaulted parameter requires a constraint or `pos` (use `(x: _any = ...)` or `(pos x = ...)`)",
+                Some(span),
+            ));
+        }
+
+        Ok(Expr {
+            span,
+            kind: ExprKind::ParamSpace {
+                params,
+                param_predicate,
+                grouped: false,
+            },
+        })
+    }
+
+    fn parse_procedure_signature_expr(&mut self) -> Result<Expr, Trap> {
+        let start = self.expect(&TokenKind::Fn)?;
+        self.expect(&TokenKind::LParen)?;
+        let params = self.parse_expression()?;
         let end = self.expect(&TokenKind::RParen)?;
         Ok(Expr {
             span: start.merge(end),
-            kind: ExprKind::Signature {
-                params,
-                param_predicate,
-                result,
+            kind: ExprKind::ProcedureSignature {
+                params: Box::new(params),
             },
         })
     }

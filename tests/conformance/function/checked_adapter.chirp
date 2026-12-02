@@ -4,5 +4,5 @@ let adapter(n: u8): int {
     _promise((n ∈ byte));
     increment(n=n)
 }
-let cb: fn((n: u8) -> int) = adapter;
+let cb: (n: u8) -> int = adapter;
 _expect(cb(n=7) == 8);

@@ -47,17 +47,17 @@ _expect(add(...make_holder().args, c = 5) == 12);
 
 // 6. Struct constructors belong directly to ordinary signatures
 let Point = struct { x: int, y: int };
-let make_point: fn((x: int, y: int) -> Point) = Point;
+let make_point: (x: int, y: int) -> Point = Point;
 let p3 = make_point(x = 1, y = 5);
 _expect(p3.x == 1 && p3.y == 5);
-_expect(Vec3 ∈ fn(() -> Vec3));
-_expect(Vec3 ∈ fn((y: int) -> Vec3));
-_expect(Vec3 ∉ fn((pos y: int) -> Vec3)); // Vec3 does not mark `y` positional
+_expect(Vec3 ∈ () -> Vec3);
+_expect(Vec3 ∈ (y: int) -> Vec3);
+_expect(Vec3 ∉ (pos y: int) -> Vec3); // Vec3 does not mark `y` positional
 let Vec3PosY = struct { x: int = 0, pos y: int, z: int = 0 };
-_expect(Vec3PosY ∈ fn((pos y: int) -> Vec3PosY));
+_expect(Vec3PosY ∈ (pos y: int) -> Vec3PosY);
 _expect(Vec3PosY(5).y == 5);
-_expect(Vec3 ∈ fn((x: int, y: int, z: int) -> Vec3));
-_expect(int ∉ fn((x: int) -> int));
+_expect(Vec3 ∈ (x: int, y: int, z: int) -> Vec3);
+_expect(int ∉ (x: int) -> int);
 
 // 7. `_Callable.param_space` and `param_defaults` expose the struct's shape & defaults directly
 let nat_call = _implementation(trait=_Callable, on=_nature);

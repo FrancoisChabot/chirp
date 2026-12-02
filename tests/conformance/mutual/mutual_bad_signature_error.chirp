@@ -1,4 +1,4 @@
 // Recursive computation failing its declared signature constraint is an error.
 let g = mutual {
-    f : fn((n: u32) -> string) = fn(n: u32) => if (n == 0) { 0 } else { f(n - 1) },
+    f : (n: u32) -> string = fn(n: u32) => if (n == 0) { 0 } else { f(n - 1) },
 };

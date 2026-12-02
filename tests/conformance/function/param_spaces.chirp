@@ -1,0 +1,98 @@
+// First-class parameter spaces (`_param_space`) and the `->` signature operator.
+
+// `_param_space` nature and non-set status
+_expect(() ∈ _param_space);
+_expect(() ∉ _Set);
+_expect(_nature(of=()) == _param_space);
+_expect(_nature(of=(pos x: int)) == _param_space);
+
+// Sameness of `_param_space` (shape, order, defaults pairwise)
+_expect(() == ());
+_expect((pos x: int, y: string = "a") == (y: string = "a", pos x: int));
+_expect((pos x: int) != (x: int));
+_expect((pos x: int, pos y: int) != (pos y: int, pos x: int));
+_expect((x: int = 0) != (x: int = 1));
+_expect((x: int = 0) != (x: int));
+_expect((x, y) == (x: _any, y: _any));
+_expect((x | x != 0) ∈ _param_space);
+_expect((fn(x) => x) ∈ ((x | x != 0) -> _any));
+
+// Factored parameter spaces with `->` and `fn(P)`
+let BinaryInt = (pos left: int, pos right: int);
+let IntOp = BinaryInt -> int;
+let IntCmp = BinaryInt -> bool;
+let IntSink = fn(BinaryInt);
+
+let add(pos left: int, pos right: int): int => left + right;
+let eq(pos left: int, pos right: int): bool => left == right;
+let sink(pos left: int, pos right: int) { let sum = left + right; }
+
+_expect(add ∈ IntOp);
+_expect(eq ∈ IntCmp);
+_expect(sink ∈ IntSink);
+_expect(add ∈ IntSink);
+_expect(sink ∉ IntOp);
+_expect(IntOp == ((pos left: int, pos right: int) -> int));
+_expect(IntSink == fn((pos left: int, pos right: int)));
+
+// `_strip_defaults` bridges defaulted parameter spaces into `->` and `fn(P)`
+let PointParams = (pos x: int = 0, pos y: int = 0 | x != y);
+let stripped = _strip_defaults(PointParams);
+_expect(stripped ∈ _param_space);
+_expect(stripped != PointParams);
+_expect(_is_pure(_strip_defaults) && _is_terminating(_strip_defaults));
+let PointSig = stripped -> int;
+let sum_any(pos x: int, pos y: int): int => x + y;
+_expect(sum_any ∈ PointSig);
+_expect(sum_any ∈ fn(stripped));
+
+// Right-associative curried signatures
+let make_adder(pos x: int): (pos y: int) -> int => fn(pos y: int): int => x + y;
+let curried: (pos x: int) -> (pos y: int) -> int = make_adder;
+_expect(curried(10)(5) == 15);
+
+// Dependent result constraints on syntactic literal LHS
+let Keep = (T: _nature, x | x ∈ T) -> T;
+let keep(T: _nature, x | x ∈ T): T => x;
+_expect(keep ∈ Keep);
+
+let Adder = (pos x: int) -> (pos y: int) -> { z: int | z == x + y };
+_expect(Adder ∈ _signature);
+let IdFactory = (T: _nature) -> (pos x: T) -> T;
+_expect(IdFactory ∈ _signature);
+let id_for(T: _nature): (pos x: T) -> T => fn(pos x: T): T => x;
+_expect(id_for(T=int)(42) == 42);
+
+// Parenthesized `((T: _nature)) -> T` and bound `P -> T` evaluate `T` in surrounding scope (fixed!)
+let T = int;
+let P = (T: _nature);
+let fixed1 = ((T: _nature)) -> T;
+let fixed2 = P -> T;
+let always_zero(T: _nature): int => 0;
+_expect(fixed1 == fixed2);
+_expect(always_zero ∈ fixed1);
+_expect(always_zero ∈ fixed2);
+
+// `(x)` stays parenthesized expression `x`; `(pos)` stays parenthesized `pos`
+let pos = 42;
+_expect((pos) == 42);
+_expect((BinaryInt) -> int == IntOp);
+
+// Signatures in `match` arms
+let classify(pos s: _signature): string => match (s) {
+    ==((pos left: int, pos right: int) -> int) => "int_op",
+    ==fn(BinaryInt) => "int_sink",
+    _any => "other",
+};
+_expect(classify(IntOp) == "int_op");
+_expect(classify(IntSink) == "int_sink");
+_expect(classify(() -> int) == "other");
+
+// `match` on callables using `->` and `fn(P)` directly as selectors
+let kind_of(pos f: _Callable): string => match (f) {
+    (pos left: int, pos right: int) -> int => "op",
+    fn(BinaryInt) => "sink",
+    _any => "other",
+};
+_expect(kind_of(add) == "op");
+_expect(kind_of(sink) == "sink");
