@@ -2,8 +2,6 @@
 
 ## Creating Sets
 
-<!-- prose: Enumerated sets, singleton sets `{v}`, predicate sets `{ x: D | pred }`, ranges (`..`, `..=`), and prefix comparison sets (`<`, `<=`, `>`, `>=`, `==`, `!=`). Mention that `{}` is the empty set and `_any` contains every value. -->
-
 ```chirp
 let primes = {2, 3, 5, 7};
 let mixed = {1, "two", true};
@@ -16,8 +14,6 @@ let nonzero = int ∩ !=0;     // `!=0` is `~{0}`, `==0` is `{0}`
 ```
 
 ## Set Algebra and Belonging
-
-<!-- prose: `∪`, `∩`, `\`, `~`, `∈`, `∉`. Note that `A \ B` is `A ∩ (~B)`, and `==` compares representation/nature (so `{1, 2, 3} == {3, 2, 1}` is true, but `{1, 2, 3} == 1..=3` is false). -->
 
 ```chirp
 let fizz = { x: int | x % 3 == 0 };
@@ -33,8 +29,6 @@ let c = 10 ∉ fizz;           // true
 ```
 
 ## Set-Based `match`
-
-<!-- prose: Every arm selector is a set expression (evaluated top-to-bottom, exhaustive over subject's constraint). Explain `{v}` / `==v` for single values vs `S` for belonging to a set, and `_any` as catch-all. -->
 
 ```chirp
 let small = {1, 2};

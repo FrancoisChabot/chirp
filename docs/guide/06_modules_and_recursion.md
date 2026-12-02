@@ -2,8 +2,6 @@
 
 ## Modules (`_import` and `pub`)
 
-<!-- prose: Top-level `let pub` bindings become the module's export record (cached per canonical path). Relative paths (`"./math"`), stdlib paths (`"std/io"`), and module authority for `impl`/`_exclude`. -->
-
 ```chirp
 // In math.chirp:
 let secret_offset = 10;
@@ -18,8 +16,6 @@ io.print(math.add_offset(5));
 ```
 
 ## Mutually Recursive Data and Functions (`mutual`)
-
-<!-- prose: Because constraints are eagerly evaluated expressions, mutually referential structs, unions, and recursive functions are grouped in `mutual { ... }`, which yields a record of the resolved definitions. -->
 
 ```chirp
 let calc = mutual {
@@ -39,8 +35,6 @@ let result = calc.eval(expr); // 7
 ```
 
 ## Error Handling with Set Unions
-
-<!-- prose: No special `Result`/`Option` wrapper — return a union of the success constraint and a nominal error struct, then narrow exhaustively with `match`. Diverging exits (like `sys.exit(1)` or `return`) contribute `{}` to the result constraint. -->
 
 ```chirp
 let io = _import("std/io");

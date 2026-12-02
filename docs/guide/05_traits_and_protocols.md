@@ -2,8 +2,6 @@
 
 ## Defining and Implementing Traits
 
-<!-- prose: A trait maps an implementing nature `Self` to an interface struct-definition. `impl T for N { ... }` registers an implementation. Traits are also sets (`v ∈ T` holds iff `_nature_of(v)` implements `T`). -->
-
 ```chirp
 let Describable = trait(Self) {
     describe: fn((pos self: Self) -> string),
@@ -22,8 +20,6 @@ impl Describable for int {
 
 ## Explicit Lookup vs. Value-Dispatched Calls
 
-<!-- prose: `T[N]` looks up `N`'s implementation struct (via `_Indexable` on `_trait`). `T.op` produces a *trait dispatcher* that dispatches on the first positional argument's nature (great with `|>`). -->
-
 ```chirp
 let p = Point(x=1, y=2);
 
@@ -33,8 +29,6 @@ let c = 42 |> Describable.describe;     // "int"
 ```
 
 ## Built-in Protocols (`_Set`, `_Orderable`, `_Dereferenceable`, `_Enumerable`)
-
-<!-- prose: Highlight that being a set (`_Set`), being callable (`_Callable`), ordering (`_Orderable`), dereferencing (`_Dereferenceable` + `@S`), indexing (`_Indexable`), arithmetic (`_Add`..`_Neg`), and lazy iteration (`_Enumerable` + `_Cursor`) are all ordinary traits. -->
 
 ```chirp
 let Counter = struct { limit: >=0 };
@@ -62,8 +56,6 @@ for (n in Counter(limit=3)) {
 ```
 
 ## Open-World Staging and `_seal_trait`
-
-<!-- prose: Explain why `~T` cannot constrain a persistent binding while `T` is still open (a later `impl` could invalidate it), and how `_seal_trait(T)` or `_exclude(trait=T, on=N)` closes it. -->
 
 ```chirp
 let Tag = trait(Self) {

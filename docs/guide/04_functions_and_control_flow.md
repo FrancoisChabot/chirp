@@ -2,8 +2,6 @@
 
 ## Functions, Named Arguments, `pos`, and Pipes
 
-<!-- prose: Functions are bindings to lambdas. Arrow body (`=> ...;`, trailing `;` required) vs control body (`{ ... }`, `;` optional). Named arguments by default, opt-in `pos`, and left-associative pipe `|>` prepending the first positional arg. Closures capture outer bindings by value. -->
-
 ```chirp
 let add(pos a: int, pos b: int, c: int = 0): int => a + b + c;
 let inc(pos x: int, step: int = 1): int { x + step }
@@ -19,8 +17,6 @@ let r5 = 10 |> add5;                // 15
 ```
 
 ## Signatures and Dependent Results
-
-<!-- prose: `fn((...) [-> R])` is a set of callables. Preconditions via `| pred`, procedure signatures (omitting `-> R`), and dependent result constraints where `: R` references a parameter. -->
 
 ```chirp
 let UnaryInt = fn((pos x: u8) -> int);
@@ -38,8 +34,6 @@ let two: int = keep(T=int, x=2);
 ```
 
 ## Blocks (`do`), `if`, Loops, and Early Exits
-
-<!-- prose: Why standalone blocks use `do { ... }`, value vs statement contexts, `if`/`else` expressions, `while`, `for (x in col)` vs `for (x ∈ set)`, `return`, and labeled `do #lbl : C` / `break #lbl expr` / `continue #lbl`. -->
 
 ```chirp
 let value = do {
@@ -64,8 +58,6 @@ let first_pair = do #done : int {
 ```
 
 ## Flow Refinement and `_promise`
-
-<!-- prose: Branching refines a binding's local constraint (`lc`). When you know a fact the analyzer can't prove on its own, `_promise(cond)` checks it at runtime (panicking if false) and refines from that point onward. -->
 
 ```chirp
 let or_zero(pos v: int ∪ bool): int {

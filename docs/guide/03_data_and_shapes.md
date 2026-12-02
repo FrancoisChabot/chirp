@@ -2,8 +2,6 @@
 
 ## Records, Updates, and Destructuring
 
-<!-- prose: Plain records `{ k = v }`, `_empty_record` (since `{}` is the empty set), functional spread update `{ ...base, k = v }`, destructuring with optional rename/mut/constraint, and path updates on `mut` bindings. -->
-
 ```chirp
 let user = { name = "Ada", score = 10 };
 let updated = { ...user, score = 20 };
@@ -16,8 +14,6 @@ state.count += 1;
 ```
 
 ## Open Shapes (`has`)
-
-<!-- prose: Structural constraints that match both plain records and structs with the required fields (and optional `| invariant`). Also cover fixed-arity sequence shapes `has [C0, C1]` and `_seq_of(C)`. -->
 
 ```chirp
 let Named = has { name: string };
@@ -32,8 +28,6 @@ let ok3 = [42, "hi"] ∈ Pair;                           // true
 ```
 
 ## Structs
-
-<!-- prose: Closed nominal natures with fixed slot constraints, optional defaults, optional `pos` slots, and optional whole-record invariants (`| pred`). Explain sameness by origin + components (`vec2_of(int) == vec2_of(int)` vs distinct `struct` literals). -->
 
 ```chirp
 let Vec2 = struct {
@@ -59,8 +53,6 @@ let same_nature = (Box(int) == Box(int)); // true
 ```
 
 ## Enums and Label Sets
-
-<!-- prose: `enum { ... }` creates a nominal finite nature. `.label` is a standalone set matching any enum-value with that symbol — usable in `match`, set difference, and constraints. -->
 
 ```chirp
 let Color = enum { red, green, blue };

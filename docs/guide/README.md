@@ -1,6 +1,6 @@
 # The Chirp Handbook
 
-<!-- prose: Short intro — what this handbook is (practical, straight-to-the-point tour of Dynamic Chirp v0.1), plus pointers to docs/motivation.md (why), docs/spec/00_introduction.md (normative spec), and `chirp --llm-man` (condensed agent reference). -->
+Since the language isn't fully pinned down, this is mostly kept as a representative set of examples. Lest we have to constantly rewrite it.
 
 ## Chapters
 
