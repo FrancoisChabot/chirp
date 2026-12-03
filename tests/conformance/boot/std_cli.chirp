@@ -1,0 +1,78 @@
+let cli = _import("std/cli");
+let { nothing, optional } = _import("std/optional");
+let str = _import("std/string");
+
+let Jobs = (int ∩ (>=1)) ∪ {"auto"};
+
+let sample_cmd(
+    pos target: string,
+    filter: optional(string) = nothing,
+    jobs: Jobs = 1,
+    exclude_dynamic_only: bool = false,
+    timeout: int ∩ (>=1) = 5,
+): _record => {
+    target = target,
+    filter = filter,
+    jobs = jobs,
+    exclude_dynamic_only = exclude_dynamic_only,
+    timeout = timeout,
+};
+
+// Defaults with positional argument only
+let r1 = cli.parse_argv(sample_cmd, ["target/debug/chirp"], short={ jobs = "j" });
+_expect(r1 == {
+    target = "target/debug/chirp",
+    filter = nothing,
+    jobs = 1,
+    exclude_dynamic_only = false,
+    timeout = 5,
+});
+
+// Flags, short aliases, `=` syntax, bool switch, and union constraint conversion (`Jobs`)
+let r2 = cli.parse_argv(
+    sample_cmd,
+    ["-j", "auto", "--filter=boot/", "--exclude-dynamic-only", "--timeout", "12", "bin/chirp"],
+    short={ jobs = "j" },
+);
+_expect(r2 == {
+    target = "bin/chirp",
+    filter = "boot/",
+    jobs = "auto",
+    exclude_dynamic_only = true,
+    timeout = 12,
+});
+
+// Integer branch of union constraint `Jobs`
+let r3 = cli.parse_argv(sample_cmd, ["-j4", "bin/chirp"], short={ jobs = "j" });
+_expect(r3.jobs == 4);
+
+// Constraint rejection yields UsageError
+let bad_jobs = cli.parse_argv(sample_cmd, ["-j", "0", "bin/chirp"], short={ jobs = "j" });
+_expect(bad_jobs ∈ cli.UsageError);
+
+let bad_opt = cli.parse_argv(sample_cmd, ["--bogus", "bin/chirp"], short={ jobs = "j" });
+_expect(bad_opt ∈ cli.UsageError);
+
+let missing_pos = cli.parse_argv(sample_cmd, ["-j", "2"], short={ jobs = "j" });
+_expect(missing_pos ∈ cli.UsageError);
+
+// `--help` returns HelpRequested with options in label order
+let help_res = cli.parse_argv(
+    sample_cmd,
+    ["--help"],
+    program="test_conformance.chirp",
+    description="Run conformance tests.",
+    help={ target = "Path to chirp binary", jobs = "Worker count or 'auto'" },
+    short={ jobs = "j" },
+);
+_expect(help_res ∈ cli.HelpRequested);
+_expect(str.contains(help_res.text, "Run conformance tests."));
+_expect(str.contains(help_res.text, "-j, --jobs <value>  Worker count or 'auto'"));
+_expect(str.contains(help_res.text, "--exclude-dynamic-only"));
+
+// End-to-end `cli.run` via `_replace_args`
+_replace_args(["--timeout=9", "-j", "3", "my_bin"]);
+let out = cli.run(sample_cmd, short={ jobs = "j" });
+_expect(out.target == "my_bin");
+_expect(out.jobs == 3);
+_expect(out.timeout == 9);

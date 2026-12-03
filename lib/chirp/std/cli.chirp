@@ -1,0 +1,469 @@
+// Signature-driven command-line argument parser.
+//
+// Derives positional arguments, `--flag` options, `-x` short aliases, bool
+// switches, defaults, and constraint-based value conversions directly from a
+// callable's parameter space, positional order, and defaults.
+
+let io = _import("std/io");
+let { nothing, optional } = _import("std/optional");
+let path = _import("std/path");
+let seq = _import("std/seq");
+let str = _import("std/string");
+let sys = _import("std/sys");
+let unicode = _import("std/unicode");
+
+let pub HelpRequested = struct {
+    text: string,
+};
+
+let pub UsageError = struct {
+    message: string,
+    usage: string,
+};
+
+let flag_name(pos label: _label): string =>
+    str.concat("--", str.replace(_label_name(label), "_", "-"));
+
+let parse_base10_int(pos raw: string): optional(int) {
+    let n = str.len(raw);
+    if (n == 0) {
+        return nothing;
+    }
+    let mut i: u64 = 0;
+    let mut neg: bool = false;
+    if (raw[0] == '-') {
+        neg = true;
+        i = 1;
+    } else if (raw[0] == '+') {
+        i = 1;
+    }
+    if (i == n) {
+        return nothing;
+    }
+    let mut acc: int = 0;
+    let zero_cp = unicode.code_point('0');
+    while (i < n) {
+        let ch = raw[i];
+        if (ch ∉ '0'..='9') {
+            return nothing;
+        }
+        acc = acc * 10 + (unicode.code_point(ch) - zero_cp);
+        i += 1;
+    }
+    if (neg) { -acc } else { acc }
+}
+
+let is_bool_switch(pos constraint: _Set): bool {
+    let natures = _natures_in_set(constraint);
+    bool ∈ natures && string ∉ natures && int ∉ natures
+}
+
+let ConvertOk = struct { value: _any };
+let ConvertFail = struct { reason: string };
+
+let convert_arg(raw: string, constraint: _Set, arg_label: string): ConvertOk ∪ ConvertFail {
+    let natures = _natures_in_set(constraint);
+    let mut matches: _seq = [];
+
+    if (int ∈ natures) {
+        let parsed = parse_base10_int(raw);
+        if (parsed != nothing && parsed ∈ constraint) {
+            matches = _seq_push(matches, parsed);
+        }
+    }
+    if (string ∈ natures) {
+        if (raw ∈ constraint) {
+            matches = _seq_push(matches, raw);
+        }
+    }
+    if (bool ∈ natures) {
+        if (raw == "true" && true ∈ constraint) {
+            matches = _seq_push(matches, true);
+        } else if (raw == "false" && false ∈ constraint) {
+            matches = _seq_push(matches, false);
+        }
+    }
+
+    let count = _seq_len(matches);
+    if (count == 1) {
+        ConvertOk(value=matches[0])
+    } else if (count == 0) {
+        ConvertFail(reason=str.format("invalid value {!a} for {}", [raw, arg_label]))
+    } else {
+        _panic(str.format(
+            "std/cli: ambiguous constraint for {} (value {!a} matched {} natures)",
+            [arg_label, raw, count],
+        ))
+    }
+}
+
+let format_usage_line(prog: string, pos_labels: _seq, defaults: _record, has_options: bool): string {
+    let mut parts: _seq_of(string) = ["Usage:", prog];
+    if (has_options) {
+        parts = _seq_push(parts, "[OPTIONS]");
+    }
+    for (lbl in pos_labels) {
+        let name = _label_name(lbl);
+        let token = if (_record_has(defaults, lbl)) {
+            str.format("[{}]", [name])
+        } else {
+            str.format("<{}>", [name])
+        };
+        parts = _seq_push(parts, token);
+    }
+    str.join(parts, sep=" ")
+}
+
+let format_help(
+    prog: string,
+    description: string,
+    pos_labels: _seq,
+    opt_labels: _seq,
+    pfields: _record,
+    defaults: _record,
+    help: _record,
+    short: _record,
+): string {
+    let mut lines: _seq_of(string) = [];
+    if (!str.is_empty(description)) {
+        lines = _seq_push(lines, description);
+        lines = _seq_push(lines, "");
+    }
+    lines = _seq_push(lines, format_usage_line(
+        prog=prog,
+        pos_labels=pos_labels,
+        defaults=defaults,
+        has_options=true,
+    ));
+
+    if (_seq_len(pos_labels) > 0) {
+        lines = _seq_push(lines, "");
+        lines = _seq_push(lines, "Arguments:");
+        for (lbl in pos_labels) {
+            let name = _label_name(lbl);
+            let desc = if (_record_has(help, lbl)) { _record_get(help, lbl) } else { "" };
+            let row = if (str.is_empty(desc)) {
+                str.format("  {}", [name])
+            } else {
+                str.format("  {}  {}", [name, desc])
+            };
+            lines = _seq_push(lines, row);
+        }
+    }
+
+    lines = _seq_push(lines, "");
+    lines = _seq_push(lines, "Options:");
+    lines = _seq_push(lines, "  -h, --help  Show this help message and exit");
+    for (lbl in opt_labels) {
+        let long_flag = flag_name(lbl);
+        let constraint = _record_get(pfields, lbl);
+        let prefix = if (_record_has(short, lbl)) {
+            str.format("  -{}, {}", [_record_get(short, lbl), long_flag])
+        } else {
+            str.format("  {}", [long_flag])
+        };
+        let spec = if (is_bool_switch(constraint)) {
+            prefix
+        } else {
+            str.format("{} <value>", [prefix])
+        };
+        let desc = if (_record_has(help, lbl)) { _record_get(help, lbl) } else { "" };
+        let row = if (str.is_empty(desc)) {
+            spec
+        } else {
+            str.format("{}  {}", [spec, desc])
+        };
+        lines = _seq_push(lines, row);
+    }
+    str.join(lines, sep="\n")
+}
+
+// Parses `argv` against `f`'s signature without performing I/O or exiting.
+// Returns the completed argument `_record`, `HelpRequested`, or `UsageError`.
+let pub parse_argv(
+    pos f: _Callable,
+    pos argv: _seq_of(string),
+    program: string = "program",
+    description: string = "",
+    help: _record = _empty_record,
+    short: _record = _empty_record,
+): _record ∪ HelpRequested ∪ UsageError {
+    let ps = _Callable.param_space(f);
+    let pfields = _shape_fields(ps);
+    let defaults = _Callable.param_defaults(f);
+    let pos_labels = _Callable.param_order(f);
+    let all_labels = _record_labels(pfields);
+
+    // Validate `help` record keys and values.
+    for (lbl in _record_labels(help)) {
+        if (!_record_has(pfields, lbl)) {
+            _panic(str.format("std/cli: unknown label `{}` in `help`", [_label_name(lbl)]));
+        }
+        if (_record_get(help, lbl) ∉ string) {
+            _panic(str.format("std/cli: `help.{}` must be a string", [_label_name(lbl)]));
+        }
+    }
+
+    // Separate option labels (in label name order) and validate `short` aliases.
+    let mut opt_labels: _seq = [];
+    for (lbl in all_labels) {
+        if (!seq.contains(pos_labels, lbl)) {
+            opt_labels = _seq_push(opt_labels, lbl);
+        }
+    }
+
+    let mut seen_shorts: _seq_of(string) = [];
+    for (lbl in _record_labels(short)) {
+        if (!_record_has(pfields, lbl)) {
+            _panic(str.format("std/cli: unknown label `{}` in `short`", [_label_name(lbl)]));
+        }
+        if (seq.contains(pos_labels, lbl)) {
+            _panic(str.format("std/cli: positional argument `{}` cannot have a short alias", [_label_name(lbl)]));
+        }
+        let alias = _record_get(short, lbl);
+        if (alias ∉ string || str.len(alias) != 1 || alias == "h" || alias == "-") {
+            _panic(str.format("std/cli: invalid short alias {!a} for `{}`", [alias, _label_name(lbl)]));
+        }
+        if (seq.contains(seen_shorts, alias)) {
+            _panic(str.format("std/cli: duplicate short alias -{}", [alias]));
+        }
+        seen_shorts = _seq_push(seen_shorts, alias);
+    }
+
+    let usage = format_usage_line(
+        prog=program,
+        pos_labels=pos_labels,
+        defaults=defaults,
+        has_options=true,
+    );
+
+    let find_long(name: string) {
+        for (lbl in opt_labels) {
+            if (flag_name(lbl) == name) {
+                return lbl;
+            }
+        }
+        nothing
+    }
+
+    let find_short(ch: string) {
+        for (lbl in _record_labels(short)) {
+            if (_record_get(short, lbl) == ch) {
+                return lbl;
+            }
+        }
+        nothing
+    }
+
+    let mut result: _record = defaults;
+    let mut pos_values: _seq_of(string) = [];
+    let mut after_double_dash: bool = false;
+    let nargs = _seq_len(argv);
+    let mut i: u64 = 0;
+
+    while (i < nargs) {
+        let arg = argv[i];
+        if (after_double_dash) {
+            pos_values = _seq_push(pos_values, arg);
+            i += 1;
+            continue;
+        }
+        if (arg == "--") {
+            after_double_dash = true;
+            i += 1;
+            continue;
+        }
+        if (arg == "-h" || arg == "--help") {
+            return HelpRequested(text=format_help(
+                prog=program,
+                description=description,
+                pos_labels=pos_labels,
+                opt_labels=opt_labels,
+                pfields=pfields,
+                defaults=defaults,
+                help=help,
+                short=short,
+            ));
+        }
+
+        if (str.starts_with(arg, "--")) {
+            let eq = str.index_of(arg, "=");
+            let opt_key = if (eq == nothing) { arg } else { _str_slice(src=arg, start=0, end=eq) };
+            let inline_val = if (eq == nothing) {
+                nothing
+            } else {
+                _str_slice(src=arg, start=eq + 1, end=str.len(arg))
+            };
+            let lbl = find_long(name=opt_key);
+            if (lbl == nothing) {
+                return UsageError(message=str.format("unknown option: {}", [opt_key]), usage=usage);
+            }
+            let constraint = _record_get(pfields, lbl);
+            if (is_bool_switch(constraint)) {
+                if (inline_val != nothing) {
+                    return UsageError(
+                        message=str.format("option {} does not take a value", [opt_key]),
+                        usage=usage,
+                    );
+                }
+                result = _record_with(result, lbl, value=true);
+                i += 1;
+                continue;
+            }
+            let raw_val = if (inline_val != nothing) {
+                i += 1;
+                inline_val
+            } else {
+                if (i + 1 >= nargs) {
+                    return UsageError(
+                        message=str.format("option {} requires a value", [opt_key]),
+                        usage=usage,
+                    );
+                }
+                let v = argv[i + 1];
+                i += 2;
+                v
+            };
+            let conv = convert_arg(raw=raw_val, constraint=constraint, arg_label=opt_key);
+            if (conv ∈ ConvertFail) {
+                return UsageError(message=conv.reason, usage=usage);
+            }
+            result = _record_with(result, lbl, value=conv.value);
+            continue;
+        }
+
+        if (str.starts_with(arg, "-") && str.len(arg) >= 2) {
+            let eq = str.index_of(arg, "=");
+            let short_ch = _str_slice(src=arg, start=1, end=2);
+            let lbl = find_short(ch=short_ch);
+            if (lbl == nothing) {
+                return UsageError(
+                    message=str.format("unknown option: -{}", [short_ch]),
+                    usage=usage,
+                );
+            }
+            let constraint = _record_get(pfields, lbl);
+            let disp = str.concat("-", short_ch);
+            if (is_bool_switch(constraint)) {
+                if (str.len(arg) > 2) {
+                    return UsageError(
+                        message=str.format("option {} does not take a value", [disp]),
+                        usage=usage,
+                    );
+                }
+                result = _record_with(result, lbl, value=true);
+                i += 1;
+                continue;
+            }
+            let raw_val = if (eq == 2) {
+                i += 1;
+                _str_slice(src=arg, start=3, end=str.len(arg))
+            } else if (str.len(arg) > 2) {
+                i += 1;
+                _str_slice(src=arg, start=2, end=str.len(arg))
+            } else {
+                if (i + 1 >= nargs) {
+                    return UsageError(
+                        message=str.format("option {} requires a value", [disp]),
+                        usage=usage,
+                    );
+                }
+                let v = argv[i + 1];
+                i += 2;
+                v
+            };
+            let conv = convert_arg(raw=raw_val, constraint=constraint, arg_label=disp);
+            if (conv ∈ ConvertFail) {
+                return UsageError(message=conv.reason, usage=usage);
+            }
+            result = _record_with(result, lbl, value=conv.value);
+            continue;
+        }
+
+        pos_values = _seq_push(pos_values, arg);
+        i += 1;
+    }
+
+    // Bind positional arguments in order.
+    let npos_given = _seq_len(pos_values);
+    let npos_expected = _seq_len(pos_labels);
+    if (npos_given > npos_expected) {
+        return UsageError(
+            message=str.format("unexpected positional argument: {!a}", [pos_values[npos_expected]]),
+            usage=usage,
+        );
+    }
+    let mut pi: u64 = 0;
+    while (pi < npos_given) {
+        let lbl = pos_labels[pi];
+        let constraint = _record_get(pfields, lbl);
+        let conv = convert_arg(
+            raw=pos_values[pi],
+            constraint=constraint,
+            arg_label=_label_name(lbl),
+        );
+        if (conv ∈ ConvertFail) {
+            return UsageError(message=conv.reason, usage=usage);
+        }
+        result = _record_with(result, lbl, value=conv.value);
+        pi += 1;
+    }
+
+    // Ensure all required parameters (positional or option) are present.
+    for (lbl in all_labels) {
+        if (!_record_has(result, lbl)) {
+            let what = if (seq.contains(pos_labels, lbl)) {
+                str.format("missing required argument: <{}>", [_label_name(lbl)])
+            } else {
+                str.format("missing required option: {}", [flag_name(lbl)])
+            };
+            return UsageError(message=what, usage=usage);
+        }
+    }
+
+    result
+}
+
+let program_display_name(): string {
+    let pf = sys.program_file();
+    if (pf == nothing) { "chirp" } else { path.basename(pf) }
+}
+
+// Parses the current script's CLI arguments against `f`.
+// Prints help and exits 0 on `-h`/`--help`; prints error + usage to stderr and exits 2 on misuse.
+let pub parse(
+    pos f: _Callable,
+    description: string = "",
+    help: _record = _empty_record,
+    short: _record = _empty_record,
+): _record {
+    let parsed = parse_argv(
+        f,
+        sys.args(),
+        program=program_display_name(),
+        description=description,
+        help=help,
+        short=short,
+    );
+    if (parsed ∈ HelpRequested) {
+        io.print(parsed.text);
+        sys.exit(0);
+    }
+    if (parsed ∈ UsageError) {
+        io.print(str.format("error: {}", [parsed.message]), to=io.stderr);
+        io.print(parsed.usage, to=io.stderr);
+        sys.exit(2);
+    }
+    parsed
+}
+
+// Parses the current script's CLI arguments against `f`, invokes `f`, and returns its result.
+let pub run(
+    pos f: _Callable,
+    description: string = "",
+    help: _record = _empty_record,
+    short: _record = _empty_record,
+) {
+    let args = parse(f, description=description, help=help, short=short);
+    f(...args)
+}
