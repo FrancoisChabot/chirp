@@ -854,7 +854,137 @@ pub fn invoke_computation_raw(
             res
         }
 
+        Computation::Ffi(ffi) => invoke_ffi(eval, ffi, arg_record, span),
+
         Computation::RecursiveKnot { .. } => invoke_recursive_knot(eval, comp, arg_record, span),
+    }
+}
+
+fn invoke_ffi(
+    eval: &mut Evaluator,
+    ffi: &crate::ffi::FfiCallable,
+    arg_record: Value,
+    span: Option<Span>,
+) -> EvalResult {
+    use crate::ffi::abi::{CallArena, ChirpStatus, CHIRP_VAL_INVALID};
+    use crate::ffi::FfiSymbolTarget;
+
+    if eval.pure_eval_depth > 0 && !ffi.is_pure {
+        return Err(eval.trap_error(
+            format!(
+                "side-effecting FFI symbol `{}` is not permitted during pure evaluation",
+                ffi.name
+            ),
+            span,
+        ));
+    }
+
+    let func = match &ffi.target {
+        FfiSymbolTarget::StaticOnlyStub => {
+            return Err(eval.trap_error(
+                format!(
+                    "cannot invoke static_only FFI symbol `{}` (`{}`) during dynamic execution",
+                    ffi.name, ffi.symbol
+                ),
+                span,
+            ));
+        }
+        FfiSymbolTarget::Dynamic { func, .. } | FfiSymbolTarget::StaticBuiltin(func) => *func,
+    };
+
+    let Value::Record(rec) = &arg_record else {
+        return Err(eval.trap_error("expected record argument for FFI call", span));
+    };
+
+    let mut arena = CallArena::new();
+    let mut argv = Vec::with_capacity(ffi.param_order.len());
+    for param_name in &ffi.param_order {
+        let Some(val) = rec.0.get(param_name) else {
+            return Err(eval.trap_error(
+                format!(
+                    "missing parameter `{param_name}` for FFI symbol `{}`",
+                    ffi.name
+                ),
+                span,
+            ));
+        };
+        argv.push(arena.push_value(val.clone()));
+    }
+
+    eval.call_stack.push(StackFrame {
+        name: format!("ffi::{}", ffi.name),
+        span,
+    });
+
+    let mut ctx = arena.make_ctx();
+    let mut out = CHIRP_VAL_INVALID;
+    let status = unsafe { func(&mut ctx, argv.len(), argv.as_ptr(), &mut out) };
+    eval.call_stack.pop();
+
+    match status {
+        ChirpStatus::Ok => {
+            let Some(expected) = &ffi.result_constraint else {
+                return Err(eval.trap_error(
+                    format!(
+                        "FFI procedure `{}` declared `void` but returned CHIRP_OK",
+                        ffi.name
+                    ),
+                    span,
+                ));
+            };
+            if out == CHIRP_VAL_INVALID {
+                return Err(eval.trap_error(
+                    format!(
+                        "FFI symbol `{}` returned CHIRP_OK without setting a valid output value",
+                        ffi.name
+                    ),
+                    span,
+                ));
+            }
+            let Some(result_val) = arena.get_value(out).cloned() else {
+                return Err(eval.trap_error(
+                    format!(
+                        "FFI symbol `{}` returned invalid value handle {out}",
+                        ffi.name
+                    ),
+                    span,
+                ));
+            };
+            if !sets::belongs(eval, &result_val, expected, span)? {
+                return Err(eval.trap_error(
+                    format!(
+                        "FFI symbol `{}` yielded {result_val}, which does not belong to declared result constraint {expected}",
+                        ffi.name
+                    ),
+                    span,
+                ));
+            }
+            Ok(Completion::Value(result_val))
+        }
+        ChirpStatus::NoValue => {
+            if ffi.result_constraint.is_some() {
+                return Err(eval.trap_error(
+                    format!(
+                        "FFI symbol `{}` returned CHIRP_NO_VALUE despite declaring a non-void result",
+                        ffi.name
+                    ),
+                    span,
+                ));
+            }
+            Ok(Completion::NoValue)
+        }
+        ChirpStatus::Error => {
+            let msg = arena
+                .error_message
+                .unwrap_or_else(|| format!("FFI symbol `{}` failed with CHIRP_ERROR", ffi.name));
+            Err(eval.trap_error(msg, span))
+        }
+        ChirpStatus::Panic => {
+            let msg = arena
+                .error_message
+                .unwrap_or_else(|| format!("FFI symbol `{}` panicked with CHIRP_PANIC", ffi.name));
+            Err(eval.trap_panic(msg, span))
+        }
     }
 }
 

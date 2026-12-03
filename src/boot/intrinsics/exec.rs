@@ -19,6 +19,7 @@ pub fn exec_import(
         }
 
         "chirp" => eval.import_chirp_module(key, span).map(Completion::Value),
+        "ffi" => eval.import_ffi_manifest(key, span).map(Completion::Value),
         other => Err(eval.trap_error(format!("unsupported `_import` format `{other}`"), span)),
     }
 }
@@ -382,24 +383,4 @@ pub fn exec_io_read_stdin(eval: &mut Evaluator, span: Option<Span>) -> EvalResul
     Ok(Completion::Value(Value::String(ChirpString::from_str(
         &text,
     ))))
-}
-
-pub fn exec_io_read_file(eval: &mut Evaluator, rec: &Record, span: Option<Span>) -> EvalResult {
-    let Some(Value::String(path)) = rec.0.get("path") else {
-        return Err(eval.trap_error("`_io_read_file` expects a `string` path", span));
-    };
-    let path_str = path.to_string();
-    match std::fs::read_to_string(&path_str) {
-        Ok(content) => Ok(Completion::Value(Value::String(ChirpString::from_str(
-            &content,
-        )))),
-        Err(e) => {
-            let mut fields = BTreeMap::new();
-            fields.insert(
-                "error".to_string(),
-                Value::String(ChirpString::from_str(&format!("{path_str}: {e}"))),
-            );
-            Ok(Completion::Value(Value::Record(Rc::new(Record(fields)))))
-        }
-    }
 }

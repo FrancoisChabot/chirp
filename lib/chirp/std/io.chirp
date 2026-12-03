@@ -1,5 +1,7 @@
 // Minimal standard stream and whole-file text I/O.
 
+let raw_io = _import("std/io.ffi.json", format="ffi");
+
 // Closed nominal error struct for I/O failures.
 let pub IoError = struct {
     error: string,
@@ -37,9 +39,9 @@ let pub read_stdin(): string => _io_read_stdin();
 
 // Whole-file UTF-8 text reading.
 let pub read_file(pos path: string): ReadResult => do {
-    let res = _io_read_file(path);
+    let res = raw_io.read_file(path);
     match (res) {
-        string => res,
+        has { text: string } => res.text,
         has { error: string } => IoError(error=res.error),
     }
 };

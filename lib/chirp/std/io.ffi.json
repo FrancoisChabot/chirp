@@ -1,0 +1,23 @@
+{
+  "schema": "chirp-ffi/v1",
+  "abi": "chirp",
+  "mode": "hybrid",
+  "library": {
+    "name": "chirp_std",
+    "linux": "libchirp_std.so",
+    "macos": "libchirp_std.dylib",
+    "windows": "chirp_std.dll"
+  },
+  "symbols": [
+    {
+      "name": "read_file",
+      "symbol": "chirp_std_io_read_file",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    }
+  ]
+}

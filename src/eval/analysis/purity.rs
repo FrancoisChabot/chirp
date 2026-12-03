@@ -33,6 +33,7 @@ fn is_comp_pure_inner(
 ) -> bool {
     match comp {
         Computation::Native { id, .. } => id.is_pure(),
+        Computation::Ffi(ffi) => ffi.is_pure,
         Computation::RecursiveKnot { key, .. } => {
             if visited
                 .iter()

@@ -24,7 +24,6 @@ let pub final _io_eprint = _import(key="io.eprint", format="__chirp_boot");
 let pub final _io_ewrite = _import(key="io.ewrite", format="__chirp_boot");
 let pub final _io_read_line = _import(key="io.input", format="__chirp_boot");
 let pub final _io_read_stdin = _import(key="io.read_stdin", format="__chirp_boot");
-let pub final _io_read_file = _import(key="io.read_file", format="__chirp_boot");
 
 let pub final _sys_args = _import(key="sys.args", format="__chirp_boot");
 let pub final _sys_exit = _import(key="sys.exit", format="__chirp_boot");

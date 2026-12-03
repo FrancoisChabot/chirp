@@ -32,7 +32,8 @@ pub(crate) struct Modules {
     snippets: HashSet<ModuleId>,
     ids: HashMap<PathBuf, ModuleId>,
     active: HashSet<PathBuf>,
-    loaded: HashMap<PathBuf, InitializedModule>,
+    loaded: HashMap<(String, PathBuf), InitializedModule>,
+    loaded_ffi_libs: Vec<Rc<crate::ffi::LoadedLibrary>>,
     pub(super) minted_owners: HashMap<OriginId, Option<Owner>>,
     pub(super) finite_owners: HashMap<MintId, Option<Owner>>,
 }
@@ -199,6 +200,220 @@ impl Evaluator {
             })
     }
 
+    pub(crate) fn import_ffi_manifest(
+        &mut self,
+        key: &str,
+        span: Option<Span>,
+    ) -> Result<Value, Signal> {
+        use std::collections::BTreeMap;
+        use crate::ffi::{FfiCallable, FfiMode, FfiSymbolTarget, LoadedLibrary};
+        use crate::model::Computation;
+
+        let (cache_path, manifest_id, manifest_dir, src): (PathBuf, String, Option<PathBuf>, String) =
+            if let Some(selected) = self.resolve_ffi_manifest_path(key, span) {
+                let canonical = fs::canonicalize(&selected).map_err(|e| {
+                    self.trap_error(
+                        format!(
+                            "failed to canonicalize FFI manifest `{}`: {e}",
+                            selected.display()
+                        ),
+                        span,
+                    )
+                })?;
+                let cache_key = ("ffi".to_owned(), canonical.clone());
+                if let Some(cached) = self.modules.loaded.get(&cache_key) {
+                    return Ok(cached.exports.clone());
+                }
+                let bytes = fs::read(&canonical).map_err(|e| {
+                    self.trap_error(
+                        format!("could not read FFI manifest `{}`: {e}", canonical.display()),
+                        span,
+                    )
+                })?;
+                let src = String::from_utf8(bytes).map_err(|e| {
+                    self.trap_error(
+                        format!(
+                            "invalid UTF-8 in FFI manifest `{}`: {}",
+                            canonical.display(),
+                            e.utf8_error()
+                        ),
+                        span,
+                    )
+                })?;
+                let dir = canonical.parent().map(Path::to_path_buf);
+                let id = canonical.display().to_string();
+                (canonical, id, dir, src)
+            } else if key.starts_with("std/") {
+                let Some((canonical_key, bundled_src)) = crate::boot::lookup_bundled_std_ffi(key)
+                else {
+                    return Err(
+                        self.trap_error(format!("could not locate FFI manifest `{key}`"), span)
+                    );
+                };
+                let virtual_path = PathBuf::from(format!("<bundled>/{canonical_key}"));
+                let cache_key = ("ffi".to_owned(), virtual_path.clone());
+                if let Some(cached) = self.modules.loaded.get(&cache_key) {
+                    return Ok(cached.exports.clone());
+                }
+                let id = format!("<bundled>/{canonical_key}");
+                (virtual_path, id, None, bundled_src.to_owned())
+            } else {
+                return Err(
+                    self.trap_error(format!("could not locate FFI manifest `{key}`"), span)
+                );
+            };
+
+        let (manifest, symbols) = crate::ffi::manifest::parse_and_validate(&src)
+            .map_err(|msg| self.trap_error(msg, span))?;
+
+        let needs_runtime_lib = symbols.iter().any(|s| s.mode != FfiMode::StaticOnly);
+        let std_override = std::env::var_os("CHIRP_STD_LIB");
+        let use_static_std =
+            manifest.library.name == "chirp_std" && std_override.is_none();
+
+        let loaded_lib: Option<Rc<LoadedLibrary>> = if needs_runtime_lib && !use_static_std {
+            let lib_path: PathBuf = if manifest.library.name == "chirp_std" {
+                PathBuf::from(std_override.unwrap())
+            } else {
+                let dyn_name = manifest.library.dynamic_filename();
+                if let Some(ref dir) = manifest_dir {
+                    let local = dir.join(&dyn_name);
+                    if local.is_file() {
+                        local
+                    } else {
+                        PathBuf::from(dyn_name)
+                    }
+                } else {
+                    PathBuf::from(dyn_name)
+                }
+            };
+            let lib = unsafe { LoadedLibrary::open(&lib_path) }.map_err(|e| {
+                self.trap_error(
+                    format!(
+                        "failed to load FFI library `{}` (for manifest `{manifest_id}`): {e}",
+                        lib_path.display()
+                    ),
+                    span,
+                )
+            })?;
+            let rc_lib = Rc::new(lib);
+            self.modules.loaded_ffi_libs.push(rc_lib.clone());
+            Some(rc_lib)
+        } else {
+            None
+        };
+
+        let mut exports = BTreeMap::new();
+        for sym in symbols {
+            let target = if sym.mode == FfiMode::StaticOnly {
+                FfiSymbolTarget::StaticOnlyStub
+            } else if use_static_std {
+                let Some(func) = crate::ffi::std_lib::lookup_static_std_symbol(&sym.symbol) else {
+                    return Err(self.trap_error(
+                        format!(
+                            "symbol `{}` not found in statically linked `libchirp_std`",
+                            sym.symbol
+                        ),
+                        span,
+                    ));
+                };
+                FfiSymbolTarget::StaticBuiltin(func)
+            } else {
+                let lib = loaded_lib.as_ref().expect("dynamic library loaded");
+                let func = unsafe { lib.get_chirp_fn(&sym.symbol) }.map_err(|e| {
+                    self.trap_error(
+                        format!(
+                            "failed to resolve FFI symbol `{}` (for `{}` in `{manifest_id}`): {e}",
+                            sym.symbol, sym.name
+                        ),
+                        span,
+                    )
+                })?;
+                FfiSymbolTarget::Dynamic {
+                    _lib: lib.clone(),
+                    func,
+                }
+            };
+
+            let origin = self.mint_origin(span);
+            let callable = FfiCallable {
+                origin,
+                manifest_id: manifest_id.clone(),
+                name: sym.name.clone(),
+                symbol: sym.symbol,
+                mode: sym.mode,
+                param_space: sym.param_space,
+                param_order: sym.param_order,
+                result_constraint: sym.result_constraint,
+                is_pure: sym.is_pure,
+                is_terminating: sym.is_terminating,
+                target,
+            };
+            exports.insert(sym.name, Value::Computation(Rc::new(Computation::Ffi(Rc::new(callable)))));
+        }
+
+        let exports_val = Value::Record(Rc::new(Record(exports)));
+        self.modules.loaded.insert(
+            ("ffi".to_owned(), cache_path),
+            InitializedModule {
+                exports: exports_val.clone(),
+                completion: Completion::NoValue,
+            },
+        );
+        Ok(exports_val)
+    }
+
+    fn resolve_ffi_manifest_path(&self, key: &str, span: Option<Span>) -> Option<PathBuf> {
+        if key.is_empty() {
+            return None;
+        }
+        let resolve_at = |dir: &Path| {
+            let exact = dir.join(key);
+            exact.is_file().then_some(exact)
+        };
+
+        if Path::new(key).is_absolute() {
+            return resolve_at(Path::new(""));
+        }
+
+        let (first, _) = key.split_once('/').unwrap_or((key, ""));
+        let cwd = self
+            .modules
+            .entry_cwd
+            .clone()
+            .or_else(|| std::env::current_dir().ok())?;
+        let source_path = span
+            .and_then(|s| self.sources.get(s.file))
+            .and_then(|s| s.path.as_deref());
+        let base = source_path
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                self.config
+                    .entry_base_dir
+                    .as_ref()
+                    .map(|path| cwd.join(path))
+            })
+            .unwrap_or_else(|| cwd.clone());
+        if matches!(first, "." | "..") {
+            resolve_at(&base)
+        } else if key.starts_with("std/") {
+            self.config
+                .library_root
+                .as_ref()
+                .and_then(|root| resolve_at(&cwd.join(root)))
+        } else {
+            resolve_at(&base)
+                .or_else(|| {
+                    self.config
+                        .search_paths
+                        .iter()
+                        .find_map(|root| resolve_at(&cwd.join(root)))
+                })
+                .or_else(|| resolve_at(&cwd))
+        }
+    }
+
     fn resolve_module_path(&self, key: &str, span: Option<Span>) -> Option<PathBuf> {
         if key.is_empty() {
             return None;
@@ -274,7 +489,7 @@ impl Evaluator {
         display_name: &str,
         site: Option<Span>,
     ) -> Result<InitializedModule, ModuleInitError> {
-        if let Some(cached) = self.modules.loaded.get(path) {
+        if let Some(cached) = self.modules.loaded.get(&("chirp".to_owned(), path.to_path_buf())) {
             return Ok(cached.clone());
         }
         if self.modules.active.contains(path) {
@@ -314,7 +529,11 @@ impl Evaluator {
         src: &str,
         site: Option<Span>,
     ) -> Result<InitializedModule, ModuleInitError> {
-        if let Some(cached) = self.modules.loaded.get(cache_key) {
+        if let Some(cached) = self
+            .modules
+            .loaded
+            .get(&("chirp".to_owned(), cache_key.to_path_buf()))
+        {
             return Ok(cached.clone());
         }
         if self.modules.active.contains(cache_key) {
@@ -372,9 +591,10 @@ impl Evaluator {
                 trap: self.finish_trap(other),
             }),
         })?;
-        self.modules
-            .loaded
-            .insert(cache_key.to_path_buf(), initialized.clone());
+        self.modules.loaded.insert(
+            ("chirp".to_owned(), cache_key.to_path_buf()),
+            initialized.clone(),
+        );
         Ok(initialized)
     }
 }

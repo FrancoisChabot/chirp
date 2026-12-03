@@ -1029,7 +1029,6 @@ pub(super) fn invoke_native(
         }
         NativeId::IoInput => crate::boot::intrinsics::exec_io_input(eval, span),
         NativeId::IoReadStdin => crate::boot::intrinsics::exec_io_read_stdin(eval, span),
-        NativeId::IoReadFile => crate::boot::intrinsics::exec_io_read_file(eval, rec, span),
         NativeId::TestingExpect => {
             let Some(Value::Bool(cond)) = rec.0.get("cond") else {
                 return Err(eval.trap_error("`_expect` requires a bool", span));

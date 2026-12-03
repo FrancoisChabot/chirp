@@ -63,6 +63,10 @@ pub fn lambda_result_space(
 
             _ => Ok(native_result_space(eval, *id)),
         },
+        Computation::Ffi(ffi) => Ok(ffi
+            .result_constraint
+            .clone()
+            .unwrap_or_else(|| Value::EnumeratedSet(Rc::new(EnumeratedSet::empty())))),
         Computation::PredicateLambda { .. } => {
             Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![
                 Value::Bool(true),
@@ -297,18 +301,6 @@ pub(super) fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
         NativeId::TraitsInterface => Value::Nature(Nature::Computation),
         NativeId::TraitsInterfaceCurried => Value::Nature(Nature::Nature),
         NativeId::IoInput | NativeId::IoReadStdin => Value::Nature(Nature::String),
-        NativeId::IoReadFile => {
-            let mut err_fields = BTreeMap::new();
-            err_fields.insert("error".to_string(), Value::Nature(Nature::String));
-            let err_shape = Value::Shape(Rc::new(Shape {
-                fields: err_fields,
-                predicate: None,
-            }));
-            Value::ComposedSet(Rc::new(ComposedSet::Union(
-                Value::Nature(Nature::String),
-                err_shape,
-            )))
-        }
         NativeId::SysArgs => Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
             Nature::String,
         )))),

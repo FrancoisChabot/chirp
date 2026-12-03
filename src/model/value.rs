@@ -126,7 +126,6 @@ pub enum NativeId {
     IoEwrite,
     IoInput,
     IoReadStdin,
-    IoReadFile,
 
     SysArgs,
     SysExit,
@@ -165,7 +164,6 @@ impl NativeId {
             | NativeId::IoEwrite
             | NativeId::IoInput
             | NativeId::IoReadStdin
-            | NativeId::IoReadFile
             | NativeId::SysArgs
             | NativeId::SysExit
             | NativeId::TestingExpect
@@ -417,7 +415,6 @@ impl NativeId {
             NativeId::IoEwrite => "_io_ewrite",
             NativeId::IoInput => "_input",
             NativeId::IoReadStdin => "_io_read_stdin",
-            NativeId::IoReadFile => "_io_read_file",
             NativeId::SysArgs => "_sys_args",
             NativeId::SysExit => "_sys_exit",
             NativeId::TestingExpect => "_expect",
@@ -463,6 +460,7 @@ pub enum Computation {
         param_order: Vec<String>,
         captures: Vec<Value>,
     },
+    Ffi(Rc<crate::ffi::FfiCallable>),
     RecursiveKnot {
         key: RecursiveKey,
         group: GroupRef,
@@ -543,6 +541,7 @@ impl Computation {
             Computation::UserLambda { origin, .. }
             | Computation::PredicateLambda { origin, .. }
             | Computation::Native { origin, .. } => *origin,
+            Computation::Ffi(ffi) => ffi.origin,
             Computation::RecursiveKnot { key, .. } => key.group_origin,
         }
     }
@@ -552,6 +551,7 @@ impl Computation {
             Computation::UserLambda { param_space, .. }
             | Computation::PredicateLambda { param_space, .. }
             | Computation::Native { param_space, .. } => Some(upgrade_shape_knots(param_space)),
+            Computation::Ffi(ffi) => Some(ffi.param_space.clone()),
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.try_param_space())
             }
@@ -564,7 +564,9 @@ impl Computation {
             | Computation::Native { param_defaults, .. } => {
                 Some(upgrade_record_knots(param_defaults))
             }
-            Computation::PredicateLambda { .. } => Some(Rc::new(Record::empty())),
+            Computation::PredicateLambda { .. } | Computation::Ffi(_) => {
+                Some(Rc::new(Record::empty()))
+            }
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.try_param_defaults())
             }
@@ -575,6 +577,7 @@ impl Computation {
         match self {
             Computation::UserLambda { param_order, .. }
             | Computation::Native { param_order, .. } => Some(param_order.clone()),
+            Computation::Ffi(ffi) => Some(ffi.param_order.clone()),
             Computation::PredicateLambda { .. } => Some(Vec::new()),
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.try_param_order())
@@ -587,6 +590,10 @@ impl Computation {
             Computation::UserLambda {
                 result_constraint, ..
             } => result_constraint.clone(),
+            Computation::Ffi(ffi) => ffi
+                .result_constraint
+                .clone()
+                .map(ResultConstraint::Fixed),
             Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.result_constraint())
@@ -830,6 +837,8 @@ fn try_upgrade_computation(comp: &Rc<Computation>) -> Option<Rc<Computation>> {
                 captures: new_caps,
             }))
         }
+
+        Computation::Ffi(_) => None,
     }
 }
 
@@ -1193,6 +1202,7 @@ impl fmt::Display for Value {
             Value::TraitDispatcher(t, field) => write!(f, "<trait@{}.{field}>", t.origin),
             Value::Computation(c) => match c.as_ref() {
                 Computation::Native { id, .. } => write!(f, "<native {}>", id.name()),
+                Computation::Ffi(ffi) => write!(f, "<ffi {}::{}>", ffi.manifest_id, ffi.name),
                 Computation::RecursiveKnot { key, .. } => {
                     write!(f, "<lambda@{}.{}>", key.group_origin, key.field)
                 }

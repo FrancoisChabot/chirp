@@ -10,6 +10,7 @@ pub fn is_terminating(eval: &Evaluator, v: &Value) -> bool {
     };
     match comp.as_ref() {
         Computation::Native { id, .. } => id.is_terminating(),
+        Computation::Ffi(ffi) => ffi.is_terminating,
         Computation::RecursiveKnot { .. } => false,
         Computation::PredicateLambda {
             expr,

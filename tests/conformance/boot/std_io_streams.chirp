@@ -9,7 +9,6 @@ _expect(!_is_pure(io.read_file));
 _expect(!_is_pure(_io_eprint));
 _expect(!_is_pure(_io_ewrite));
 _expect(!_is_pure(_io_read_stdin));
-_expect(!_is_pure(_io_read_file));
 
 _inject_stdin("first line\nsecond line\nthird line");
 let first = io.read_line();

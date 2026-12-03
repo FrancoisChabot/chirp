@@ -18,6 +18,11 @@ pub fn lookup_bundled_std(key: &str) -> Option<(&'static str, &'static str)> {
     BUNDLED_STD.iter().find(|(k, _)| *k == normalized).copied()
 }
 
+/// Looks up a bundled standard-library FFI manifest (e.g. `"std/io.ffi.json"`).
+pub fn lookup_bundled_std_ffi(key: &str) -> Option<(&'static str, &'static str)> {
+    BUNDLED_STD_FFI.iter().find(|(k, _)| *k == key).copied()
+}
+
 struct BootSource {
     display_name: String,
     path: Option<PathBuf>,

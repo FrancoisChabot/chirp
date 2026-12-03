@@ -50,6 +50,7 @@ fn classify_value_producer_inner(
     match v {
         Value::Computation(comp) => match comp.as_ref() {
             Computation::Native { id, .. } => Some(id.is_value_producer()),
+            Computation::Ffi(ffi) => Some(ffi.result_constraint.is_some()),
             Computation::PredicateLambda { .. } => Some(true),
             Computation::RecursiveKnot { key, .. } => {
                 if let Some(dc) = comp.declared_constraint() {

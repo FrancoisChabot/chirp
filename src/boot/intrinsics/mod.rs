@@ -2,8 +2,8 @@ mod exec;
 
 pub use exec::{
     exec_builtin_set_belongs, exec_builtin_set_belongs_range, exec_import, exec_io_input,
-    exec_io_read_file, exec_io_read_stdin, exec_is_predicate, exec_is_range_producer,
-    exec_mint_finite, exec_param_space, exec_system_register,
+    exec_io_read_stdin, exec_is_predicate, exec_is_range_producer, exec_mint_finite,
+    exec_param_space, exec_system_register,
 };
 
 use std::collections::BTreeMap;
@@ -1174,13 +1174,6 @@ pub fn resolve_boot_intrinsic(
         "io.ewrite" => native_fn_pos(NativeId::IoEwrite, 151, &[("v", u.clone())], &["v"], &[]),
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),
         "io.read_stdin" => native_fn(NativeId::IoReadStdin, 152, &[], &[]),
-        "io.read_file" => native_fn_pos(
-            NativeId::IoReadFile,
-            153,
-            &[("path", Value::Nature(Nature::String))],
-            &["path"],
-            &[],
-        ),
         "sys.args" => native_fn(NativeId::SysArgs, 91, &[], &[]),
         "sys.exit" => {
             let u8_set = eval

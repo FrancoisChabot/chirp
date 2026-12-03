@@ -322,6 +322,22 @@ pub fn same_computation(a: &Computation, b: &Computation) -> bool {
                 && ca.iter().zip(cb.iter()).all(|(va, vb)| same(va, vb))
         }
 
+        (Computation::Ffi(fa), Computation::Ffi(fb)) => {
+            fa.manifest_id == fb.manifest_id
+                && fa.name == fb.name
+                && fa.symbol == fb.symbol
+                && fa.mode == fb.mode
+                && fa.is_pure == fb.is_pure
+                && fa.is_terminating == fb.is_terminating
+                && same_shape(&fa.param_space, &fb.param_space)
+                && fa.param_order == fb.param_order
+                && match (&fa.result_constraint, &fb.result_constraint) {
+                    (None, None) => true,
+                    (Some(ra), Some(rb)) => same(ra, rb),
+                    _ => false,
+                }
+        }
+
         (
             Computation::RecursiveKnot { key: ka, .. },
             Computation::RecursiveKnot { key: kb, .. },
@@ -687,6 +703,25 @@ fn hash_computation<H: Hasher>(c: &Computation, state: &mut H) {
             captures.len().hash(state);
             for v in captures {
                 same_hash(v, state);
+            }
+        }
+
+        Computation::Ffi(ffi) => {
+            4u8.hash(state);
+            ffi.manifest_id.hash(state);
+            ffi.name.hash(state);
+            ffi.symbol.hash(state);
+            ffi.mode.hash(state);
+            ffi.is_pure.hash(state);
+            ffi.is_terminating.hash(state);
+            hash_shape(&ffi.param_space, state);
+            ffi.param_order.hash(state);
+            match &ffi.result_constraint {
+                None => 0u8.hash(state),
+                Some(r) => {
+                    1u8.hash(state);
+                    same_hash(r, state);
+                }
             }
         }
 
