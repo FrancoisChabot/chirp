@@ -1184,6 +1184,13 @@ pub(super) fn invoke_native(
             Ok(Completion::Value(Value::Seq(Rc::from(items))))
         }
 
+        NativeId::SysProgramFile => {
+            let s = eval.config.program_file.as_deref().unwrap_or("");
+            Ok(Completion::Value(Value::String(
+                crate::model::ChirpString::from_str(s),
+            )))
+        }
+
         NativeId::SysExit => {
             let Some(Value::Int(ci)) = rec.0.get("code") else {
                 return Err(eval.trap_error("`_sys_exit` requires an integer in `u8`", span));

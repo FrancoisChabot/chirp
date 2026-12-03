@@ -304,6 +304,7 @@ fn main() {
     }
     cfg.testing_enabled = cli.test;
     cfg.args = cli.script_args;
+    cfg.program_file = cli.file.as_ref().map(|p| p.display().to_string());
 
     let io = Rc::new(RefCell::new(StdIo::new()));
     let mut engine = match Engine::new(cfg, io) {

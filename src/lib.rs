@@ -231,6 +231,7 @@ pub struct EngineConfig {
     pub entry_base_dir: Option<PathBuf>,
     pub testing_enabled: bool,
     pub args: Vec<String>,
+    pub program_file: Option<String>,
 }
 
 impl Default for EngineConfig {
@@ -245,6 +246,7 @@ impl Default for EngineConfig {
             entry_base_dir: None,
             testing_enabled: false,
             args: Vec::new(),
+            program_file: None,
         }
     }
 }

@@ -1,7 +1,48 @@
-// Process and host runtime operations.
+// Process and host runtime environment operations.
+
+let raw_sys = _import("std/sys.ffi.json", format="ffi");
+let { nothing, optional } = _import("std/optional");
+
+// Closed nominal error struct for host environment queries.
+let pub SysError = struct {
+    error: string,
+};
 
 // Returns the arguments forwarded to the script (everything after `--`).
 let pub args(): _seq_of(string) => _sys_args();
+
+// Returns the entry script's file path, or `nothing` for inline (`-e`) evaluation.
+let pub program_file(): optional(string) {
+    let p = _sys_program_file();
+    if (p == "") { nothing } else { p }
+}
+
+// Host operating system identifier (`"linux"`, `"macos"`, `"windows"`, ...).
+let pub platform: string = raw_sys.platform();
+
+// Available logical CPU parallelism, falling back to `default` if unavailable.
+let pub cpu_count(default: int ∩ (>=1) = 1): int ∩ (>=1) {
+    let n = raw_sys.cpu_count();
+    if (n >= 1) { n } else { default }
+}
+
+// Reads an environment variable, returning `nothing` if unset.
+let pub env(pos name: string): optional(string) {
+    let res = raw_sys.env(name);
+    match (res) {
+        has { value: string } => res.value,
+        _any => nothing,
+    }
+}
+
+// Returns the current working directory.
+let pub cwd(): string ∪ SysError {
+    let res = raw_sys.cwd();
+    match (res) {
+        has { path: string } => res.path,
+        has { error: string } => SysError(error=res.error),
+    }
+}
 
 // Terminates execution cleanly with the given exit status code.
 // Diverges (empty result space `{}`).

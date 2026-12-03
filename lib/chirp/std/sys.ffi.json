@@ -1,0 +1,47 @@
+{
+  "schema": "chirp-ffi/v1",
+  "abi": "chirp",
+  "mode": "hybrid",
+  "library": {
+    "name": "chirp_std",
+    "linux": "libchirp_std.so",
+    "macos": "libchirp_std.dylib",
+    "windows": "chirp_std.dll"
+  },
+  "symbols": [
+    {
+      "name": "platform",
+      "symbol": "chirp_std_sys_platform",
+      "params": [],
+      "result": "string",
+      "pure": false,
+      "terminating": true
+    },
+    {
+      "name": "cpu_count",
+      "symbol": "chirp_std_sys_cpu_count",
+      "params": [],
+      "result": "u64",
+      "pure": false,
+      "terminating": true
+    },
+    {
+      "name": "env",
+      "symbol": "chirp_std_sys_env",
+      "params": [
+        { "name": "name", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": true
+    },
+    {
+      "name": "cwd",
+      "symbol": "chirp_std_sys_cwd",
+      "params": [],
+      "result": "record",
+      "pure": false,
+      "terminating": true
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+// One-shot child process execution without open process handles.
+
+let raw_proc = _import("std/process.ffi.json", format="ffi");
+let { nothing, optional } = _import("std/optional");
+
+let pub Output = struct {
+    code: int,
+    stdout: string,
+    stderr: string,
+};
+
+let pub TimedOut = struct {
+    timeout: int ∩ (>=1),
+};
+
+let pub ProcessError = struct {
+    error: string,
+};
+
+let pub CaptureResult = Output ∪ TimedOut ∪ ProcessError;
+
+let pub non_empty_argv = { argv: _seq_of(string) | _seq_len(argv) > 0 };
+
+// Spawns `argv` directly (without a shell), captures UTF-8 stdout/stderr with
+// universal newline normalization, enforces an optional timeout in seconds, and
+// returns `Output`, `TimedOut`, or `ProcessError`.
+let pub capture(
+    pos argv: non_empty_argv,
+    timeout: optional(i64 ∩ (>=1)) = nothing,
+    cwd: optional(string) = nothing,
+): CaptureResult {
+    let t = if (timeout == nothing) { 0 } else { timeout };
+    let dir = if (cwd == nothing) { "" } else { cwd };
+    let res = raw_proc.capture(argv, t, dir);
+    match (res) {
+        has { code: int, stdout: string, stderr: string } =>
+            Output(code=res.code, stdout=res.stdout, stderr=res.stderr),
+        has { timed_out: {true} } => TimedOut(timeout=t),
+        has { error: string } => ProcessError(error=res.error),
+    }
+}

@@ -1202,6 +1202,7 @@ pub fn resolve_boot_intrinsic(
         "io.input" => native_fn(NativeId::IoInput, 41, &[], &[]),
         "io.read_stdin" => native_fn(NativeId::IoReadStdin, 152, &[], &[]),
         "sys.args" => native_fn(NativeId::SysArgs, 91, &[], &[]),
+        "sys.program_file" => native_fn(NativeId::SysProgramFile, 156, &[], &[]),
         "sys.exit" => {
             let u8_set = eval
                 .env

@@ -132,6 +132,7 @@ pub enum NativeId {
 
     SysArgs,
     SysExit,
+    SysProgramFile,
 
     TestingExpect,
     TestingExpectStdout,
@@ -169,6 +170,7 @@ impl NativeId {
             | NativeId::IoReadStdin
             | NativeId::SysArgs
             | NativeId::SysExit
+            | NativeId::SysProgramFile
             | NativeId::TestingExpect
             | NativeId::TestingExpectStdout
             | NativeId::TestingExpectStderr
@@ -426,6 +428,7 @@ impl NativeId {
             NativeId::IoReadStdin => "_io_read_stdin",
             NativeId::SysArgs => "_sys_args",
             NativeId::SysExit => "_sys_exit",
+            NativeId::SysProgramFile => "_sys_program_file",
             NativeId::TestingExpect => "_expect",
             NativeId::TestingExpectStdout => "_expect_stdout",
             NativeId::TestingExpectStderr => "_expect_stderr",

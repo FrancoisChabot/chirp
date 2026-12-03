@@ -1,7 +1,9 @@
 use std::fs::{self, OpenOptions};
+use std::io::Read;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::ffi::abi::{ChirpCtx, ChirpFfiFn, ChirpStatus, ChirpVal, CHIRP_VAL_INVALID};
 
@@ -21,6 +23,11 @@ pub fn lookup_static_std_symbol(symbol: &str) -> Option<ChirpFfiFn> {
         "chirp_std_fs_create_dir_all" => Some(chirp_std_fs_create_dir_all),
         "chirp_std_fs_read_dir_entries" => Some(chirp_std_fs_read_dir_entries),
         "chirp_std_fs_create_temp_file" => Some(chirp_std_fs_create_temp_file),
+        "chirp_std_sys_platform" => Some(chirp_std_sys_platform),
+        "chirp_std_sys_cpu_count" => Some(chirp_std_sys_cpu_count),
+        "chirp_std_sys_env" => Some(chirp_std_sys_env),
+        "chirp_std_sys_cwd" => Some(chirp_std_sys_cwd),
+        "chirp_std_process_capture" => Some(chirp_std_process_capture),
         _ => None,
     }
 }
@@ -399,4 +406,244 @@ unsafe extern "C" fn chirp_std_fs_create_temp_file(
         "could not create unique temporary file after 256 attempts",
     );
     finish_result(ctx, out, handle, "chirp_std_fs_create_temp_file")
+}
+
+unsafe extern "C" fn chirp_std_sys_platform(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    _argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 0 || out.is_null() {
+        set_err(ctx, "chirp_std_sys_platform expects 0 arguments");
+        return ChirpStatus::Error;
+    }
+    let os = std::env::consts::OS;
+    let handle = ((*ctx).make_string_utf8)(ctx, os.as_ptr(), os.len());
+    finish_result(ctx, out, handle, "chirp_std_sys_platform")
+}
+
+unsafe extern "C" fn chirp_std_sys_cpu_count(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    _argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 0 || out.is_null() {
+        set_err(ctx, "chirp_std_sys_cpu_count expects 0 arguments");
+        return ChirpStatus::Error;
+    }
+    let count = std::thread::available_parallelism()
+        .map(|n| n.get() as u64)
+        .unwrap_or(0);
+    let handle = ((*ctx).make_u64)(ctx, count);
+    finish_result(ctx, out, handle, "chirp_std_sys_cpu_count")
+}
+
+unsafe extern "C" fn chirp_std_sys_env(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 1 || argv.is_null() || out.is_null() {
+        set_err(ctx, "chirp_std_sys_env expects 1 argument");
+        return ChirpStatus::Error;
+    }
+    let Some(name) = read_string_arg(ctx, *argv) else {
+        set_err(ctx, "chirp_std_sys_env expects a UTF-8 variable name");
+        return ChirpStatus::Error;
+    };
+    let handle = match std::env::var(&name) {
+        Ok(val) => make_single_string_record(ctx, "value", &val),
+        Err(_) => {
+            let absent = ((*ctx).make_bool)(ctx, true);
+            make_record(ctx, &[("absent", absent)])
+        }
+    };
+    finish_result(ctx, out, handle, "chirp_std_sys_env")
+}
+
+unsafe extern "C" fn chirp_std_sys_cwd(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    _argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 0 || out.is_null() {
+        set_err(ctx, "chirp_std_sys_cwd expects 0 arguments");
+        return ChirpStatus::Error;
+    }
+    let handle = match std::env::current_dir() {
+        Ok(dir) => make_single_string_record(ctx, "path", &dir.to_string_lossy()),
+        Err(err) => make_single_string_record(ctx, "error", &format!("{err}")),
+    };
+    finish_result(ctx, out, handle, "chirp_std_sys_cwd")
+}
+
+fn normalize_captured_stream(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    if !text.contains('\r') {
+        return text.into_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            out.push('\n');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn exit_status_code(status: std::process::ExitStatus) -> i64 {
+    if let Some(code) = status.code() {
+        return i64::from(code);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return -i64::from(sig);
+        }
+    }
+    -1
+}
+
+unsafe extern "C" fn chirp_std_process_capture(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 3 || argv.is_null() || out.is_null() {
+        set_err(ctx, "chirp_std_process_capture expects 3 arguments");
+        return ChirpStatus::Error;
+    }
+    let args = std::slice::from_raw_parts(argv, 3);
+
+    let mut seq_len: usize = 0;
+    if !((*ctx).seq_len)(ctx, args[0], &mut seq_len) || seq_len == 0 {
+        set_err(
+            ctx,
+            "chirp_std_process_capture expects a non-empty argv sequence",
+        );
+        return ChirpStatus::Error;
+    }
+    let mut cmd_args = Vec::with_capacity(seq_len);
+    for i in 0..seq_len {
+        let mut item = CHIRP_VAL_INVALID;
+        if !((*ctx).seq_get)(ctx, args[0], i, &mut item) {
+            set_err(ctx, "failed to read argv element");
+            return ChirpStatus::Error;
+        }
+        let Some(s) = read_string_arg(ctx, item) else {
+            set_err(ctx, "argv elements must be UTF-8 strings");
+            return ChirpStatus::Error;
+        };
+        cmd_args.push(s);
+    }
+
+    let mut timeout_secs: i64 = 0;
+    if !((*ctx).as_i64)(ctx, args[1], &mut timeout_secs) {
+        set_err(ctx, "chirp_std_process_capture expects i64 timeout");
+        return ChirpStatus::Error;
+    }
+    let Some(cwd) = read_string_arg(ctx, args[2]) else {
+        set_err(ctx, "chirp_std_process_capture expects UTF-8 cwd string");
+        return ChirpStatus::Error;
+    };
+
+    let mut cmd = Command::new(&cmd_args[0]);
+    cmd.args(&cmd_args[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if !cwd.is_empty() {
+        cmd.current_dir(&cwd);
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(err) => {
+            let handle =
+                make_single_string_record(ctx, "error", &format!("{}: {err}", cmd_args[0]));
+            return finish_result(ctx, out, handle, "chirp_std_process_capture");
+        }
+    };
+
+    let mut child_stdout = child.stdout.take();
+    let mut child_stderr = child.stderr.take();
+
+    let (status_res, stdout_bytes, stderr_bytes, timed_out) = std::thread::scope(|s| {
+        let out_handle = s.spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = child_stdout.take() {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        });
+        let err_handle = s.spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = child_stderr.take() {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let mut timed_out = false;
+        let status_res = if timeout_secs > 0 {
+            let deadline = Instant::now() + Duration::from_secs(timeout_secs as u64);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Ok(status),
+                    Ok(None) => {
+                        if Instant::now() >= deadline {
+                            timed_out = true;
+                            let _ = child.kill();
+                            break child.wait();
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(err) => break Err(err),
+                }
+            }
+        } else {
+            child.wait()
+        };
+
+        let stdout_bytes = out_handle.join().unwrap_or_default();
+        let stderr_bytes = err_handle.join().unwrap_or_default();
+        (status_res, stdout_bytes, stderr_bytes, timed_out)
+    });
+
+    let handle = if timed_out {
+        let t = ((*ctx).make_bool)(ctx, true);
+        make_record(ctx, &[("timed_out", t)])
+    } else {
+        match status_res {
+            Ok(status) => {
+                let code = exit_status_code(status);
+                let stdout_str = normalize_captured_stream(&stdout_bytes);
+                let stderr_str = normalize_captured_stream(&stderr_bytes);
+                let code_v = ((*ctx).make_i64)(ctx, code);
+                let stdout_v =
+                    ((*ctx).make_string_utf8)(ctx, stdout_str.as_ptr(), stdout_str.len());
+                let stderr_v =
+                    ((*ctx).make_string_utf8)(ctx, stderr_str.as_ptr(), stderr_str.len());
+                make_record(
+                    ctx,
+                    &[("code", code_v), ("stdout", stdout_v), ("stderr", stderr_v)],
+                )
+            }
+            Err(err) => make_single_string_record(ctx, "error", &format!("{}: {err}", cmd_args[0])),
+        }
+    };
+
+    finish_result(ctx, out, handle, "chirp_std_process_capture")
 }

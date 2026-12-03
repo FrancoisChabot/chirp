@@ -1,0 +1,25 @@
+{
+  "schema": "chirp-ffi/v1",
+  "abi": "chirp",
+  "mode": "hybrid",
+  "library": {
+    "name": "chirp_std",
+    "linux": "libchirp_std.so",
+    "macos": "libchirp_std.dylib",
+    "windows": "chirp_std.dll"
+  },
+  "symbols": [
+    {
+      "name": "capture",
+      "symbol": "chirp_std_process_capture",
+      "params": [
+        { "name": "argv", "constraint": "seq_of_string" },
+        { "name": "timeout", "constraint": "i64" },
+        { "name": "cwd", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    }
+  ]
+}
