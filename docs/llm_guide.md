@@ -156,7 +156,9 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
   - `print(pos v, to: Output = stdout)`, `write(pos v, to: Output = stdout)`
   - `read_line(): string`, `read_stdin(): string`, `read_file(pos path: string): ReadResult`
 - **`std/sys`**:
-  - `args(): _seq_of(string)` (script args after `--`)
+  - `SysError = struct { error: string }`
+  - `args(): _seq_of(string)` (script args after `--`), `program_file(): optional(string)`
+  - `platform: string`, `cpu_count(default: int ∩ (>=1) = 1): int ∩ (>=1)`, `env(pos name: string): optional(string)`, `cwd(): string ∪ SysError`
   - `exit(pos code: u8 = 0): {}`
 - **`std/optional`**:
   - `nothing_nature` (1-element minted nature), `nothing` (singleton absence value; not a set), `optional(pos T: _Set): _Set` (`T ∪ {nothing}`)
@@ -164,13 +166,29 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
   - `non_empty` (`{ xs: _seq | _seq_len(xs) > 0 }`), `len(pos xs)`, `is_empty(pos xs)`
   - `first(pos xs: non_empty)`, `last(pos xs: non_empty)`, `get(pos xs, pos index: u64, default = nothing)`
   - `push(pos xs, pos value)`, `pop(pos xs: non_empty)` (`{ rest, value }`), `concat(pos left, pos right)`, `flatten(pos seqs: _seq_of(_seq))`, `slice(pos xs, start: u64 = 0, end: optional(u64) = nothing)`, `reverse(pos xs)`, `from(pos source)` (finite `_Enumerable`)
-  - `map(pos xs, pos f)`, `filter(pos xs, pos pred)`, `fold(pos xs, initial, pos f)`, `any(pos xs, pos pred)`, `all(pos xs, pos pred)`, `find(pos xs, pos pred, default = nothing)`, `contains(pos xs, pos value)`, `index_of(pos xs, pos value): optional(u64)`
+  - `map(pos xs, pos f)`, `filter(pos xs, pos pred)`, `fold(pos xs, initial, pos f)`, `any(pos xs, pos pred)`, `all(pos xs, pos pred)`, `find(pos xs, pos pred, default = nothing)`, `contains(pos xs, pos value)`, `index_of(pos xs, pos value): optional(u64)`, `sort(pos xs: _seq_of(_Orderable)): _seq`, `subtract(pos left, pos right): _seq`
 - **`std/string`**:
-  - `len(pos src: string): u64`, `char_at(pos src: string, pos index: u64): char`
+  - `len(pos src: string): u64`, `is_empty(pos src: string): bool`, `char_at(pos src: string, pos index: u64): char`, `concat(pos left: string, pos right: string): string`, `from_chars(pos chars: _seq_of(char)): string`, `display(pos value: _any): string`
   - `Iter = struct { src: string, pos: u64 = 0 | pos <= len(src) }` (implements `_Dereferenceable`, `_Indexable`, `_Orderable`, `_Add` with `u64`)
   - `begin(pos src: string): Iter`, `end(pos src: string): Iter`, `next(pos it: Iter): Iter`, `advance(pos it: Iter, count: u64): Iter`
   - `has_prefix_at(pos it: Iter, pos prefix: string): bool`, `slice_range(pos range): string` (half-open `it1..it2` on same `src`)
   - `lines(pos src: string): Lines` and `split(pos src: string, pos sep): Split` (lazy `_Enumerable`; `sep` must be non-empty)
+  - `starts_with`, `ends_with`, `index_of`, `contains`, `trim_start`, `trim_end`, `trim`, `join(pos parts, sep = "")`, `repeat(pos src, pos count)`, `replace(pos src, pos from, pos to)`, `ascii_repr(pos value)`, `format(pos template, pos args = [])`
+- **`std/path`**:
+  - Pure lexical paths: `to_slash`, `is_absolute`, `join`, `parent`, `basename`, `extension` (`optional(string)`), `stem`, `normalize`
+- **`std/fs`**:
+  - `FsError = struct { error: string }`
+  - `exists`, `is_file`, `is_dir`, `absolute`, `read_text`, `write_text`, `remove_file`, `create_dir_all`, `list_dir`, `walk_files(pos root, prune = {})`, `with_temp_file(pos body, prefix = "chirp_", suffix = "")`
+- **`std/process`**:
+  - `Output = struct { code: int, stdout: string, stderr: string }`, `TimedOut = struct { timeout: int ∩ (>=1) }`, `ProcessError = struct { error: string }`, `CaptureResult = Output ∪ TimedOut ∪ ProcessError`
+  - `capture(pos argv: non_empty_argv, timeout: optional(i64 ∩ (>=1)) = nothing, cwd: optional(string) = nothing): CaptureResult`
+- **`std/json`**:
+  - `null` (re-export of `nothing`), `JsonError = struct { error: string }`
+  - `decode(pos source: string)`, `encode(pos value: _any): string ∪ JsonError`, `get(pos obj: _record, pos key: string, default = nothing)`
+- **`std/cli`**:
+  - `HelpRequested = struct { text: string }`, `UsageError = struct { message: string, usage: string }`
+  - `parse_argv(pos f, pos argv, program = "program", description = "", help = _empty_record, short = _empty_record)`
+  - `parse(pos f, description = "", help = _empty_record, short = _empty_record): _record`, `run(pos f, ...)`
 - **`std/unicode`**:
   - `scalar_value` (`(0..=55295) ∪ (57344..=1114111)`), `code_point(pos c: char): scalar_value`, `from_code_point(pos cp: scalar_value): char`
   - Predicates `(pos c: char) -> bool`: `is_xid_start`, `is_xid_continue`, `is_whitespace`, `is_alphabetic`, `is_numeric`, `is_alphanumeric`, `is_lowercase`, `is_uppercase`, `is_control`

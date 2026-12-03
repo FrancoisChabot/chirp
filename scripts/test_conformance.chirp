@@ -1,0 +1,345 @@
+// Standalone Chirp conformance test runner.
+//
+// Usage:
+//   chirp scripts/test_conformance.chirp -- [OPTIONS] <chirp_bin>
+//
+// Runs sequentially until `std/work` (thread-isolated parallel execution) lands;
+// `-j`/`--jobs` is accepted for CLI compatibility with `scripts/test_conformance.py`.
+
+let cli = _import("std/cli");
+let fs = _import("std/fs");
+let io = _import("std/io");
+let json = _import("std/json");
+let { nothing, optional } = _import("std/optional");
+let path_mod = _import("std/path");
+let process = _import("std/process");
+let seq = _import("std/seq");
+let str = _import("std/string");
+let sys = _import("std/sys");
+
+let report_schema = "chirp-run-report/v4";
+let timeout_default = if (sys.platform == "windows") { 15 } else { 5 };
+
+let Jobs = (int ∩ (>=1)) ∪ {"auto"};
+
+let under(pos directory: string) => { p: string |
+    str.contains(str.format("/{}", [p]), str.format("/{}/", [directory]))
+};
+
+let ending_in(pos suffix: string) => { p: string | str.ends_with(p, suffix) };
+
+let expected_verdict(pos p: string) => match (p) {
+    under("syntax") => { outcome = "syntax_failure", code = 1 },
+    under("expectation_failure") => { outcome = "expectation_failure", code = 1 },
+    under("panic") ∪ ending_in("_panic.chirp") => { outcome = "panic", code = 101 },
+    under("error") ∪ ending_in("_error.chirp") => { outcome = "error", code = 1 },
+    _any => { outcome = "success", code = 0 },
+};
+
+let Phase = enum { header, diagnostics, checks, outcome, done };
+
+let Report = struct {
+    schema: _any = nothing,
+    outcome: _any = nothing,
+    expected_exit: _any = nothing,
+    expected_stdout: _any = nothing,
+    expected_stderr: _any = nothing,
+    xfail: bool = false,
+    expected_warnings: _seq_of(string) = [],
+    warnings: _seq_of(string) = [],
+    problem: string = "",
+};
+
+let DecodeError = struct {
+    xfail: bool,
+    message: string,
+};
+
+let read_report(pos source: string): Report ∪ DecodeError {
+    let mut report: Report = Report();
+    let mut phase: Phase = Phase.header;
+    for (raw in str.lines(source)) {
+        let line = str.trim(raw);
+        if (line == "") { continue; }
+
+        let event = json.decode(line);
+        if (event ∈ json.JsonError) {
+            return DecodeError(
+                xfail=report.xfail,
+                message=str.format("Could not read run report: {}", [event.error]),
+            );
+        }
+
+        if (phase == Phase.header && event ∈ has { schema: _any }) {
+            report.schema = event.schema;
+            phase = Phase.diagnostics;
+        } else if (phase == Phase.diagnostics && event ∈ has { event: {"diagnostic"} }) {
+            if (event ∈ has { kind: {"warning"}, code: string }) {
+                report.warnings = seq.push(report.warnings, event.code);
+            }
+        } else if (phase == Phase.diagnostics && event ∈ has { event: {"expectations"} }) {
+            report.expected_exit = json.get(event, "expected_exit");
+            report.expected_stdout = json.get(event, "expected_stdout");
+            report.expected_stderr = json.get(event, "expected_stderr");
+            report.xfail = json.get(event, "expect_test_failure") == true;
+            let warnings = json.get(event, "expected_warnings");
+            if (warnings ∉ _seq_of(string)) {
+                report.problem = "Invalid expected_warnings in run report";
+                break;
+            }
+            report.expected_warnings = warnings;
+            phase = Phase.checks;
+        } else if (phase == Phase.checks && event ∈ has { event: {"expectation_checks"} }) {
+            phase = Phase.outcome;
+        } else if (phase == Phase.outcome && event ∈ has { event: {"outcome"} }) {
+            report.outcome = json.get(event, "outcome");
+            phase = Phase.done;
+        } else {
+            report.problem = str.format(
+                "Unexpected or out-of-order run report event during {}: {!a}", [phase, event],
+            );
+            break;
+        }
+    }
+    if (phase != Phase.done && report.problem == "") {
+        report.problem = "Incomplete run report";
+    }
+    report
+}
+
+let stream_diff(label: string, expected, actual: string): _seq_of(string) =>
+    if (expected != nothing && actual != expected) {
+        [str.format("{} mismatch:\n  Expected: {!a}\n  Actual:   {!a}", [label, expected, actual])]
+    } else {
+        []
+    };
+
+let failures(
+    actual: process.Output,
+    expected: has { code: int, outcome: string },
+    report: Report,
+): _seq_of(string) {
+    let mut issues: _seq_of(string) = [];
+    if (report.schema != report_schema) {
+        issues = seq.push(issues, str.format(
+            "Report schema mismatch: expected {!a}, got {!a}", [report_schema, report.schema],
+        ));
+    } else if (report.problem != "") {
+        issues = seq.push(issues, report.problem);
+    }
+    let expected_exit = if (report.expected_exit == nothing) {
+        expected.code
+    } else {
+        report.expected_exit
+    };
+    let wrong_exit = actual.code != expected_exit;
+    let wrong_outcome = report.outcome != expected.outcome;
+    if (wrong_exit) {
+        issues = seq.push(issues, str.format(
+            "Interpreter exit code mismatch: expected {}, got {}", [expected_exit, actual.code],
+        ));
+    }
+    if (wrong_outcome) {
+        issues = seq.push(issues, str.format(
+            "Run outcome mismatch: expected {!a}, got {!a}", [expected.outcome, report.outcome],
+        ));
+    }
+    if ((wrong_exit || wrong_outcome) && actual.stderr != "") {
+        issues = seq.push(issues, str.format("Stderr output:\n{}", [str.trim(actual.stderr)]));
+    }
+    seq.flatten([
+        issues,
+        stream_diff(label="Stdout", expected=report.expected_stdout, actual=actual.stdout),
+        stream_diff(label="Stderr", expected=report.expected_stderr, actual=actual.stderr),
+        seq.map(
+            seq.subtract(report.expected_warnings, report.warnings),
+            fn(pos code: string) => str.format("Missing expected warning: {!a}", [code]),
+        ),
+    ])
+}
+
+let Status = enum { pass, fail, xfail, xpass, error };
+let Result = struct { status: Status, detail: string = "" };
+
+let classify(pos issues: _seq_of(string), xfail: bool = false): Result {
+    let status = match ([issues == [], xfail]) {
+        ==[true, false] => Status.pass,
+        ==[true, true] => Status.xpass,
+        ==[false, true] => Status.xfail,
+        ==[false, false] => Status.fail,
+    };
+    Result(status=status, detail=str.join(issues, sep="\n"))
+}
+
+let run_fixture(executable: string, suite: string, p: string, timeout: i64 ∩ (>=1)): Result {
+    let result = fs.with_temp_file(suffix=".jsonl", body=fn(pos report_path: string): Result {
+        let child = process.capture(
+            [executable, "--test", "--run-report", report_path, path_mod.join(suite, p)],
+            timeout=timeout,
+        );
+        if (child ∈ process.ProcessError) {
+            return Result(status=Status.error, detail=child.error);
+        }
+        if (child ∈ process.TimedOut) {
+            return classify([str.format("Execution timed out after {} seconds", [timeout])]);
+        }
+        let source = fs.read_text(report_path);
+        if (source ∈ fs.FsError) {
+            return Result(status=Status.error, detail=source.error);
+        }
+        let report = read_report(source);
+        if (report ∈ DecodeError) {
+            return classify([report.message], xfail=report.xfail);
+        }
+        let issues = failures(actual=child, expected=expected_verdict(p), report=report);
+        classify(issues, xfail=report.xfail)
+    });
+    if (result ∈ fs.FsError) {
+        Result(status=Status.error, detail=result.error)
+    } else {
+        result
+    }
+}
+
+let red = "\u{1b}[91m";
+let divider = str.repeat("=", 60);
+let detail_divider = str.repeat("-", 40);
+
+let show_result(p: string, result: Result) {
+    let badge = match (result.status) {
+        .pass => { color = "\u{1b}[92m", label = "[PASS] ", suffix = "" },
+        .xfail => { color = "\u{1b}[93m", label = "[XFAIL]", suffix = "" },
+        .xpass => {
+            color = red,
+            label = "[XPASS]",
+            suffix = " (Unexpectedly passed; please remove _expect_test_failure();)",
+        },
+        .fail => { color = red, label = "[FAIL] ", suffix = "" },
+        .error => {
+            color = red,
+            label = "[ERROR]",
+            suffix = str.format(" raised an exception: {}", [result.detail]),
+        },
+    };
+    io.print(str.format("{}{} {}\u{1b}[0m{}", [badge.color, badge.label, p, badge.suffix]));
+    if (result.status == Status.fail) {
+        io.print(detail_divider);
+        io.print(result.detail);
+        io.print(detail_divider);
+    }
+}
+
+let default_suite_root(): string ∪ fs.FsError {
+    let prog = sys.program_file();
+    if (prog == nothing) {
+        return fs.absolute("tests/conformance");
+    }
+    let abs_prog = fs.absolute(prog);
+    if (abs_prog ∈ fs.FsError) {
+        return abs_prog;
+    }
+    path_mod.join(path_mod.parent(path_mod.parent(abs_prog)), "tests/conformance")
+}
+
+let run_suite(
+    pos chirp_bin: string,
+    filter: optional(string) = nothing,
+    jobs: Jobs = 1,
+    suite: optional(string) = nothing,
+    exclude_dynamic_only: bool = false,
+    timeout: i64 ∩ (>=1) = timeout_default,
+): u8 {
+    // Keep `jobs` validated by CLI signature; sequential execution for now.
+    let worker_hint = jobs;
+    _promise(worker_hint ∈ Jobs);
+
+    if (!fs.exists(chirp_bin)) {
+        io.print(str.format(
+            "Error: Chirp executable not found at '{}'. Did you build the project?", [chirp_bin],
+        ));
+        return 1;
+    }
+    let root = if (suite != nothing && suite != "") {
+        fs.absolute(suite)
+    } else {
+        default_suite_root()
+    };
+    if (root ∈ fs.FsError) {
+        io.print(str.format("Error: {}", [root.error]));
+        return 1;
+    }
+    let prune = if (exclude_dynamic_only) {
+        {"fixtures", "dynamic_only"}
+    } else {
+        {"fixtures"}
+    };
+    let walked = fs.walk_files(root, prune=prune);
+    if (walked ∈ fs.FsError) {
+        io.print(str.format("Error: {}", [walked.error]));
+        return 1;
+    }
+    let paths = walked |> seq.filter(fn(pos p: string) =>
+        str.ends_with(p, ".chirp") && (filter == nothing || str.contains(p, filter))
+    ) |> seq.sort;
+
+    if (paths == []) {
+        io.print(if (filter == nothing) {
+            str.format("No .chirp tests found in {}.", [root])
+        } else {
+            str.format("No .chirp tests matched filter: {}", [filter])
+        });
+        return 1;
+    }
+
+    let count = seq.len(paths);
+    let noun = if (count == 1) { "test" } else { "tests" };
+    io.print(if (filter == nothing) {
+        str.format("Running {} {}...", [count, noun])
+    } else {
+        str.format("Running {} {} matching filter: {}", [count, noun, filter])
+    });
+    io.print(divider);
+
+    let mut tally: has { passed: int, failed: int, xfailed: int, xpassed: int } = {
+        passed = 0, failed = 0, xfailed = 0, xpassed = 0,
+    };
+    for (p in paths) {
+        let result = run_fixture(executable=chirp_bin, suite=root, p=p, timeout=timeout);
+        show_result(p=p, result=result);
+        if (result.status == Status.pass) {
+            tally.passed += 1;
+        } else if (result.status == Status.xfail) {
+            tally.xfailed += 1;
+        } else if (result.status == Status.xpass) {
+            tally.xpassed += 1;
+        } else {
+            tally.failed += 1;
+        }
+    }
+
+    io.print(divider);
+    io.print(str.format(
+        "Summary: {} passed, {} expected failures (XFAIL)", [tally.passed, tally.xfailed],
+    ));
+    if (tally.failed + tally.xpassed == 0) {
+        return 0;
+    }
+    io.print(str.format(
+        "Errors: {} unexpected failures, {} unexpected passes (XPASS)", [tally.failed, tally.xpassed],
+    ));
+    1
+}
+
+sys.exit(cli.run(
+    run_suite,
+    description="Run the Chirp conformance suite against a Chirp executable.",
+    help={
+        chirp_bin = "Path to the Chirp executable under test",
+        filter = "Filter by relative path substring",
+        jobs = "Worker count or 'auto' (sequential until std/work lands)",
+        suite = "Custom suite directory",
+        exclude_dynamic_only = "Skip dynamic_only directories",
+        timeout = "Per-test timeout in seconds",
+    },
+    short={ jobs = "j" },
+));

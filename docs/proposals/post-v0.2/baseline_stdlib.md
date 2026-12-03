@@ -2,7 +2,7 @@
 
 Status — Draft.
 
-A high-level layout for Chirp's baseline `std/` library, grounded in the existing [std/string](../../../lib/chirp/std/string.chirp) module, the [lexer example](../../../examples/07_lexer.chirp), and the [conformance runner](../../design_targets/test_conformance.chirp) design target.
+A high-level layout for Chirp's baseline `std/` library, grounded in the existing [std/string](../../../lib/chirp/std/string.chirp) module, the [lexer example](../../../examples/07_lexer.chirp), and the [conformance runner](../../../scripts/test_conformance.chirp).
 
 ## Guiding constraints
 
@@ -38,7 +38,7 @@ Pure combinators over `_Enumerable`, `_Cursor`, and `_Dereferenceable` ([Enumera
 ### `std/seq`
 Value-semantic operations on `_seq` (core operations shipped in `std/seq`).
 - Access and construction: `non_empty`, `len`, `is_empty`, `get(xs, i, default = nothing)`, `first`, `last`, `push`, `pop`, `concat`, `flatten`, `slice`, `reverse`, `from`.
-- Transforms and queries: `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`, plus future additions `sort` (for `_Orderable` elements), `dedup`, and `subtract` (multiset difference preserving order, used by `test_conformance.chirp`).
+- Transforms and queries: `map`, `filter`, `fold`, `any`, `all`, `find`, `contains`, `index_of`, `sort` (for `_Orderable` elements), and `subtract` (multiset difference preserving order), plus future addition `dedup`.
 
 ### `std/map`
 Value-semantic associative map for dynamic runtime keys (complementing `_record`, whose keys are identifier labels).
@@ -88,7 +88,7 @@ Host process queries and child-process execution (no open child handles).
 - Execution: `capture(argv, cwd = ..., env = ..., timeout = ...)` -> `{ code, stdout, stderr } | { timed_out = true } | { error = string }`.
 
 ### `std/cli`
-Signature-driven command-line parser (motivated by [test_conformance.chirp](../../design_targets/test_conformance.chirp) and [record, shape, and label introspection](../../spec/04_bootstrapped_environment.md#values-natures-and-traits)).
+Signature-driven command-line parser (shipped in `std/cli`, motivated by [test_conformance.chirp](../../../scripts/test_conformance.chirp) and [record, shape, and label introspection](../../spec/04_bootstrapped_environment.md#values-natures-and-traits)).
 - `run(pos f: _Callable, ...)`, `parse(pos f: _Callable, ...)`, `program_file`.
 - Derives positional arguments, `--flags`, defaults, and constraint-based conversions from `f`'s parameter space, positional order, and defaults.
 
@@ -97,7 +97,7 @@ Minimal value-based time primitives (no calendar or timezone database in baselin
 - `monotonic_ns(): u64`, `now_unix_ms(): int`, `sleep_ms(pos ms: u64)`.
 
 ### `std/work` (Tier 2b — structured concurrency)
-Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` as used in [test_conformance.chirp](../../design_targets/test_conformance.chirp)).
+Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` for future parallel execution in [test_conformance.chirp](../../../scripts/test_conformance.chirp)).
 - Because Chirp *values* are immutable and closures capture by value, worker tasks do not require shared mutable heap state, `Arc`, or locks.
 - Placed in Tier 2b because it depends on defining isolation/purity rules for cross-thread invocation and host thread scheduling.
 
@@ -110,7 +110,7 @@ Scoped, value-in/value-out parallel execution (`map_completed(items, jobs, f)` a
 
 ## Open questions
 
-1. **`std/string` vs. `std/text`**: Keep `std/string` (low-level cursor/iterator layer) and `std/text` (high-level string utilities) separate as in the current design targets, or merge them into a single `std/string` module?
-2. **`std/seq` vs. `std/vec`**: Resolved by consolidating on `std/seq` over `_seq` and `_seq_of(T)` (future cleanup: align [test_conformance.chirp](../../design_targets/test_conformance.chirp) on `push` / `flatten`).
+1. **`std/string` vs. `std/text`**: Resolved by consolidating string iterators, slicing, and high-level text utilities (`starts_with`, `ends_with`, `contains`, `trim*`, `join`, `repeat`, `replace`, `ascii_repr`, `format`) in `std/string`.
+2. **`std/seq` vs. `std/vec`**: Resolved by consolidating on `std/seq` over `_seq` and `_seq_of(T)` (`push`, `flatten`, `sort`, `subtract`).
 3. **Formatting vs. f-strings**: Coordinate `std/text.format` with [fstrings.md](fstrings.md) so display formatting is not duplicated across two incompatible mini-languages.
 4. **JSON object representation**: Decide whether `std/json.decode` maps JSON objects to `_record` (requiring a string-to-label primitive) or to `std/map` (or offers both), since arbitrary JSON keys are not always valid Chirp identifiers.

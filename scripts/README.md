@@ -23,8 +23,13 @@ python3 scripts/test_conformance.py -j auto target/debug/chirp
 - `--exclude-dynamic-only`: Skip `dynamic_only/` directories during fixture discovery.
 - `--timeout <seconds>`: Per-test subprocess timeout (defaults to `5`s on POSIX, `15`s on Windows).
 
-### Chirp runner design draft
+### Chirp runner (`test_conformance.chirp`)
 
-The draft Chirp runner uses proposed standard-library APIs for CLI parsing, filesystem access, subprocess capture, JSON decoding, and bounded concurrency. It serves as a design reference for the eventual replacement of the Python runner. [Draft runner](../docs/design_targets/test_conformance.chirp)
+`scripts/test_conformance.chirp` is the standalone Chirp conformance runner backed by `std/cli`, `std/fs`, `std/io`, `std/json`, `std/optional`, `std/path`, `std/process`, `std/seq`, `std/string`, and `std/sys`:
 
-Once the draft can run, pass `--suite tests/conformance` from the repository root. Its default suite path assumes the script lives in `scripts/`.
+```bash
+cargo build
+target/debug/chirp scripts/test_conformance.chirp -- target/debug/chirp
+```
+
+It supports the same CLI options as `scripts/test_conformance.py` (`--filter`, `--suite`, `--exclude-dynamic-only`, `--timeout`, and `-j`/`--jobs`). It currently executes sequentially until `std/work` (thread-isolated parallel execution) lands.
