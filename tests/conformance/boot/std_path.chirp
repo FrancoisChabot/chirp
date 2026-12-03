@@ -1,0 +1,52 @@
+let path = _import("std/path");
+let { nothing } = _import("std/optional");
+
+// `to_slash` and `is_absolute`
+_expect(path.to_slash("a\\b\\c.chirp") == "a/b/c.chirp");
+_expect(path.is_absolute("/usr/bin/chirp"));
+_expect(path.is_absolute("C:\\Windows\\System32"));
+_expect(path.is_absolute("C:/Users/dev"));
+_expect(!path.is_absolute("tests/conformance"));
+_expect(!path.is_absolute(""));
+
+// `join`
+_expect(path.join("a/b", "c.chirp") == "a/b/c.chirp");
+_expect(path.join("a/b/", "c.chirp") == "a/b/c.chirp");
+_expect(path.join("/", "etc") == "/etc");
+_expect(path.join("", "a/b") == "a/b");
+_expect(path.join("a/b", "") == "a/b");
+_expect(path.join("a/b", "/abs/path") == "/abs/path");
+
+// `parent` and `basename`
+_expect(path.parent("/a/b/c.chirp") == "/a/b");
+_expect(path.parent("/a/b/") == "/a");
+_expect(path.parent("/a") == "/");
+_expect(path.parent("/") == "/");
+_expect(path.parent("foo.chirp") == "");
+_expect(path.parent("") == "");
+
+_expect(path.basename("/a/b/c.chirp") == "c.chirp");
+_expect(path.basename("/a/b/") == "b");
+_expect(path.basename("/") == "");
+_expect(path.basename("foo.chirp") == "foo.chirp");
+_expect(path.basename("") == "");
+
+// `extension` and `stem`
+_expect(path.extension("foo/bar.chirp") == "chirp");
+_expect(path.extension("archive.tar.gz") == "gz");
+_expect(path.extension(".bashrc") == nothing);
+_expect(path.extension("README") == nothing);
+_expect(path.extension("trailing.") == nothing);
+
+_expect(path.stem("foo/bar.chirp") == "bar");
+_expect(path.stem("archive.tar.gz") == "archive.tar");
+_expect(path.stem(".bashrc") == ".bashrc");
+_expect(path.stem("README") == "README");
+
+// `normalize`
+_expect(path.normalize("a/b/../c/./d") == "a/c/d");
+_expect(path.normalize("/a/b/../../..") == "/");
+_expect(path.normalize("a/../../b") == "../b");
+_expect(path.normalize("./a//b/") == "a/b");
+_expect(path.normalize(".") == ".");
+_expect(path.normalize("") == "");
