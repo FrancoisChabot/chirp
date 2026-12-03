@@ -10,10 +10,10 @@ Run via Cargo (which builds `chirp` and invokes the runner automatically):
 cargo test
 ```
 
-Or invoke [scripts/test_conformance.py](../../scripts/test_conformance.py) directly:
+Or invoke [scripts/test_conformance.chirp](../../scripts/test_conformance.chirp) directly:
 
 ```bash
-python3 scripts/test_conformance.py -j auto target/debug/chirp
+target/debug/chirp scripts/test_conformance.chirp -- target/debug/chirp
 ```
 
 ## Harness Directives (`lib/chirp/boot/05_testing.chirp`)
@@ -45,4 +45,4 @@ Reported outcomes and process exit codes are verified independently so a failing
 ## Helper Modules & Dynamic-Only Fixtures
 
 - **`fixtures/`**: Any directory named `fixtures` holds helper `.chirp` modules imported by tests and is skipped during standalone test discovery.
-- **`dynamic_only/`**: Holds fixtures whose verdict relies specifically on Dynamic Chirp execution semantics (such as runtime trapping on observed **obligation** contradictions or `_promise(false)` panicking rather than failing static compilation). Pass `--exclude-dynamic-only` to `scripts/test_conformance.py` to skip these fixtures during discovery when validating a Static Chirp backend.
+- **`dynamic_only/`**: Holds fixtures whose verdict relies specifically on Dynamic Chirp execution semantics (such as runtime trapping on observed **obligation** contradictions or `_promise(false)` panicking rather than failing static compilation). Pass `--exclude-dynamic-only` to `scripts/test_conformance.chirp` to skip these fixtures during discovery when validating a Static Chirp backend.

@@ -3,8 +3,7 @@
 // Usage:
 //   chirp scripts/test_conformance.chirp -- [OPTIONS] <chirp_bin>
 //
-// Runs sequentially until `std/work` (thread-isolated parallel execution) lands;
-// `-j`/`--jobs` is accepted for CLI compatibility with `scripts/test_conformance.py`.
+// Runs sequentially until `std/work` (thread-isolated parallel execution) lands.
 
 let cli = _import("std/cli");
 let fs = _import("std/fs");

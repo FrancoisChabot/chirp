@@ -2,7 +2,7 @@ mod common;
 
 use std::cell::RefCell;
 use std::fs;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::rc::Rc;
 
 use chirp::{CapturedIo, Engine, EngineConfig, SourceMap, Span};
@@ -229,22 +229,10 @@ fn cli_test_subcommand_checks_expectations_warnings_and_syntax_failures() {
 
 #[test]
 fn conformance_runner_rejects_missing_warning_and_incomplete_report() {
-    let py = ["python3", "python"].into_iter().find(|cand| {
-        Command::new(cand)
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    });
-    let Some(py) = py else {
-        return;
-    };
-
     let bin = env!("CARGO_BIN_EXE_chirp");
     let runner = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("scripts")
-        .join("test_conformance.py");
+        .join("test_conformance.chirp");
     let tmp = std::env::temp_dir().join(format!("chirp_warn_runner_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -257,8 +245,9 @@ fn conformance_runner_rejects_missing_warning_and_incomplete_report() {
         "_expect_warning(\"disjoint-natures\");\n",
     )
     .unwrap();
-    let warn_out = Command::new(py)
+    let warn_out = Command::new(bin)
         .arg(&runner)
+        .arg("--")
         .arg("--suite")
         .arg(&warn_suite)
         .arg(bin)
@@ -268,37 +257,35 @@ fn conformance_runner_rejects_missing_warning_and_incomplete_report() {
     assert!(String::from_utf8_lossy(&warn_out.stdout).contains("Missing expected warning"));
 
     // 2. Incomplete report fails the conformance runner
-    let fake_bin = tmp.join("fake_chirp.py");
-    fs::write(
-        &fake_bin,
-        r#"#!/usr/bin/env python3
-import sys
-report_path = sys.argv[sys.argv.index("--run-report") + 1]
-with open(report_path, "w", encoding="utf-8") as f:
-    f.write('{"schema": "chirp-run-report/v4"}\n')
-"#,
-    )
-    .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+
+        let fake_bin = tmp.join("fake_chirp.sh");
+        fs::write(
+            &fake_bin,
+            "#!/bin/sh\nwhile [ \"$#\" -gt 0 ]; do\n  if [ \"$1\" = \"--run-report\" ]; then\n    printf '{\"schema\": \"chirp-run-report/v4\"}\\n' > \"$2\"\n    exit 0\n  fi\n  shift\ndone\n",
+        )
+        .unwrap();
         let mut perms = fs::metadata(&fake_bin).unwrap().permissions();
         perms.set_mode(0o755);
         fs::set_permissions(&fake_bin, perms).unwrap();
-    }
-    let inc_suite = tmp.join("inc_suite");
-    fs::create_dir_all(&inc_suite).unwrap();
-    fs::write(inc_suite.join("empty.chirp"), "").unwrap();
 
-    let inc_out = Command::new(py)
-        .arg(&runner)
-        .arg("--suite")
-        .arg(&inc_suite)
-        .arg(&fake_bin)
-        .output()
-        .unwrap();
-    assert!(!inc_out.status.success());
-    assert!(String::from_utf8_lossy(&inc_out.stdout).contains("Incomplete run report"));
+        let inc_suite = tmp.join("inc_suite");
+        fs::create_dir_all(&inc_suite).unwrap();
+        fs::write(inc_suite.join("empty.chirp"), "").unwrap();
+
+        let inc_out = Command::new(bin)
+            .arg(&runner)
+            .arg("--")
+            .arg("--suite")
+            .arg(&inc_suite)
+            .arg(&fake_bin)
+            .output()
+            .unwrap();
+        assert!(!inc_out.status.success());
+        assert!(String::from_utf8_lossy(&inc_out.stdout).contains("Incomplete run report"));
+    }
 
     let _ = fs::remove_dir_all(&tmp);
 }
