@@ -1,0 +1,115 @@
+{
+  "schema": "chirp-ffi/v1",
+  "abi": "chirp",
+  "mode": "hybrid",
+  "library": {
+    "name": "chirp_std",
+    "linux": "libchirp_std.so",
+    "macos": "libchirp_std.dylib",
+    "windows": "chirp_std.dll"
+  },
+  "symbols": [
+    {
+      "name": "exists",
+      "symbol": "chirp_std_fs_exists",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "bool",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "is_file",
+      "symbol": "chirp_std_fs_is_file",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "bool",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "is_dir",
+      "symbol": "chirp_std_fs_is_dir",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "bool",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "absolute",
+      "symbol": "chirp_std_fs_absolute",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "read_text",
+      "symbol": "chirp_std_fs_read_text",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "write_text",
+      "symbol": "chirp_std_fs_write_text",
+      "params": [
+        { "name": "path", "constraint": "string" },
+        { "name": "content", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "remove_file",
+      "symbol": "chirp_std_fs_remove_file",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "create_dir_all",
+      "symbol": "chirp_std_fs_create_dir_all",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "read_dir_entries",
+      "symbol": "chirp_std_fs_read_dir_entries",
+      "params": [
+        { "name": "path", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    },
+    {
+      "name": "create_temp_file",
+      "symbol": "chirp_std_fs_create_temp_file",
+      "params": [
+        { "name": "prefix", "constraint": "string" },
+        { "name": "suffix", "constraint": "string" }
+      ],
+      "result": "record",
+      "pure": false,
+      "terminating": false
+    }
+  ]
+}

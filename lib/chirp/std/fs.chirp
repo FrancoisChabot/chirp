@@ -1,0 +1,130 @@
+// Value-returning and scoped host filesystem operations.
+
+let raw_fs = _import("std/fs.ffi.json", format="ffi");
+let { nothing, optional } = _import("std/optional");
+let path_mod = _import("std/path");
+let seq = _import("std/seq");
+
+// Closed nominal error struct for filesystem failures.
+let pub FsError = struct {
+    error: string,
+};
+
+let pub exists(pos path: string): bool => raw_fs.exists(path);
+
+let pub is_file(pos path: string): bool => raw_fs.is_file(path);
+
+let pub is_dir(pos path: string): bool => raw_fs.is_dir(path);
+
+let pub absolute(pos path: string): string ∪ FsError {
+    let res = raw_fs.absolute(path);
+    match (res) {
+        has { path: string } => res.path,
+        has { error: string } => FsError(error=res.error),
+    }
+}
+
+let pub read_text(pos path: string): string ∪ FsError {
+    let res = raw_fs.read_text(path);
+    match (res) {
+        has { text: string } => res.text,
+        has { error: string } => FsError(error=res.error),
+    }
+}
+
+let pub write_text(pos path: string, pos content: string): optional(FsError) {
+    let res = raw_fs.write_text(path, content);
+    match (res) {
+        has { ok: {true} } => nothing,
+        has { error: string } => FsError(error=res.error),
+    }
+}
+
+let pub remove_file(pos path: string): optional(FsError) {
+    let res = raw_fs.remove_file(path);
+    match (res) {
+        has { ok: {true} } => nothing,
+        has { error: string } => FsError(error=res.error),
+    }
+}
+
+let pub create_dir_all(pos path: string): optional(FsError) {
+    let res = raw_fs.create_dir_all(path);
+    match (res) {
+        has { ok: {true} } => nothing,
+        has { error: string } => FsError(error=res.error),
+    }
+}
+
+let pub list_dir(pos path: string): _seq_of(string) ∪ FsError {
+    let res = raw_fs.read_dir_entries(path);
+    if (res ∈ has { error: string }) {
+        return FsError(error=res.error);
+    }
+    let mut names: _seq_of(string) = [];
+    for (entry in res.entries) {
+        names = _seq_push(names, entry.name);
+    }
+    names
+}
+
+// Visits relative, slash-separated file paths under `root` without following
+// directory symlinks. Any directory whose basename belongs to `prune` is skipped.
+let pub walk_files(pos root: string, prune: _Set = {}): _seq_of(string) ∪ FsError {
+    let mut files: _seq_of(string) = [];
+    let mut stack: _seq_of(string) = [""];
+    while (_seq_len(stack) > 0) {
+        let popped = seq.pop(stack);
+        stack = popped.rest;
+        let rel_dir = popped.value;
+        let full_dir = if (rel_dir == "") { root } else { path_mod.join(root, rel_dir) };
+
+        let res = raw_fs.read_dir_entries(full_dir);
+        if (res ∈ has { error: string }) {
+            return FsError(error=res.error);
+        }
+
+        let mut subdirs: _seq_of(string) = [];
+        for (entry in res.entries) {
+            let rel_child = if (rel_dir == "") {
+                entry.name
+            } else {
+                path_mod.join(rel_dir, entry.name)
+            };
+            if (entry.is_dir) {
+                if (entry.name ∉ prune) {
+                    subdirs = _seq_push(subdirs, rel_child);
+                }
+            } else if (entry.is_file) {
+                files = _seq_push(files, rel_child);
+            } else if (entry.is_symlink) {
+                let full_child = path_mod.join(full_dir, entry.name);
+                if (!raw_fs.is_dir(full_child)) {
+                    files = _seq_push(files, rel_child);
+                }
+            }
+        }
+
+        // Push subdirectories in reverse order so lexicographic order is preserved.
+        let mut i: u64 = _seq_len(subdirs);
+        while (i > 0) {
+            i -= 1;
+            stack = _seq_push(stack, subdirs[i]);
+        }
+    }
+    seq.sort(files)
+}
+
+// Creates a unique, closed, empty temporary file, calls `body(path)`, removes
+// the file when `body` returns, and yields `body`'s result (or `FsError` if
+// temporary file creation fails).
+let pub with_temp_file(pos body: _Callable, prefix: string = "chirp_", suffix: string = "") {
+    let created = raw_fs.create_temp_file(prefix, suffix);
+    if (created ∈ has { error: string }) {
+        return FsError(error=created.error);
+    }
+    let tmp_path = created.path;
+    let result = body(tmp_path);
+    raw_fs.remove_file(tmp_path);
+    result
+}
