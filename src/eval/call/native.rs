@@ -296,6 +296,47 @@ pub(super) fn invoke_native(
             Ok(Completion::Value(Value::String(sliced)))
         }
 
+        NativeId::StrConcat => {
+            let (Some(Value::String(left)), Some(Value::String(right))) =
+                (rec.0.get("left"), rec.0.get("right"))
+            else {
+                return Err(eval.trap_error("invalid arguments for `str.concat`", span));
+            };
+            let mut out = Vec::with_capacity(left.len() + right.len());
+            out.extend_from_slice(left.as_slice());
+            out.extend_from_slice(right.as_slice());
+            Ok(Completion::Value(Value::String(
+                crate::model::ChirpString::from_codepoints(out),
+            )))
+        }
+
+        NativeId::StrFromChars => {
+            let Some(Value::Seq(items)) = rec.0.get("chars") else {
+                return Err(eval.trap_error("invalid argument for `str.from_chars`", span));
+            };
+            let mut out = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                let Value::Char(cp) = item else {
+                    return Err(
+                        eval.trap_error("`str.from_chars` requires a `_seq_of(char)`", span)
+                    );
+                };
+                out.push(*cp);
+            }
+            Ok(Completion::Value(Value::String(
+                crate::model::ChirpString::from_codepoints(out),
+            )))
+        }
+
+        NativeId::StrDisplay => {
+            let Some(val) = rec.0.get("value") else {
+                return Err(eval.trap_error("invalid argument for `str.display`", span));
+            };
+            Ok(Completion::Value(Value::String(
+                crate::model::ChirpString::from_str(&val.to_string()),
+            )))
+        }
+
         NativeId::SeqCanIndex => {
             let (Some(Value::Seq(items)), Some(idx)) = (rec.0.get("self"), rec.0.get("index"))
             else {

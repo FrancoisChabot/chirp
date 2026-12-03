@@ -1,8 +1,19 @@
-// Standard read-only string operations and iterators.
+// Standard string operations, iterators, slicing, and text formatting.
+
+let { nothing, optional } = _import("std/optional");
+let unicode = _import("std/unicode");
 
 let pub len(pos src: string): u64 => _str_len(src);
 
+let pub is_empty(pos src: string): bool => _str_len(src) == 0;
+
 let pub char_at(pos src: string, pos index: u64): char => src[index];
+
+let pub concat(pos left: string, pos right: string): string => _str_concat(left, right);
+
+let pub from_chars(pos chars: _seq_of(char)): string => _str_from_chars(chars);
+
+let pub display(pos value: _any): string => _str_display(value);
 
 let pub Iter = struct {
     src: string,
@@ -183,3 +194,208 @@ impl _Enumerable for Split {
 }
 
 let pub split(pos src: string, pos sep: non_empty_string): Split => Split(src=src, sep=sep);
+
+// Substring predicates, searching, trimming, joining, and replacing.
+
+let pub starts_with(pos src: string, pos prefix: string): bool {
+    let plen = len(prefix);
+    if (plen > len(src)) {
+        return false;
+    }
+    _str_slice(src=src, start=0, end=plen) == prefix
+}
+
+let pub ends_with(pos src: string, pos suffix: string): bool {
+    let n = len(src);
+    let slen = len(suffix);
+    if (slen > n) {
+        return false;
+    }
+    _str_slice(src=src, start=n - slen, end=n) == suffix
+}
+
+let pub index_of(pos src: string, pos needle: string): optional(u64) {
+    let n = len(src);
+    let m = len(needle);
+    if (m == 0) {
+        return 0;
+    }
+    if (m > n) {
+        return nothing;
+    }
+    let mut i: u64 = 0;
+    while (i + m <= n) {
+        if (_str_slice(src=src, start=i, end=i + m) == needle) {
+            return i;
+        }
+        i += 1;
+    }
+    nothing
+}
+
+let pub contains(pos src: string, pos needle: string): bool => index_of(src, needle) != nothing;
+
+let pub trim_start(pos src: string): string {
+    let n = len(src);
+    let mut i: u64 = 0;
+    while (i < n && unicode.is_whitespace(src[i])) {
+        i += 1;
+    }
+    _str_slice(src=src, start=i, end=n)
+}
+
+let pub trim_end(pos src: string): string {
+    let mut end: u64 = len(src);
+    while (end > 0 && unicode.is_whitespace(src[end - 1])) {
+        end -= 1;
+    }
+    _str_slice(src=src, start=0, end=end)
+}
+
+let pub trim(pos src: string): string => trim_end(trim_start(src));
+
+let pub join(pos parts: _seq_of(string), sep: string = ""): string {
+    let n = _seq_len(parts);
+    if (n == 0) {
+        return "";
+    }
+    let mut out: string = parts[0];
+    let mut i: u64 = 1;
+    while (i < n) {
+        out = _str_concat(out, sep);
+        out = _str_concat(out, parts[i]);
+        i += 1;
+    }
+    out
+}
+
+let pub repeat(pos src: string, pos count: u64): string {
+    let mut out: string = "";
+    let mut chunk: string = src;
+    let mut n: u64 = count;
+    while (n > 0) {
+        if (n % 2 == 1) {
+            out = _str_concat(out, chunk);
+        }
+        n /= 2;
+        if (n > 0) {
+            chunk = _str_concat(chunk, chunk);
+        }
+    }
+    out
+}
+
+let pub replace(pos src: string, pos from: non_empty_string, pos to: string): string {
+    let mut parts: _seq_of(string) = [];
+    for (part in split(src, from)) {
+        parts = _seq_push(parts, part);
+    }
+    join(parts, sep=to)
+}
+
+// ASCII-escaped representation and template formatting.
+
+let hex_digits = "0123456789abcdef";
+
+let hex_pad(n: u64, width: u64): string {
+    let mut digits: _seq_of(char) = [];
+    let mut v: u64 = n;
+    let mut k: u64 = 0;
+    while (k < width) {
+        digits = _seq_push(digits, hex_digits[v % 16]);
+        v /= 16;
+        k += 1;
+    }
+    let mut rev: _seq_of(char) = [];
+    let mut i: u64 = _seq_len(digits);
+    while (i > 0) {
+        i -= 1;
+        rev = _seq_push(rev, digits[i]);
+    }
+    _str_from_chars(rev)
+}
+
+let escape_string_ascii(pos s: string): string {
+    let use_double = contains(s, "'") && !contains(s, "\"");
+    let quote = if (use_double) { "\"" } else { "'" };
+    let mut out: string = quote;
+    let n = len(s);
+    let mut i: u64 = 0;
+    while (i < n) {
+        let ch = s[i];
+        let cp = unicode.code_point(ch);
+        let piece = if (ch == '\\') {
+            "\\\\"
+        } else if (ch == '\n') {
+            "\\n"
+        } else if (ch == '\r') {
+            "\\r"
+        } else if (ch == '\t') {
+            "\\t"
+        } else if (!use_double && ch == '\'') {
+            "\\'"
+        } else if (use_double && ch == '"') {
+            "\\\""
+        } else if (cp >= 32 && cp <= 126) {
+            _str_slice(src=s, start=i, end=i + 1)
+        } else if (cp <= 255) {
+            _str_concat("\\x", hex_pad(n=cp, width=2))
+        } else if (cp <= 65535) {
+            _str_concat("\\u", hex_pad(n=cp, width=4))
+        } else {
+            _str_concat("\\U", hex_pad(n=cp, width=8))
+        };
+        out = _str_concat(out, piece);
+        i += 1;
+    }
+    _str_concat(out, quote)
+}
+
+let pub ascii_repr(pos value: _any): string => match (value) {
+    string => escape_string_ascii(value),
+    _any => _str_display(value),
+};
+
+let pub format(pos template: string, pos args: _seq = []): string {
+    let n = len(template);
+    let nargs = _seq_len(args);
+    let mut out: string = "";
+    let mut i: u64 = 0;
+    let mut arg_idx: u64 = 0;
+    while (i < n) {
+        let ch = template[i];
+        if (ch == '{') {
+            if (i + 1 < n && template[i + 1] == '{') {
+                out = _str_concat(out, "{");
+                i += 2;
+            } else if (i + 1 < n && template[i + 1] == '}') {
+                _promise(arg_idx < nargs);
+                out = _str_concat(out, display(args[arg_idx]));
+                arg_idx += 1;
+                i += 2;
+            } else if (i + 3 < n && _str_slice(src=template, start=i, end=i + 4) == "{!a}") {
+                _promise(arg_idx < nargs);
+                out = _str_concat(out, ascii_repr(args[arg_idx]));
+                arg_idx += 1;
+                i += 4;
+            } else {
+                _panic("std/string.format: unsupported placeholder in template");
+            }
+        } else if (ch == '}') {
+            if (i + 1 < n && template[i + 1] == '}') {
+                out = _str_concat(out, "}");
+                i += 2;
+            } else {
+                _panic("std/string.format: unmatched `}` in template");
+            }
+        } else {
+            let start = i;
+            while (i < n && template[i] != '{' && template[i] != '}') {
+                i += 1;
+            }
+            out = _str_concat(out, _str_slice(src=template, start=start, end=i));
+        }
+    }
+    _promise(arg_idx == nargs);
+    out
+}

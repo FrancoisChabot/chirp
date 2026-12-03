@@ -1,0 +1,61 @@
+let str = _import("std/string");
+let { nothing } = _import("std/optional");
+
+// `is_empty`, `concat`, `from_chars`, `display`
+_expect(str.is_empty(""));
+_expect(!str.is_empty("a"));
+_expect(str.concat("hello", " world") == "hello world");
+_expect(str.concat("", "x") == "x");
+_expect(str.from_chars(['c', 'h', 'i', 'r', 'p']) == "chirp");
+_expect(str.from_chars([]) == "");
+_expect(str.display(42) == "42");
+_expect(str.display(true) == "true");
+_expect(str.display("abc") == "abc");
+
+// `starts_with`, `ends_with`, `index_of`, `contains`
+_expect(str.starts_with("hello.chirp", "hello"));
+_expect(str.starts_with("hello", ""));
+_expect(!str.starts_with("hi", "hello"));
+_expect(str.ends_with("hello.chirp", ".chirp"));
+_expect(str.ends_with("hello", ""));
+_expect(!str.ends_with("hi", ".chirp"));
+
+_expect(str.index_of("banana", "an") == 1);
+_expect(str.index_of("banana", "") == 0);
+_expect(str.index_of("banana", "xyz") == nothing);
+_expect(str.contains("banana", "nan"));
+_expect(!str.contains("banana", "apple"));
+
+// `trim_start`, `trim_end`, `trim`
+_expect(str.trim_start("  \t\nhi ") == "hi ");
+_expect(str.trim_end(" hi \r\n\t") == " hi");
+_expect(str.trim(" \t hello \n ") == "hello");
+_expect(str.trim("   ") == "");
+_expect(str.trim("") == "");
+
+// `join`, `repeat`, `replace`
+_expect(str.join([], sep=", ") == "");
+_expect(str.join(["a"], sep=", ") == "a");
+_expect(str.join(["a", "b", "c"], sep=", ") == "a, b, c");
+_expect(["x", "y"] |> str.join(sep="-") == "x-y");
+_expect(str.join(["a", "b"]) == "ab");
+
+_expect(str.repeat("=", 0) == "");
+_expect(str.repeat("=", 5) == "=====");
+_expect(str.repeat("ab", 3) == "ababab");
+
+_expect(str.replace("foo_bar_baz", "_", "-") == "foo-bar-baz");
+_expect(str.replace("aaa", "a", "bb") == "bbbbbb");
+_expect(str.replace("hello", "xyz", "!") == "hello");
+
+// `ascii_repr` and `format`
+_expect(str.ascii_repr("error") == "'error'");
+_expect(str.ascii_repr("a\nb\tc") == "'a\\nb\\tc'");
+_expect(str.ascii_repr("it's") == "\"it's\"");
+_expect(str.ascii_repr("a'b\"c") == "'a\\'b\"c'");
+_expect(str.ascii_repr(42) == "42");
+
+_expect(str.format("hello {}!", ["world"]) == "hello world!");
+_expect(str.format("expected {!a}, got {!a}", ["error", "panic"]) == "expected 'error', got 'panic'");
+_expect(str.format("{{braces}} = {}", [1]) == "{braces} = 1");
+_expect(str.format("plain") == "plain");

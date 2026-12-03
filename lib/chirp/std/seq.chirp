@@ -140,3 +140,82 @@ let pub index_of(pos xs: _seq, pos value: _any): optional(u64) {
     }
     nothing
 }
+
+// Stable bottom-up merge sort over `_Orderable` elements.
+let merge_runs(a: _seq, b: _seq): _seq {
+    let na = _seq_len(a);
+    let nb = _seq_len(b);
+    let mut i: u64 = 0;
+    let mut j: u64 = 0;
+    let mut out: _seq = [];
+    while (i < na && j < nb) {
+        if (a[i] <= b[j]) {
+            out = _seq_push(out, a[i]);
+            i += 1;
+        } else {
+            out = _seq_push(out, b[j]);
+            j += 1;
+        }
+    }
+    while (i < na) {
+        out = _seq_push(out, a[i]);
+        i += 1;
+    }
+    while (j < nb) {
+        out = _seq_push(out, b[j]);
+        j += 1;
+    }
+    out
+}
+
+let pub sort(pos xs: _seq_of(_Orderable)): _seq {
+    let n = _seq_len(xs);
+    if (n <= 1) {
+        return xs;
+    }
+    let mut cur: _seq = xs;
+    let mut width: u64 = 1;
+    while (width < n) {
+        let mut next: _seq = [];
+        let mut start: u64 = 0;
+        while (start < n) {
+            let mid = if (start + width < n) { start + width } else { n };
+            let end = if (start + 2 * width < n) { start + 2 * width } else { n };
+            let left = _seq_slice(cur, start=start, end=mid);
+            let right = _seq_slice(cur, start=mid, end=end);
+            next = _seq_concat(next, merge_runs(a=left, b=right));
+            start += 2 * width;
+        }
+        cur = next;
+        width *= 2;
+    }
+    cur
+}
+
+// Multiset difference preserving order and multiplicity of remaining elements in `left`.
+let pub subtract(pos left: _seq, pos right: _seq): _seq {
+    let nr = _seq_len(right);
+    let mut used: _seq_of(bool) = [];
+    let mut k: u64 = 0;
+    while (k < nr) {
+        used = _seq_push(used, false);
+        k += 1;
+    }
+    let mut out: _seq = [];
+    for (x in left) {
+        let mut matched: bool = false;
+        let mut j: u64 = 0;
+        while (j < nr) {
+            if (!used[j] && right[j] == x) {
+                used[j] = true;
+                matched = true;
+                break;
+            }
+            j += 1;
+        }
+        if (!matched) {
+            out = _seq_push(out, x);
+        }
+    }
+    out
+}

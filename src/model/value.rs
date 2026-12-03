@@ -92,6 +92,9 @@ pub enum NativeId {
     StrCanIndex,
     StrIndex,
     StrSlice,
+    StrConcat,
+    StrFromChars,
+    StrDisplay,
     SeqCanIndex,
     SeqIndex,
     SeqLen,
@@ -234,6 +237,9 @@ impl NativeId {
             | NativeId::StrCanIndex
             | NativeId::StrIndex
             | NativeId::StrSlice
+            | NativeId::StrConcat
+            | NativeId::StrFromChars
+            | NativeId::StrDisplay
             | NativeId::SeqCanIndex
             | NativeId::SeqIndex
             | NativeId::SeqLen
@@ -382,6 +388,9 @@ impl NativeId {
             NativeId::StrCanIndex => "str.can_index",
             NativeId::StrIndex => "str.index",
             NativeId::StrSlice => "str.slice",
+            NativeId::StrConcat => "str.concat",
+            NativeId::StrFromChars => "str.from_chars",
+            NativeId::StrDisplay => "str.display",
             NativeId::SeqCanIndex => "seq.can_index",
             NativeId::SeqIndex => "seq.index",
             NativeId::SeqLen => "_seq_len",

@@ -257,7 +257,11 @@ pub(super) fn native_result_space(eval: &Evaluator, id: NativeId) -> Value {
                 RangeKind::Closed,
             ))),
         ))),
-        NativeId::StrSlice | NativeId::LabelsName => Value::Nature(Nature::String),
+        NativeId::StrSlice
+        | NativeId::StrConcat
+        | NativeId::StrFromChars
+        | NativeId::StrDisplay
+        | NativeId::LabelsName => Value::Nature(Nature::String),
         NativeId::NaturesNatureKind => Value::Nature(Nature::Enum(Nature::kind_enum())),
         NativeId::SetsDescribeRange | NativeId::RecordsWith | NativeId::ShapesFields => {
             Value::Nature(Nature::Record)

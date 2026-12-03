@@ -959,6 +959,33 @@ pub fn resolve_boot_intrinsic(
             ],
             &[],
         ),
+        "str.concat" => native_fn_pos(
+            NativeId::StrConcat,
+            153,
+            &[
+                ("left", Value::Nature(Nature::String)),
+                ("right", Value::Nature(Nature::String)),
+            ],
+            &["left", "right"],
+            &[],
+        ),
+        "str.from_chars" => native_fn_pos(
+            NativeId::StrFromChars,
+            154,
+            &[(
+                "chars",
+                Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(Nature::Char)))),
+            )],
+            &["chars"],
+            &[],
+        ),
+        "str.display" => native_fn_pos(
+            NativeId::StrDisplay,
+            155,
+            &[("value", u.clone())],
+            &["value"],
+            &[],
+        ),
         "seq.can_index" => native_fn_pos(
             NativeId::SeqCanIndex,
             75,
