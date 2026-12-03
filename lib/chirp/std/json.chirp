@@ -1,0 +1,137 @@
+// JSON decoding, encoding, and record field lookup.
+//
+// JSON values map to native Chirp values:
+//   null   -> `std/optional.nothing` (re-exported as `json.null`)
+//   bool   -> `bool`
+//   int    -> `int`
+//   string -> `string`
+//   array  -> `_seq`
+//   object -> `_record` (when all keys are valid Chirp record labels)
+
+let raw_json = _import("std/json.ffi.json", format="ffi");
+let { nothing } = _import("std/optional");
+let str = _import("std/string");
+let unicode = _import("std/unicode");
+
+let pub null = nothing;
+
+// Closed nominal error struct for JSON decoding and encoding failures.
+let pub JsonError = struct {
+    error: string,
+};
+
+// Decodes a JSON text value into a native Chirp value, or returns `JsonError`.
+let pub decode(pos source: string) {
+    let res = raw_json.decode(source, nothing);
+    match (res) {
+        has { value: _any } => res.value,
+        has { error: string } => JsonError(error=res.error),
+    }
+}
+
+// Looks up field `key` on a decoded JSON object record, returning `default`
+// (defaulting to `nothing`) if absent.
+let pub get(pos obj: _record, pos key: string, default = nothing) {
+    for (lbl in _record_labels(obj)) {
+        if (_label_name(lbl) == key) {
+            return _record_get(obj, lbl);
+        }
+    }
+    default
+}
+
+// Pure JSON string escaping and value encoding.
+let hex_digits = "0123456789abcdef";
+
+let hex4(n: u64): string {
+    let d3 = hex_digits[(n / 4096) % 16];
+    let d2 = hex_digits[(n / 256) % 16];
+    let d1 = hex_digits[(n / 16) % 16];
+    let d0 = hex_digits[n % 16];
+    str.from_chars([d3, d2, d1, d0])
+}
+
+let encode_string(pos s: string): string {
+    let mut out: string = "\"";
+    let n = str.len(s);
+    let mut i: u64 = 0;
+    while (i < n) {
+        let ch = s[i];
+        let cp = unicode.code_point(ch);
+        let piece = if (ch == '"') {
+            "\\\""
+        } else if (ch == '\\') {
+            "\\\\"
+        } else if (ch == '\n') {
+            "\\n"
+        } else if (ch == '\r') {
+            "\\r"
+        } else if (ch == '\t') {
+            "\\t"
+        } else if (cp < 32) {
+            str.concat("\\u", hex4(n=cp))
+        } else {
+            _str_slice(src=s, start=i, end=i + 1)
+        };
+        out = str.concat(out, piece);
+        i += 1;
+    }
+    str.concat(out, "\"")
+}
+
+// Iterative JSON encoder (avoids call-depth limits on deeply nested values).
+let Frame = enum { val, raw };
+let Task = struct { kind: Frame, data: _any };
+
+let pub encode(pos value: _any): string ∪ JsonError {
+    let mut stack: _seq_of(Task) = [Task(kind=Frame.val, data=value)];
+    let mut out: string = "";
+    while (_seq_len(stack) > 0) {
+        let last = _seq_len(stack) - 1;
+        let task = stack[last];
+        stack = _seq_slice(stack, start=0, end=last);
+        if (task.kind == Frame.raw) {
+            out = str.concat(out, task.data);
+            continue;
+        }
+        let v = task.data;
+        if (v == nothing) {
+            out = str.concat(out, "null");
+        } else if (v ∈ bool) {
+            out = str.concat(out, if (v) { "true" } else { "false" });
+        } else if (v ∈ int) {
+            out = str.concat(out, str.display(v));
+        } else if (v ∈ string) {
+            out = str.concat(out, encode_string(v));
+        } else if (v ∈ _seq) {
+            out = str.concat(out, "[");
+            stack = _seq_push(stack, Task(kind=Frame.raw, data="]"));
+            let mut i: u64 = _seq_len(v);
+            while (i > 0) {
+                i -= 1;
+                stack = _seq_push(stack, Task(kind=Frame.val, data=v[i]));
+                if (i > 0) {
+                    stack = _seq_push(stack, Task(kind=Frame.raw, data=","));
+                }
+            }
+        } else if (v ∈ _record) {
+            out = str.concat(out, "{");
+            stack = _seq_push(stack, Task(kind=Frame.raw, data="}"));
+            let labels = _record_labels(v);
+            let mut i: u64 = _seq_len(labels);
+            while (i > 0) {
+                i -= 1;
+                let lbl = labels[i];
+                let key_prefix = str.concat(encode_string(_label_name(lbl)), ":");
+                stack = _seq_push(stack, Task(kind=Frame.val, data=_record_get(v, lbl)));
+                stack = _seq_push(stack, Task(kind=Frame.raw, data=key_prefix));
+                if (i > 0) {
+                    stack = _seq_push(stack, Task(kind=Frame.raw, data=","));
+                }
+            }
+        } else {
+            return JsonError(error="value is not JSON-encodable");
+        }
+    }
+    out
+}

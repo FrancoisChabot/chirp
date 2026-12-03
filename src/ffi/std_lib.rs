@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::ffi::abi::{ChirpCtx, ChirpFfiFn, ChirpStatus, ChirpVal, CHIRP_VAL_INVALID};
+use crate::ffi::manifest::is_ordinary_chirp_ident;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -28,6 +29,7 @@ pub fn lookup_static_std_symbol(symbol: &str) -> Option<ChirpFfiFn> {
         "chirp_std_sys_env" => Some(chirp_std_sys_env),
         "chirp_std_sys_cwd" => Some(chirp_std_sys_cwd),
         "chirp_std_process_capture" => Some(chirp_std_process_capture),
+        "chirp_std_json_decode" => Some(chirp_std_json_decode),
         _ => None,
     }
 }
@@ -646,4 +648,111 @@ unsafe extern "C" fn chirp_std_process_capture(
     };
 
     finish_result(ctx, out, handle, "chirp_std_process_capture")
+}
+
+unsafe fn json_value_to_chirp(
+    ctx: *mut ChirpCtx,
+    val: &serde_json::Value,
+    null_val: ChirpVal,
+) -> Result<ChirpVal, String> {
+    match val {
+        serde_json::Value::Null => Ok(null_val),
+        serde_json::Value::Bool(b) => {
+            let h = ((*ctx).make_bool)(ctx, *b);
+            if h == CHIRP_VAL_INVALID {
+                Err("failed to construct bool".to_owned())
+            } else {
+                Ok(h)
+            }
+        }
+        serde_json::Value::Number(n) => {
+            let h = if let Some(i) = n.as_i64() {
+                ((*ctx).make_i64)(ctx, i)
+            } else if let Some(u) = n.as_u64() {
+                ((*ctx).make_u64)(ctx, u)
+            } else {
+                return Err(format!("floating-point JSON number `{n}` is not supported"));
+            };
+            if h == CHIRP_VAL_INVALID {
+                Err("failed to construct integer".to_owned())
+            } else {
+                Ok(h)
+            }
+        }
+        serde_json::Value::String(s) => {
+            let h = ((*ctx).make_string_utf8)(ctx, s.as_ptr(), s.len());
+            if h == CHIRP_VAL_INVALID {
+                Err("failed to construct string".to_owned())
+            } else {
+                Ok(h)
+            }
+        }
+        serde_json::Value::Array(items) => {
+            let mut handles = Vec::with_capacity(items.len());
+            for item in items {
+                handles.push(json_value_to_chirp(ctx, item, null_val)?);
+            }
+            let h = ((*ctx).make_seq)(ctx, handles.as_ptr(), handles.len());
+            if h == CHIRP_VAL_INVALID {
+                Err("failed to construct sequence".to_owned())
+            } else {
+                Ok(h)
+            }
+        }
+        serde_json::Value::Object(map) => {
+            let mut key_ptrs = Vec::with_capacity(map.len());
+            let mut key_lens = Vec::with_capacity(map.len());
+            let mut vals = Vec::with_capacity(map.len());
+            for (k, v) in map {
+                if !is_ordinary_chirp_ident(k) {
+                    return Err(format!(
+                        "JSON object key `{k}` is not a valid Chirp record label"
+                    ));
+                }
+                let vh = json_value_to_chirp(ctx, v, null_val)?;
+                key_ptrs.push(k.as_ptr());
+                key_lens.push(k.len());
+                vals.push(vh);
+            }
+            let h = ((*ctx).make_record)(
+                ctx,
+                key_ptrs.as_ptr(),
+                key_lens.as_ptr(),
+                vals.as_ptr(),
+                map.len(),
+            );
+            if h == CHIRP_VAL_INVALID {
+                Err("failed to construct record".to_owned())
+            } else {
+                Ok(h)
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn chirp_std_json_decode(
+    ctx: *mut ChirpCtx,
+    argc: usize,
+    argv: *const ChirpVal,
+    out: *mut ChirpVal,
+) -> ChirpStatus {
+    if argc != 2 || argv.is_null() || out.is_null() {
+        set_err(ctx, "chirp_std_json_decode expects 2 arguments");
+        return ChirpStatus::Error;
+    }
+    let args = std::slice::from_raw_parts(argv, 2);
+    let Some(source) = read_string_arg(ctx, args[0]) else {
+        set_err(ctx, "chirp_std_json_decode expects a UTF-8 JSON string");
+        return ChirpStatus::Error;
+    };
+    let null_val = args[1];
+
+    let handle = match serde_json::from_str::<serde_json::Value>(&source) {
+        Ok(parsed) => match json_value_to_chirp(ctx, &parsed, null_val) {
+            Ok(decoded) => make_record(ctx, &[("value", decoded)]),
+            Err(msg) => make_single_string_record(ctx, "error", &msg),
+        },
+        Err(err) => make_single_string_record(ctx, "error", &format!("{err}")),
+    };
+    finish_result(ctx, out, handle, "chirp_std_json_decode")
 }

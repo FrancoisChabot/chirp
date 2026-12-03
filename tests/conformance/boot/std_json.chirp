@@ -1,0 +1,40 @@
+let json = _import("std/json");
+let { nothing } = _import("std/optional");
+
+// Primitive decoding
+_expect(json.null == nothing);
+_expect(json.decode("null") == nothing);
+_expect(json.decode("true") == true);
+_expect(json.decode("false") == false);
+_expect(json.decode("42") == 42);
+_expect(json.decode("-7") == -7);
+_expect(json.decode("\"hello\\nworld\"") == "hello\nworld");
+
+// Array and object decoding
+_expect(json.decode("[1, \"two\", null, true]") == [1, "two", nothing, true]);
+let obj = json.decode("{\"event\":\"expectations\",\"expected_exit\":1,\"expected_warnings\":[\"W001\"]}");
+_expect(obj ∈ has { event: {"expectations"}, expected_exit: {1} });
+_expect(json.get(obj, "expected_exit") == 1);
+_expect(json.get(obj, "expected_warnings") == ["W001"]);
+_expect(json.get(obj, "expected_stdout") == nothing);
+_expect(json.get(obj, "expected_stdout", default="fallback") == "fallback");
+
+// Error handling
+let bad_syntax = json.decode("{invalid");
+_expect(bad_syntax ∈ json.JsonError);
+
+let bad_float = json.decode("3.14");
+_expect(bad_float ∈ json.JsonError);
+
+let bad_key = json.decode("{\"not-an-ident\": 1}");
+_expect(bad_key ∈ json.JsonError);
+
+// Encoding round-trip
+_expect(json.encode(nothing) == "null");
+_expect(json.encode(true) == "true");
+_expect(json.encode(123) == "123");
+_expect(json.encode("a\"b\nc") == "\"a\\\"b\\nc\"");
+_expect(json.encode([1, "x", nothing]) == "[1,\"x\",null]");
+let roundtrip = json.encode({ a = 1, b = [true, "hi"] });
+_expect(roundtrip ∈ string);
+_expect(json.decode(roundtrip) == { a = 1, b = [true, "hi"] });

@@ -1,0 +1,24 @@
+{
+  "schema": "chirp-ffi/v1",
+  "abi": "chirp",
+  "mode": "hybrid",
+  "library": {
+    "name": "chirp_std",
+    "linux": "libchirp_std.so",
+    "macos": "libchirp_std.dylib",
+    "windows": "chirp_std.dll"
+  },
+  "symbols": [
+    {
+      "name": "decode",
+      "symbol": "chirp_std_json_decode",
+      "params": [
+        { "name": "source", "constraint": "string" },
+        { "name": "null_val", "constraint": "any" }
+      ],
+      "result": "record",
+      "pure": true,
+      "terminating": true
+    }
+  ]
+}
