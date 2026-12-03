@@ -1,0 +1,3 @@
+// Excluding a foreign trait on a foreign nature requires ownership.
+let m = _import("./fixtures/authority_trait");
+_exclude(trait=m.T, on=string);

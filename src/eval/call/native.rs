@@ -232,9 +232,7 @@ pub(super) fn invoke_native(
             let Some(Value::String(s)) = rec.0.get("src") else {
                 return Err(eval.trap_error("expected `string` argument for `str.len`", span));
             };
-            let len = crate::model::bigint::ChirpInt::from_bigint(
-                crate::model::bigint::BigInt::from_u64(s.len() as u64),
-            );
+            let len = crate::model::bigint::ChirpInt::from_u64(s.len() as u64);
             Ok(Completion::Value(Value::Int(len)))
         }
 

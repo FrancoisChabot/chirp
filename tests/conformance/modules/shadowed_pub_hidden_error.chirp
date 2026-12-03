@@ -1,0 +1,3 @@
+// A private binding shadowing an earlier `pub` binding hides it from exports.
+let h = _import("./fixtures/lexical_helper");
+h.hidden;

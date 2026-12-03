@@ -1,0 +1,29 @@
+// Transient predicate evaluation rules: inline predicates, untyped helpers, local lets,
+// and sealed helper parameters.
+let T = _make_trait(fn(Self: _nature) => struct { v: int });
+let D = ~T;
+
+let inline_shape = has { x: D | x != 0 };
+_expect({x = 42} ∈ inline_shape);
+
+let non_zero(pos x) => x != 0;
+let ok_shape = has { x: D | non_zero(x) };
+_expect({x = 42} ∈ ok_shape);
+
+// Local let inside inline shape predicate is transient.
+let local_shape = has { x: D | do { let y: D = x; y != 0 } };
+_expect({x = 42} ∈ local_shape);
+
+// Extracted helper repeating D on its parameter succeeds once T is sealed.
+let non_zero_d(pos x: D) => x != 0;
+let sealed_shape = has { x: D | non_zero_d(x) };
+_seal_trait(T);
+_expect({x = 42} ∈ sealed_shape);
+
+// Fresh interface resolution depending on open-trait absence succeeds once T is sealed.
+let U = _make_trait(fn(Self: _nature)
+    if (_implements(trait=T, on=Self)) { struct { a: int } }
+    else { struct { b: int } }
+);
+let s = _interface_of(U)(int)(b = 9);
+_expect(s.b == 9);

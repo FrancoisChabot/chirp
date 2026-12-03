@@ -1,0 +1,2 @@
+// `_nature` takes `of` strictly by name, not positionally.
+_nature(42);

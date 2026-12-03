@@ -1,0 +1,5 @@
+let T = trait(Self) { ordinary: _Callable };
+impl T for int {
+    ordinary(pos first: int, pos second: int = 0) => first + second,
+}
+T.ordinary(true);

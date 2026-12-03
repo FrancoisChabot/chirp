@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 
 use chirp::{CapturedIo, Engine, EngineConfig, TrapKind};
-use common::{expect_error, expect_panic, run_ok, run_stdout, run_with_config};
+use common::run_with_config;
 
 #[test]
 fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
@@ -41,45 +41,6 @@ fn russells_paradox_terminates_in_belongs_range_and_traps_safely_on_probe() {
     let trap = probe_res.expect_err("calling probe() must trap cleanly on recursion limit");
     assert_eq!(trap.kind, TrapKind::Error);
     assert!(trap.message.contains("depth"));
-}
-
-#[test]
-fn error_vs_panic_matrix() {
-    // Panics
-    expect_panic("_promise(false);");
-    expect_panic("_promise(1 == 2);");
-
-    // Errors
-    expect_error("1 / 0;");
-    expect_error("1 % 0;");
-    expect_error("if (1) { 2 } else { 3 };");
-    expect_error("while (1) { break; }");
-    expect_error("!1;");
-    expect_error("1 && true;");
-    expect_error("true && 1;");
-    expect_error("false || 1;");
-    expect_error("1 || false;");
-    run_ok("let a: bool = true || 1; let b: bool = false && 1;");
-    expect_error("1 ∈ 2;");
-    expect_error("1 ∉ 2;");
-    expect_error("3 < 'a';");
-    expect_error(r#""a" + "b";"#);
-    expect_error(r#""a" - "b";"#);
-    expect_error("int ⊆ int;");
-    expect_error("int ⊂ int;");
-    expect_error("~1;");
-    expect_error("int ∪ 1;");
-    expect_error("int ∩ 1;");
-    expect_error("int \\ 1;");
-    expect_error("let x: 1 = 1;");
-    expect_error("let x: u8 = 256;");
-    expect_error("let mut x: u8 = 1; x = 300;");
-    expect_error("let x = 1; x = 2;");
-    expect_error("_promise(0);");
-    expect_error("match (10) { {1} => 1, {2} => 2 };");
-    expect_error("let f() => do {}; let v = f();");
-    expect_error("break;");
-    expect_error("continue;");
 }
 
 #[test]
@@ -209,13 +170,6 @@ fn cli_end_to_end_exit_codes_and_io() {
     assert!(ast_out.status.success());
 
     let _ = fs::remove_file(&tmp);
-
-    // Quick sanity check on run_ok / run_stdout in conformance
-    run_ok("let a: u16 = 65535;");
-    assert_eq!(
-        run_stdout(r#"let io = _import("std/io"); io.print('z' ∈ ('a'..='z'));"#),
-        "true\n"
-    );
 }
 
 #[test]
@@ -298,51 +252,6 @@ fn cli_fmt_subcommand() {
 
     let _ = fs::remove_file(&tmp);
     let _ = fs::remove_file(&bad_tmp);
-}
-
-#[test]
-fn branch_refinement_and_open_trait_short_circuit_stability() {
-    let out = run_stdout(
-        r#"
-        let io = _import("std/io");
-        // Ordering conjunction refinement (`val >= 0 && val <= 255` narrows `int` to `u8`)
-        let clamp_u8(val: int) if (val >= 0 && val <= 255) { val } else { 0 }
-        io.print(clamp_u8 ∈ (val: int) -> u8);
-
-        // `∉` true-branch and false-branch refinements
-        let non_zero(x: u8) if (x ∉ {0}) { x } else { 1 }
-        io.print(non_zero ∈ (x: u8) -> (1..=255));
-
-        // `||` false-branch refinement (`!(x == 0 || x == 1)` narrows `0..=2` to `{2}`)
-        let collapse_low(x: 0..=2) if (x == 0 || x == 1) { 10 } else { x }
-        io.print(collapse_low ∈ (x: 0..=2) -> {2, 10});
-
-        // Short-circuit `||` discards open-trait absence from a false left operand
-        // when the right operand holds permanently!
-        let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
-        let Stable = struct {
-            x: int | (x ∈ OpenT) || (x ∈ u8)
-        };
-        let s = Stable(x = 42);
-        io.print(s.x);
-
-        // Sameness sets (`==b` / `!=b`) are registry-stable even when the bound is an open trait
-        let kept: !=OpenT = 42;
-        io.print(kept);
-        "#,
-    );
-    assert_eq!(out, "true\ntrue\ntrue\n42\n42\n");
-
-    // Relying on `x ∉ OpenT` for a persistent struct construction still traps while `OpenT` is open!
-    expect_error(
-        r#"
-        let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
-        let Unstable = struct {
-            x: int | x ∉ OpenT
-        };
-        Unstable(x = 42);
-        "#,
-    );
 }
 
 /// Returns the first working Python 3 interpreter, or `None` to let callers skip.

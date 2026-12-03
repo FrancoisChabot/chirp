@@ -1,0 +1,3 @@
+// Left-to-right evaluation means an erroring LHS traps even if RHS is `_any`.
+let bad = { x: int | 1 / x == 0 };
+0 ∈ (bad ∪ _any);

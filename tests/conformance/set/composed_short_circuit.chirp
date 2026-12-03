@@ -1,0 +1,4 @@
+// Composed sets evaluate left-to-right and short-circuit on decided membership.
+let bad = { x: int | 1 / x == 0 };
+_expect(0 ∈ (_any ∪ bad));
+_expect(!(0 ∈ ({1} ∩ bad)));

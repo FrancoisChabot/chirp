@@ -1,246 +1,143 @@
 use std::cell::RefCell;
-use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::rc::Rc;
 
-use chirp::diag::json_quote;
 use chirp::syntax::{ast, format_text, lex, parse, ModuleId};
-use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, Span, StdIo, TrapKind};
+use chirp::{Engine, EngineConfig, Expectations, RunPhase, SourceMap, StdIo, TrapKind};
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand};
 
+mod run_report;
 mod test_cmd;
+
+use run_report::{write_run_report, ReportDiagnostic};
 
 const LLM_GUIDE: &str = include_str!("../docs/llm_guide.md");
 
-struct CliArgs {
-    file: Option<PathBuf>,
+#[derive(Debug, Parser)]
+#[command(
+    name = "chirp",
+    version,
+    about = "Dynamic Chirp interpreter",
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
+    /// Execute inline Chirp source
+    #[arg(short = 'e', long = "eval", value_name = "CODE", conflicts_with = "file")]
     eval_expr: Option<String>,
-    dump_tokens: bool,
-    dump_ast: bool,
-    no_boot: bool,
-    boot_dir: Option<PathBuf>,
-    lib_dir: Option<PathBuf>,
-    proof_budget: Option<usize>,
-    max_depth: Option<usize>,
+
+    /// Enable test harness directives (`_expect*`, `_inject_stdin`, `_replace_args`)
+    #[arg(long)]
     test: bool,
+
+    /// Write JSONL run report (`chirp-run-report/v4`) to <PATH>
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["dump_tokens", "dump_ast"]
+    )]
     run_report: Option<PathBuf>,
+
+    /// Print lexed token stream and exit
+    #[arg(long = "tokens")]
+    dump_tokens: bool,
+
+    /// Print parsed AST and exit
+    #[arg(long = "ast-dump")]
+    dump_ast: bool,
+
+    /// Skip loading bootstrap files
+    #[arg(long)]
+    no_boot: bool,
+
+    /// Override bootstrap directory (or CHIRP_BOOT_DIR)
+    #[arg(long, value_name = "PATH")]
+    boot_dir: Option<PathBuf>,
+
+    /// Override stdlib/library root (or CHIRP_LIB_DIR)
+    #[arg(long, value_name = "PATH")]
+    lib_dir: Option<PathBuf>,
+
+    /// Set optional proof budget
+    #[arg(long, value_name = "N")]
+    proof_budget: Option<usize>,
+
+    /// Set maximum call depth
+    #[arg(long, value_name = "N")]
+    max_depth: Option<usize>,
+
+    /// Print condensed LLM reference manual and exit
+    #[arg(long)]
+    llm_man: bool,
+
+    /// Chirp source file to execute
+    #[arg(value_name = "FILE")]
+    file: Option<PathBuf>,
+
+    /// Script arguments passed after `--`
+    #[arg(last = true, value_name = "ARG")]
     script_args: Vec<String>,
 }
 
-fn parse_args() -> Result<CliArgs, String> {
-    let mut args = env::args().skip(1);
-    let mut out = CliArgs {
-        file: None,
-        eval_expr: None,
-        dump_tokens: false,
-        dump_ast: false,
-        no_boot: false,
-        boot_dir: None,
-        lib_dir: None,
-        proof_budget: None,
-        max_depth: None,
-        test: false,
-        run_report: None,
-        script_args: Vec::new(),
-    };
-
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--" => {
-                out.script_args.extend(args);
-                break;
-            }
-            "-h" | "--help" => {
-                print_usage();
-                process::exit(0);
-            }
-            "-V" | "--version" => {
-                println!("chirp {}", env!("CARGO_PKG_VERSION"));
-                process::exit(0);
-            }
-            "--llm-man" => {
-                print!("{LLM_GUIDE}");
-                process::exit(0);
-            }
-            "--tokens" => out.dump_tokens = true,
-            "--ast-dump" => out.dump_ast = true,
-            "--no-boot" => out.no_boot = true,
-            "--test" => out.test = true,
-            "--run-report" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --run-report".to_string())?;
-                out.run_report = Some(PathBuf::from(val));
-            }
-
-            "-e" | "--eval" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| format!("missing argument for {arg}"))?;
-                out.eval_expr = Some(val);
-            }
-
-            "--boot-dir" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
-                out.boot_dir = Some(PathBuf::from(val));
-            }
-
-            "--lib-dir" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --lib-dir".to_string())?;
-                out.lib_dir = Some(PathBuf::from(val));
-            }
-
-            "--proof-budget" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --proof-budget".to_string())?;
-                let parsed = val
-                    .parse::<usize>()
-                    .map_err(|_| format!("invalid --proof-budget value: {val}"))?;
-                out.proof_budget = Some(parsed);
-            }
-
-            "--max-depth" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --max-depth".to_string())?;
-                let parsed = val
-                    .parse::<usize>()
-                    .map_err(|_| format!("invalid --max-depth value: {val}"))?;
-                out.max_depth = Some(parsed);
-            }
-
-            _ if arg.starts_with('-') => {
-                return Err(format!("unknown option: {arg}"));
-            }
-            _ => {
-                if out.file.is_some() {
-                    return Err(format!("unexpected extra positional argument: {arg}"));
-                }
-                out.file = Some(PathBuf::from(arg));
-            }
-        }
-    }
-
-    if out.file.is_none() && out.eval_expr.is_none() {
-        return Err("expected a Chirp source file or -e <code>".to_string());
-    }
-    if out.file.is_some() && out.eval_expr.is_some() {
-        return Err("cannot specify both a file and -e <code>".to_string());
-    }
-    if out.run_report.is_some() && (out.dump_tokens || out.dump_ast) {
-        return Err("cannot combine --run-report with --tokens or --ast-dump".to_string());
-    }
-
-    Ok(out)
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Canonicalize transient `_`-prefixed ASCII operators to Unicode
+    Fmt(FmtArgs),
+    /// Run self-contained `.chirp` test files
+    Test(test_cmd::TestArgs),
 }
 
-fn print_usage() {
-    eprintln!(
-        "Usage: chirp [OPTIONS] <file> [-- <arg>...]\n\
-         \x20      chirp [OPTIONS] -e <code> [-- <arg>...]\n\
-         \x20      chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
-         \x20      chirp test [OPTIONS] [<path>...]\n\
-         \n\
-         Options:\n\
-         \x20 -e, --eval <code>      Execute inline Chirp source\n\
-         \x20 --test                 Enable test harness directives (`_expect*`, `_inject_stdin`, `_replace_args`)\n\
-         \x20 --run-report <path>    Write JSONL run report (`chirp-run-report/v4`) to <path>\n\
-         \x20 --tokens               Print lexed token stream and exit\n\
-         \x20 --ast-dump             Print parsed AST and exit\n\
-         \x20 --no-boot              Skip loading bootstrap files\n\
-         \x20 --boot-dir <path>      Override bootstrap directory (or CHIRP_BOOT_DIR)\n\
-         \x20 --lib-dir <path>       Override stdlib/library root (or CHIRP_LIB_DIR)\n\
-         \x20 --proof-budget <n>     Set optional proof budget\n\
-         \x20 --max-depth <n>        Set maximum call depth\n\
-         \x20 --llm-man              Print condensed LLM reference manual and exit\n\
-         \x20 -V, --version          Print version and exit\n\
-         \x20 -h, --help             Show this help message"
-    );
-}
-
-fn print_fmt_usage() {
-    eprintln!(
-        "Usage: chirp fmt [OPTIONS] <file>... | - | -e <code>\n\
-         \n\
-         Canonicalize transient `_`-prefixed ASCII operators to Unicode.\n\
-         \n\
-         Options:\n\
-         \x20 --check                Check if inputs are already canonical without modifying files\n\
-         \x20 -e, --eval <code>      Format inline Chirp source to stdout\n\
-         \x20 -                      Read Chirp source from stdin and write to stdout\n\
-         \x20 -h, --help             Show this help message"
-    );
-}
-
+#[derive(Debug, Args)]
 struct FmtArgs {
+    /// Check if inputs are already canonical without modifying files
+    #[arg(long)]
     check: bool,
+
+    /// Format inline Chirp source to stdout
+    #[arg(short = 'e', long = "eval", value_name = "CODE")]
     eval_expr: Option<String>,
-    stdin: bool,
+
+    /// Chirp source files to format, or `-` to read from stdin
+    #[arg(value_name = "FILE")]
     files: Vec<PathBuf>,
 }
 
-fn parse_fmt_args(args: impl Iterator<Item = String>) -> Result<FmtArgs, String> {
-    let mut args = args.peekable();
-    let mut out = FmtArgs {
-        check: false,
-        eval_expr: None,
-        stdin: false,
-        files: Vec::new(),
-    };
+fn run_fmt(cli: FmtArgs) {
+    let has_stdin = cli.files.iter().any(|p| p == Path::new("-"));
+    let real_files: Vec<PathBuf> = cli
+        .files
+        .into_iter()
+        .filter(|p| p != Path::new("-"))
+        .collect();
 
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                print_fmt_usage();
-                process::exit(0);
-            }
-            "--check" => out.check = true,
-            "-e" | "--eval" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| format!("missing argument for {arg}"))?;
-                out.eval_expr = Some(val);
-            }
-
-            "-" => out.stdin = true,
-            _ if arg.starts_with('-') => {
-                return Err(format!("unknown option for fmt: {arg}"));
-            }
-            _ => out.files.push(PathBuf::from(arg)),
-        }
-    }
-
-    let source_modes = usize::from(out.eval_expr.is_some())
-        + usize::from(out.stdin)
-        + usize::from(!out.files.is_empty());
+    let source_modes = usize::from(cli.eval_expr.is_some())
+        + usize::from(has_stdin)
+        + usize::from(!real_files.is_empty());
     if source_modes == 0 {
-        return Err("expected <file>..., `-`, or -e <code>".to_string());
+        Cli::command()
+            .error(
+                ErrorKind::MissingRequiredArgument,
+                "expected <file>..., `-`, or -e <code>",
+            )
+            .exit();
     }
     if source_modes > 1 {
-        return Err("cannot combine <file>..., `-`, and -e <code>".to_string());
+        Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "cannot combine <file>..., `-`, and -e <code>",
+            )
+            .exit();
     }
 
-    Ok(out)
-}
-
-fn run_fmt(args: impl Iterator<Item = String>) {
-    let cli = match parse_fmt_args(args) {
-        Ok(c) => c,
-        Err(msg) => {
-            eprintln!("error: {msg}");
-            print_fmt_usage();
-            process::exit(2);
-        }
-    };
-
-    if cli.eval_expr.is_some() || cli.stdin {
+    if cli.eval_expr.is_some() || has_stdin {
         let (name, src) = if let Some(code) = cli.eval_expr {
             ("<eval>".to_string(), code)
         } else {
@@ -280,7 +177,7 @@ fn run_fmt(args: impl Iterator<Item = String>) {
     let mut has_error = false;
     let mut needs_format = false;
 
-    for path in &cli.files {
+    for path in &real_files {
         let src = match fs::read_to_string(path) {
             Ok(s) => s,
             Err(e) => {
@@ -318,123 +215,30 @@ fn run_fmt(args: impl Iterator<Item = String>) {
     }
 }
 
-struct ReportDiagnostic {
-    phase: &'static str,
-    kind: String,
-    code: Option<String>,
-    message: String,
-    file: String,
-    span: Option<Span>,
-}
-
-fn format_report_span(span: Option<Span>, sources: Option<&SourceMap>) -> String {
-    let (Some(sp), Some(sm)) = (span, sources) else {
-        return "null".to_string();
-    };
-    let Some(file) = sm.get(sp.file) else {
-        return "null".to_string();
-    };
-    let (start_line, start_col) = file.line_col(sp.start);
-    let (end_line, end_col) = file.line_col(sp.end);
-    format!(
-        "{{\"start\": {{\"line\": {start_line}, \"column\": {start_col}}}, \"end\": {{\"line\": {end_line}, \"column\": {end_col}}}}}"
-    )
-}
-
-fn write_run_report(
-    report_path: &Path,
-    diagnostics: &[ReportDiagnostic],
-    sources: Option<&SourceMap>,
-    expectations: &Expectations,
-    outcome: &str,
-) -> Result<(), String> {
-    let mut f = fs::File::create(report_path)
-        .map_err(|e| format!("could not write run report {}: {e}", report_path.display()))?;
-
-    let mut buf = String::new();
-    buf.push_str("{\"schema\": \"chirp-run-report/v4\"}\n");
-    for d in diagnostics {
-        let code_json = d
-            .code
-            .as_deref()
-            .map(json_quote)
-            .unwrap_or_else(|| "null".to_string());
-        let span_json = format_report_span(d.span, sources);
-        buf.push_str(&format!(
-            "{{\"event\": \"diagnostic\", \"phase\": {}, \"kind\": {}, \"code\": {code_json}, \"message\": {}, \"file\": {}, \"span\": {span_json}}}\n",
-            json_quote(d.phase),
-            json_quote(&d.kind),
-            json_quote(&d.message),
-            json_quote(&d.file),
-        ));
-    }
-
-    let exp_stdout = expectations
-        .expected_stdout
-        .as_deref()
-        .map(json_quote)
-        .unwrap_or_else(|| "null".to_string());
-    let exp_stderr = expectations
-        .expected_stderr
-        .as_deref()
-        .map(json_quote)
-        .unwrap_or_else(|| "null".to_string());
-    let exp_exit = expectations
-        .expected_exit
-        .map(|c| c.to_string())
-        .unwrap_or_else(|| "null".to_string());
-    let exp_xfail = if expectations.expect_test_failure {
-        "true"
-    } else {
-        "false"
-    };
-    let exp_warnings = expectations
-        .expected_warnings
-        .iter()
-        .map(|w| json_quote(w))
-        .collect::<Vec<_>>()
-        .join(", ");
-    buf.push_str(&format!(
-        "{{\"event\": \"expectations\", \"expected_stdout\": {exp_stdout}, \"expected_stderr\": {exp_stderr}, \"expected_exit\": {exp_exit}, \"expect_test_failure\": {exp_xfail}, \"expected_warnings\": [{exp_warnings}]}}\n"
-    ));
-    buf.push_str(&format!(
-        "{{\"event\": \"expectation_checks\", \"count\": {}}}\n",
-        expectations.expectation_checks
-    ));
-    buf.push_str(&format!(
-        "{{\"event\": \"outcome\", \"outcome\": {}}}\n",
-        json_quote(outcome)
-    ));
-
-    f.write_all(buf.as_bytes()).map_err(|e| {
-        format!(
-            "failed while writing run report {}: {e}",
-            report_path.display()
-        )
-    })
-}
-
 fn main() {
-    match env::args().nth(1).as_deref() {
-        Some("fmt") => {
-            run_fmt(env::args().skip(2));
-            return;
+    let cli = Cli::parse();
+
+    if let Some(cmd) = cli.command {
+        match cmd {
+            Commands::Fmt(fmt_args) => run_fmt(fmt_args),
+            Commands::Test(test_args) => test_cmd::run_test_cmd(test_args),
         }
-        Some("test") => {
-            test_cmd::run_test_cmd(env::args().skip(2));
-            return;
-        }
-        _ => {}
+        return;
     }
 
-    let cli = match parse_args() {
-        Ok(c) => c,
-        Err(msg) => {
-            eprintln!("error: {msg}");
-            print_usage();
-            process::exit(2);
-        }
-    };
+    if cli.llm_man {
+        print!("{LLM_GUIDE}");
+        return;
+    }
+
+    if cli.file.is_none() && cli.eval_expr.is_none() {
+        Cli::command()
+            .error(
+                ErrorKind::MissingRequiredArgument,
+                "expected a Chirp source file or -e <code>",
+            )
+            .exit();
+    }
 
     if cli.dump_tokens || cli.dump_ast {
         let (name, src) = if let Some(code) = cli.eval_expr {

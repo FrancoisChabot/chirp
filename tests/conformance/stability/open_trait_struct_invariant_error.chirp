@@ -1,0 +1,6 @@
+// Relying on `x ∉ OpenT` for a persistent struct construction traps while `OpenT` is open.
+let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
+let Unstable = struct {
+    x: int | x ∉ OpenT
+};
+Unstable(x = 42);

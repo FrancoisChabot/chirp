@@ -1,0 +1,7 @@
+// `_import` resolves relative paths using its lexical call site.
+let h = _import("./fixtures/lexical_helper");
+_expect(h.open().n == 11);
+// Passing `_import` out as a value resolves relative to the caller's lexical site.
+_expect(h.load("./fixtures/lexical_local").n == 11);
+let n = 1;
+_expect(n + h.n == 8);

@@ -1,0 +1,5 @@
+let T = trait(Self) { named: _Callable };
+impl T for int {
+    named(n: int) => n,
+}
+T.named(1);

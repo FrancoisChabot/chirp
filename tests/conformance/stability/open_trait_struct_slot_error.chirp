@@ -1,0 +1,4 @@
+// Struct construction with `~T` slot while `T` is open traps with error.
+let T = _make_trait(fn(Self: _nature) => struct { v: int });
+let box_s = struct { x: ~T };
+box_s(x = 42);

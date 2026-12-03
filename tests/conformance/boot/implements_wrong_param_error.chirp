@@ -1,0 +1,2 @@
+// `_implements` uses `on`, not `nature`.
+_implements(trait=_Set, nature=int);

@@ -1,0 +1,23 @@
+// Positive disjoint-natures warnings for distinct enums, branch-refined bindings, and label sets.
+_expect_warning("disjoint-natures");
+let colors = enum { red, green };
+let signals = enum { red, green };
+_expect((colors.red == signals.red) == false);
+
+_expect_warning("disjoint-natures");
+let check(a, b) => if (a ∈ int && b ∈ string) {
+    a == b
+} else {
+    a == b
+};
+_expect(check(a=1, b="x") == false);
+
+// `tok.kind == .Eof` warns; `tok.kind ∈ .Eof` does not warn.
+_expect_warning("disjoint-natures");
+let TokenKind = enum { Ident, Eof };
+let Token = struct { kind: TokenKind };
+let is_eof_ok(tok: Token) => tok.kind ∈ .Eof;
+let is_eof_bug(tok: Token) => tok.kind == .Eof;
+let t = Token(kind = TokenKind.Eof);
+_expect(is_eof_ok(tok=t) == true);
+_expect(is_eof_bug(tok=t) == false);

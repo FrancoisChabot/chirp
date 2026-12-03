@@ -141,29 +141,6 @@ impl fmt::Display for TrapKind {
     }
 }
 
-/// Escapes a UTF-8 string as an RFC 8259 JSON string literal (including surrounding quotes).
-pub fn json_quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// A call-stack entry captured when a trap is raised.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StackFrame {

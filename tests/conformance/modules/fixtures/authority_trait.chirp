@@ -1,0 +1,3 @@
+let pub T = trait(Self) {};
+impl T for int {}
+let pub installed = _implements(trait=T, on=int);

@@ -1,0 +1,14 @@
+// Impure `add` is rejected by `_Add` interface constraint.
+let io = _import("std/io");
+let Boxed = struct { v: int };
+_implement(
+    trait=_Add,
+    on=Boxed,
+    impl=_interface_of(_Add)(Boxed)(
+        rhs_domain = int,
+        add = fn(self: Boxed, rhs: int) => do {
+            io.print(rhs);
+            Boxed(v = self.v + rhs)
+        },
+    )
+);

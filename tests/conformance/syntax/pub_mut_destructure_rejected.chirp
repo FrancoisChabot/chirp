@@ -1,0 +1,1 @@
+let pub {a = mut n: int} = {a=1};

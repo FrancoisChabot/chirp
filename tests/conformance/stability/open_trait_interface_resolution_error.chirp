@@ -1,0 +1,7 @@
+// Fresh interface resolution depending on open-trait absence traps until sealed.
+let T = _make_trait(fn(Self: _nature) => struct { v: int });
+let U = _make_trait(fn(Self: _nature)
+    if (_implements(trait=T, on=Self)) { struct { a: int } }
+    else { struct { b: int } }
+);
+_interface_of(U)(int);

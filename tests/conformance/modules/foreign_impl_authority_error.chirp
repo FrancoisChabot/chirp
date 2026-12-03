@@ -1,0 +1,4 @@
+// Implementing a foreign trait on a foreign nature requires ownership.
+let m = _import("./fixtures/authority_trait");
+let dep = _import("./fixtures/authority_dep");
+impl m.T for dep.N {}

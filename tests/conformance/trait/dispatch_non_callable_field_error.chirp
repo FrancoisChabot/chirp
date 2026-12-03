@@ -1,0 +1,5 @@
+let T = trait(Self) { data: int };
+impl T for int {
+    data = 7,
+}
+T.data(1);

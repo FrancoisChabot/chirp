@@ -1,0 +1,11 @@
+// Impure `index` is rejected by `_Indexable` interface constraint.
+let io = _import("std/io");
+let Box = struct { val: int };
+_implement(
+    trait=_Indexable,
+    on=Box,
+    impl=_interface_of(_Indexable)(Box)(
+        can_index = fn(self: Box, index) => index == 0,
+        index = fn(self: Box, index) => do { io.print(index); self.val },
+    )
+);

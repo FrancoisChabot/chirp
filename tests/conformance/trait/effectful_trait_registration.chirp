@@ -1,0 +1,9 @@
+// Effectful callable registers its result's nature on open trait T before returning.
+let T = _make_trait(fn(Self: _nature) => struct { id: int });
+let t_int = _interface_of(T)(int);
+let eff() => do {
+    _implement(trait=T, on=int, impl=t_int(id = 1));
+    42
+};
+_expect(!_is_pure(eff));
+_expect(eff ∈ () -> T);

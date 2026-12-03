@@ -1,0 +1,11 @@
+// Impure `deref` is rejected by `_Dereferenceable` interface constraint.
+let io = _import("std/io");
+let Box = struct { val: int };
+_implement(
+    trait=_Dereferenceable,
+    on=Box,
+    impl=_interface_of(_Dereferenceable)(Box)(
+        can_deref = fn(self: Box) => true,
+        deref = fn(self: Box) => do { io.print(self.val); self.val },
+    )
+);

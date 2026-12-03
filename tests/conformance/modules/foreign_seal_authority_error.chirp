@@ -1,0 +1,2 @@
+// Sealing a foreign trait from a non-entry module is forbidden.
+_import("./fixtures/authority_foreign_seal");

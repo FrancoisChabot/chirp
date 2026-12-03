@@ -1,0 +1,58 @@
+// Negative cases that must NOT emit `disjoint-natures` warnings.
+
+// 1. Same nature
+let same_val = 1 == 2;
+_expect(same_val == false);
+
+// 2. Call-site specialization
+let equal(a, b) => a == b;
+_expect(equal(a=1, b="hello") == false);
+
+let accepts(v, S: _Set) => v ∈ S;
+_expect(accepts(v=1, S={"ready", "done"}) == false);
+
+// 3. Invocation-specific captures
+let make_cmp(pos a) => fn(pos b) => a == b;
+let f = make_cmp(1);
+_expect(f("hello") == false);
+
+// 4. Open trait's current lack of an implementation
+let OpenT = _make_trait(fn(Self: _nature) => struct {});
+let open_eq(x: OpenT) => x == 1;
+let open_in(n: int) => n ∈ OpenT;
+_expect(open_in(n=1) == false);
+
+// 5. Unreachable comparisons
+if (false) {
+    let dead1 = 1 == "hello";
+}
+if (true) {
+    1;
+} else {
+    let dead2 = 1 == "hello";
+}
+let dead_abort(abort: () -> {}) {
+    let x = abort();
+    x == "hello";
+}
+let dead_abort_expr(abort: () -> {}) => abort() == "hello";
+let dead_empty_param(x: int ∩ string) => x == "hello";
+
+// 6. Right operand that may yield a non-set
+let non_set_rhs(x: int, s) => x ∈ s;
+let maybe_non_set(x: int, b: bool) => x ∈ (if (b) { {"a"} } else { 42 });
+_expect(non_set_rhs(x=1, s=int) == true);
+_expect(maybe_non_set(x=1, b=true) == false);
+
+// 7. Refinement invalidated by reassignment before comparison
+let mut x: int ∪ string = 1;
+if (x ∈ int) {
+    x = "now";
+    _expect((x == "now") == true);
+}
+
+// 8. Refinement invalidated within `lhs` before `rhs`
+let mut y: int ∪ string = 1;
+if (y ∈ int) {
+    _expect(((do { y = "now"; "now" }) == y) == true);
+}

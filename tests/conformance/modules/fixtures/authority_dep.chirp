@@ -1,0 +1,3 @@
+let pub N = struct {};
+let pub allow(pos tr) => _implement(trait=tr, on=N, impl=_interface_of(tr)(N)());
+let pub register = _implement;

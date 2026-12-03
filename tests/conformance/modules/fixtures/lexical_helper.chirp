@@ -1,0 +1,5 @@
+let pub final n = 7;
+let pub hidden = 0;
+let hidden = 1;
+let pub open() => _invoke(self=_import, params={key="./lexical_local", format="chirp"});
+let pub load = _import;

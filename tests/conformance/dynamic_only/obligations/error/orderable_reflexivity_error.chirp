@@ -1,0 +1,11 @@
+// `_Orderable.le` reflexivity obligation contradiction traps in Dynamic Chirp.
+let BadOrd = struct { v: int };
+_implement(
+    trait=_Orderable,
+    on=BadOrd,
+    impl=_interface_of(_Orderable)(BadOrd)(
+        le = fn(left: BadOrd, right: BadOrd) => left.v < right.v,
+    )
+);
+let a = BadOrd(v = 1);
+a <= a;

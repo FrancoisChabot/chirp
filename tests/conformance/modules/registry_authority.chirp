@@ -1,0 +1,8 @@
+// Trait/nature ownership authority: nature owner may implement foreign trait,
+// and the entry module may seal a foreign trait.
+let m = _import("./fixtures/authority_trait");
+let dep = _import("./fixtures/authority_dep");
+_expect(m.installed);
+dep.allow(m.T);
+_expect(_implements(trait=m.T, on=dep.N));
+_seal_trait(m.T);

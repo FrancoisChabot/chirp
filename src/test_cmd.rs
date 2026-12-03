@@ -1,80 +1,32 @@
-use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
-const EXPECTED_REPORT_SCHEMA: &str = "chirp-run-report/v4";
+use clap::Args;
 
-struct TestArgs {
-    filter: Option<String>,
-    boot_dir: Option<PathBuf>,
-    lib_dir: Option<PathBuf>,
-    paths: Vec<PathBuf>,
-}
+use crate::run_report::parse_run_report;
 
-fn print_test_usage() {
-    eprintln!(
-        "Usage: chirp test [OPTIONS] [<path>...]\n\
-         \n\
-         Run self-contained `.chirp` test files using `--test --run-report`.\n\
-         Defaults to discovering `.chirp` files under the current directory.\n\
-         \n\
-         Options:\n\
-         \x20 --filter <substr>      Filter discovered tests by path substring\n\
-         \x20 --boot-dir <path>      Override bootstrap directory (or CHIRP_BOOT_DIR)\n\
-         \x20 --lib-dir <path>       Override stdlib/library root (or CHIRP_LIB_DIR)\n\
-         \x20 -h, --help             Show this help message"
-    );
-}
+/// Run self-contained `.chirp` test files using `--test --run-report`.
+///
+/// Defaults to discovering `.chirp` files under the current directory.
+#[derive(Debug, Args)]
+pub struct TestArgs {
+    /// Filter discovered tests by path substring
+    #[arg(long, value_name = "SUBSTR")]
+    pub filter: Option<String>,
 
-fn parse_test_args(args: impl Iterator<Item = String>) -> Result<TestArgs, String> {
-    let mut args = args.peekable();
-    let mut out = TestArgs {
-        filter: None,
-        boot_dir: None,
-        lib_dir: None,
-        paths: Vec::new(),
-    };
+    /// Override bootstrap directory (or CHIRP_BOOT_DIR)
+    #[arg(long, value_name = "PATH")]
+    pub boot_dir: Option<PathBuf>,
 
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                print_test_usage();
-                process::exit(0);
-            }
-            "--filter" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --filter".to_string())?;
-                out.filter = Some(val);
-            }
+    /// Override stdlib/library root (or CHIRP_LIB_DIR)
+    #[arg(long, value_name = "PATH")]
+    pub lib_dir: Option<PathBuf>,
 
-            "--boot-dir" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --boot-dir".to_string())?;
-                out.boot_dir = Some(PathBuf::from(val));
-            }
-
-            "--lib-dir" => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| "missing argument for --lib-dir".to_string())?;
-                out.lib_dir = Some(PathBuf::from(val));
-            }
-
-            _ if arg.starts_with('-') => {
-                return Err(format!("unknown option for test: {arg}"));
-            }
-            _ => out.paths.push(PathBuf::from(arg)),
-        }
-    }
-
-    if out.paths.is_empty() {
-        out.paths.push(PathBuf::from("."));
-    }
-    Ok(out)
+    /// Test files or directories to discover (defaults to `.`)
+    #[arg(value_name = "PATH")]
+    pub paths: Vec<PathBuf>,
 }
 
 fn collect_chirp_files(
@@ -151,389 +103,6 @@ fn expected_verdict(file_path: &Path, suite_root: Option<&Path>) -> (&'static st
         return ("error", 1);
     }
     ("success", 0)
-}
-
-// --- Minimal RFC 8259 JSON parser for run-report validation ---
-
-#[derive(Debug, Clone, PartialEq)]
-enum JsonValue {
-    Null,
-    Bool(bool),
-    Number(i64),
-    String(String),
-    Array(Vec<JsonValue>),
-    Object(BTreeMap<String, JsonValue>),
-}
-
-impl JsonValue {
-    fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
-        match self {
-            JsonValue::Object(m) => Some(m),
-            _ => None,
-        }
-    }
-
-    fn as_str(&self) -> Option<&str> {
-        match self {
-            JsonValue::String(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    fn as_bool(&self) -> Option<bool> {
-        match self {
-            JsonValue::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
-    fn as_i64(&self) -> Option<i64> {
-        match self {
-            JsonValue::Number(n) => Some(*n),
-            _ => None,
-        }
-    }
-
-    fn as_array(&self) -> Option<&[JsonValue]> {
-        match self {
-            JsonValue::Array(a) => Some(a),
-            _ => None,
-        }
-    }
-}
-
-struct JsonParser<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> JsonParser<'a> {
-    fn new(src: &'a str) -> Self {
-        Self {
-            bytes: src.as_bytes(),
-            pos: 0,
-        }
-    }
-
-    fn skip_ws(&mut self) {
-        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
-            self.pos += 1;
-        }
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn parse_value(&mut self) -> Result<JsonValue, String> {
-        self.skip_ws();
-        let b = self
-            .peek()
-            .ok_or_else(|| "unexpected end of JSON".to_string())?;
-        match b {
-            b'{' => self.parse_object(),
-            b'[' => self.parse_array(),
-            b'"' => Ok(JsonValue::String(self.parse_string()?)),
-            b't' => {
-                if self.bytes[self.pos..].starts_with(b"true") {
-                    self.pos += 4;
-                    Ok(JsonValue::Bool(true))
-                } else {
-                    Err("invalid literal in JSON".to_string())
-                }
-            }
-
-            b'f' => {
-                if self.bytes[self.pos..].starts_with(b"false") {
-                    self.pos += 5;
-                    Ok(JsonValue::Bool(false))
-                } else {
-                    Err("invalid literal in JSON".to_string())
-                }
-            }
-
-            b'n' => {
-                if self.bytes[self.pos..].starts_with(b"null") {
-                    self.pos += 4;
-                    Ok(JsonValue::Null)
-                } else {
-                    Err("invalid literal in JSON".to_string())
-                }
-            }
-
-            b'-' | b'0'..=b'9' => self.parse_number(),
-            _ => Err(format!("unexpected byte in JSON: {}", b as char)),
-        }
-    }
-
-    fn parse_object(&mut self) -> Result<JsonValue, String> {
-        self.pos += 1; // '{'
-        let mut map = BTreeMap::new();
-        self.skip_ws();
-        if self.peek() == Some(b'}') {
-            self.pos += 1;
-            return Ok(JsonValue::Object(map));
-        }
-        loop {
-            self.skip_ws();
-            let key = self.parse_string()?;
-            self.skip_ws();
-            if self.peek() != Some(b':') {
-                return Err("expected ':' in JSON object".to_string());
-            }
-            self.pos += 1;
-            let val = self.parse_value()?;
-            map.insert(key, val);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b'}') => {
-                    self.pos += 1;
-                    break;
-                }
-                _ => return Err("expected ',' or '}' in JSON object".to_string()),
-            }
-        }
-        Ok(JsonValue::Object(map))
-    }
-
-    fn parse_array(&mut self) -> Result<JsonValue, String> {
-        self.pos += 1; // '['
-        let mut items = Vec::new();
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            return Ok(JsonValue::Array(items));
-        }
-        loop {
-            let val = self.parse_value()?;
-            items.push(val);
-            self.skip_ws();
-            match self.peek() {
-                Some(b',') => self.pos += 1,
-                Some(b']') => {
-                    self.pos += 1;
-                    break;
-                }
-                _ => return Err("expected ',' or ']' in JSON array".to_string()),
-            }
-        }
-        Ok(JsonValue::Array(items))
-    }
-
-    fn parse_string(&mut self) -> Result<String, String> {
-        if self.peek() != Some(b'"') {
-            return Err("expected JSON string".to_string());
-        }
-        self.pos += 1;
-        let mut out = String::new();
-        while self.pos < self.bytes.len() {
-            let b = self.bytes[self.pos];
-            if b == b'"' {
-                self.pos += 1;
-                return Ok(out);
-            }
-            if b == b'\\' {
-                self.pos += 1;
-                let esc = *self
-                    .bytes
-                    .get(self.pos)
-                    .ok_or_else(|| "unterminated JSON escape".to_string())?;
-                self.pos += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\x08'),
-                    b'f' => out.push('\x0c'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        if self.pos + 4 > self.bytes.len() {
-                            return Err("incomplete \\u escape".to_string());
-                        }
-                        let hex = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
-                            .map_err(|_| "invalid UTF-8 in \\u escape".to_string())?;
-                        let cp = u32::from_str_radix(hex, 16)
-                            .map_err(|_| "invalid hex in \\u escape".to_string())?;
-                        self.pos += 4;
-                        let ch = char::from_u32(cp)
-                            .ok_or_else(|| "invalid Unicode scalar in \\u escape".to_string())?;
-                        out.push(ch);
-                    }
-
-                    _ => return Err("invalid JSON escape sequence".to_string()),
-                }
-            } else {
-                let s = std::str::from_utf8(&self.bytes[self.pos..])
-                    .map_err(|_| "invalid UTF-8 in JSON string".to_string())?;
-                let ch = s.chars().next().unwrap();
-                out.push(ch);
-                self.pos += ch.len_utf8();
-            }
-        }
-        Err("unterminated JSON string".to_string())
-    }
-
-    fn parse_number(&mut self) -> Result<JsonValue, String> {
-        let start = self.pos;
-        if self.peek() == Some(b'-') {
-            self.pos += 1;
-        }
-        while let Some(b'0'..=b'9') = self.peek() {
-            self.pos += 1;
-        }
-        let s = std::str::from_utf8(&self.bytes[start..self.pos])
-            .map_err(|_| "invalid number".to_string())?;
-        let n = s
-            .parse::<i64>()
-            .map_err(|_| format!("invalid integer in JSON: {s}"))?;
-        Ok(JsonValue::Number(n))
-    }
-}
-
-fn parse_json_line(line: &str) -> Result<JsonValue, String> {
-    let mut parser = JsonParser::new(line);
-    let val = parser.parse_value()?;
-    parser.skip_ws();
-    if parser.pos != parser.bytes.len() {
-        return Err("trailing characters after JSON object".to_string());
-    }
-    Ok(val)
-}
-
-#[derive(Default)]
-struct ParsedReport {
-    schema: Option<String>,
-    warning_codes: Vec<String>,
-    expected_stdout: Option<String>,
-    expected_stderr: Option<String>,
-    expected_exit: Option<u8>,
-    expect_test_failure: bool,
-    expected_warnings: Vec<String>,
-    outcome: Option<String>,
-}
-
-fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
-    let content = fs::read_to_string(report_path)
-        .map_err(|e| format!("Could not read run report {}: {e}", report_path.display()))?;
-    let mut parsed = ParsedReport::default();
-    let mut stage = 0u8; // 0: expect schema, 1: diagnostics, 2: after expectations, 3: after expectation_checks, 4: after outcome
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let val = parse_json_line(trimmed)?;
-        let obj = val
-            .as_object()
-            .ok_or_else(|| "run report line is not a JSON object".to_string())?;
-
-        if stage == 0 {
-            let schema = obj
-                .get("schema")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "first run report line missing schema".to_string())?;
-            if schema != EXPECTED_REPORT_SCHEMA {
-                return Err(format!(
-                    "Report schema mismatch: expected '{EXPECTED_REPORT_SCHEMA}', got '{schema}'"
-                ));
-            }
-            parsed.schema = Some(schema.to_string());
-            stage = 1;
-            continue;
-        }
-
-        let event = obj
-            .get("event")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| "run report line missing event field".to_string())?;
-        match (stage, event) {
-            (1, "diagnostic") => {
-                if obj.get("kind").and_then(|v| v.as_str()) == Some("warning") {
-                    let code = obj
-                        .get("code")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| "warning diagnostic missing string code".to_string())?;
-                    parsed.warning_codes.push(code.to_string());
-                }
-            }
-
-            (1, "expectations") => {
-                if let Some(v) = obj.get("expected_stdout") {
-                    parsed.expected_stdout = match v {
-                        JsonValue::Null => None,
-                        JsonValue::String(s) => Some(s.clone()),
-                        _ => return Err("invalid expected_stdout in report".to_string()),
-                    };
-                }
-                if let Some(v) = obj.get("expected_stderr") {
-                    parsed.expected_stderr = match v {
-                        JsonValue::Null => None,
-                        JsonValue::String(s) => Some(s.clone()),
-                        _ => return Err("invalid expected_stderr in report".to_string()),
-                    };
-                }
-                if let Some(v) = obj.get("expected_exit") {
-                    parsed.expected_exit = match v {
-                        JsonValue::Null => None,
-                        JsonValue::Number(n) => Some(
-                            u8::try_from(*n)
-                                .map_err(|_| "invalid expected_exit in report".to_string())?,
-                        ),
-                        _ => return Err("invalid expected_exit in report".to_string()),
-                    };
-                }
-                parsed.expect_test_failure = obj
-                    .get("expect_test_failure")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-                let warnings_arr = obj
-                    .get("expected_warnings")
-                    .and_then(|v| v.as_array())
-                    .ok_or_else(|| {
-                        "expectations event missing expected_warnings array".to_string()
-                    })?;
-                for item in warnings_arr {
-                    let code = item
-                        .as_str()
-                        .ok_or_else(|| "expected_warnings entry must be a string".to_string())?;
-                    parsed.expected_warnings.push(code.to_string());
-                }
-                stage = 2;
-            }
-
-            (2, "expectation_checks") => {
-                let _count = obj
-                    .get("count")
-                    .and_then(|v| v.as_i64())
-                    .ok_or_else(|| "expectation_checks missing count".to_string())?;
-                stage = 3;
-            }
-
-            (3, "outcome") => {
-                let outcome = obj
-                    .get("outcome")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| "outcome event missing outcome".to_string())?;
-                parsed.outcome = Some(outcome.to_string());
-                stage = 4;
-            }
-
-            _ => {
-                return Err(format!(
-                    "unexpected or out-of-order run report event '{event}' at stage {stage}"
-                ));
-            }
-        }
-    }
-
-    if stage != 4 || parsed.schema.is_none() || parsed.outcome.is_none() {
-        return Err("incomplete run report".to_string());
-    }
-    Ok(parsed)
 }
 
 fn run_single_test(
@@ -638,18 +207,15 @@ fn run_single_test(
     }
 }
 
-pub fn run_test_cmd(args: impl Iterator<Item = String>) {
-    let cli = match parse_test_args(args) {
-        Ok(c) => c,
-        Err(msg) => {
-            eprintln!("error: {msg}");
-            print_test_usage();
-            process::exit(2);
-        }
+pub fn run_test_cmd(cli: TestArgs) {
+    let paths = if cli.paths.is_empty() {
+        vec![PathBuf::from(".")]
+    } else {
+        cli.paths
     };
 
     let mut test_files = Vec::new();
-    for path in &cli.paths {
+    for path in &paths {
         if let Err(msg) = collect_chirp_files(path, None, &mut test_files) {
             eprintln!("error: {msg}");
             process::exit(1);

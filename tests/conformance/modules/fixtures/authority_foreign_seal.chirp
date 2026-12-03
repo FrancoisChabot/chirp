@@ -1,0 +1,2 @@
+let t = _import("./authority_trait").T;
+_seal_trait(t);

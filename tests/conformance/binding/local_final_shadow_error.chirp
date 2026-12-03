@@ -1,0 +1,3 @@
+let final reserved = 1;
+let f() { let reserved = 42; }
+f();

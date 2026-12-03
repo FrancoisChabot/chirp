@@ -101,9 +101,9 @@ fn run_report_v4_emission_with_and_without_test_flag() {
         .unwrap();
     assert!(no_test_out.status.success());
     let no_test_jsonl = fs::read_to_string(&ok_report).unwrap();
-    assert!(no_test_jsonl.starts_with("{\"schema\": \"chirp-run-report/v4\"}\n"));
-    assert!(no_test_jsonl.contains("\"expected_warnings\": []"));
-    assert!(no_test_jsonl.contains("\"outcome\": \"success\""));
+    assert!(no_test_jsonl.starts_with("{\"schema\":\"chirp-run-report/v4\"}\n"));
+    assert!(no_test_jsonl.contains("\"expected_warnings\":[]"));
+    assert!(no_test_jsonl.contains("\"outcome\":\"success\""));
 
     // 2. With `--test`: `expected_warnings` records both expectations.
     let test_out = Command::new(bin)
@@ -114,8 +114,8 @@ fn run_report_v4_emission_with_and_without_test_flag() {
         .unwrap();
     assert!(test_out.status.success());
     let test_jsonl = fs::read_to_string(&ok_report).unwrap();
-    assert!(test_jsonl.contains("\"expected_warnings\": [\"w1\", \"w1\"]"));
-    assert!(test_jsonl.contains("\"count\": 1"));
+    assert!(test_jsonl.contains("\"expected_warnings\":[\"w1\",\"w1\"]"));
+    assert!(test_jsonl.contains("\"count\":1"));
 
     // 3. Failed run with Unicode characters before error span preserves expectations & structured span.
     let err_file = tmp.join("err.chirp");
@@ -133,10 +133,10 @@ fn run_report_v4_emission_with_and_without_test_flag() {
         .unwrap();
     assert_eq!(err_out.status.code(), Some(1));
     let err_jsonl = fs::read_to_string(&err_report).unwrap();
-    assert!(err_jsonl.contains("\"kind\": \"error\", \"code\": null"));
-    assert!(err_jsonl.contains("\"span\": {\"start\": {\"line\": 2, \"column\": 14}"));
-    assert!(err_jsonl.contains("\"expected_warnings\": [\"w2\"]"));
-    assert!(err_jsonl.contains("\"outcome\": \"error\""));
+    assert!(err_jsonl.contains("\"kind\":\"error\",\"code\":null"));
+    assert!(err_jsonl.contains("\"span\":{\"start\":{\"line\":2,\"column\":14}"));
+    assert!(err_jsonl.contains("\"expected_warnings\":[\"w2\"]"));
+    assert!(err_jsonl.contains("\"outcome\":\"error\""));
 
     let invalid_file = tmp.join("invalid_utf8.chirp");
     fs::write(&invalid_file, b"// \xff\n").unwrap();
@@ -149,7 +149,7 @@ fn run_report_v4_emission_with_and_without_test_flag() {
         .unwrap();
     assert_eq!(invalid_out.status.code(), Some(1));
     let invalid_jsonl = fs::read_to_string(&invalid_report).unwrap();
-    assert!(invalid_jsonl.contains("\"phase\": \"syntax\", \"kind\": \"error\""));
+    assert!(invalid_jsonl.contains("\"phase\":\"syntax\",\"kind\":\"error\""));
     assert!(invalid_jsonl.contains("invalid UTF-8"));
 
     let _ = fs::remove_dir_all(&tmp);

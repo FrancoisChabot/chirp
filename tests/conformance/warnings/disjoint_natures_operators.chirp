@@ -1,0 +1,16 @@
+// Positive disjoint-natures warnings for `==`, `!=`, `∈`, `∉`, and empty-extension belonging.
+_expect_warning("disjoint-natures");
+_expect((1 == "hello") == false);
+
+_expect_warning("disjoint-natures");
+_expect((1 != "hello") == true);
+
+_expect_warning("disjoint-natures");
+_expect((1 ∈ {"ready", "done"}) == false);
+
+_expect_warning("disjoint-natures");
+_expect((1 ∉ {"ready", "done"}) == true);
+
+_expect_warning("disjoint-natures");
+let empty_check(pos x) => x ∈ {};
+_expect(empty_check(1) == false);

@@ -1,0 +1,14 @@
+// Branch refinement (`&&`, `∉`, `||`) and registry-stable sameness sets (`!=OpenT`).
+let clamp_u8(val: int) if (val >= 0 && val <= 255) { val } else { 0 }
+_expect(clamp_u8 ∈ (val: int) -> u8);
+
+let non_zero(x: u8) if (x ∉ {0}) { x } else { 1 }
+_expect(non_zero ∈ (x: u8) -> (1..=255));
+
+let collapse_low(x: 0..=2) if (x == 0 || x == 1) { 10 } else { x }
+_expect(collapse_low ∈ (x: 0..=2) -> {2, 10});
+
+// Sameness sets (`==b` / `!=b`) are registry-stable even when the bound is an open trait.
+let OpenT = _make_trait(fn(Self: _nature) => struct { k: int });
+let kept: !=OpenT = 42;
+_expect(kept == 42);

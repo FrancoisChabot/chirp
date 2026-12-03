@@ -1,0 +1,6 @@
+// Extracted helper repeating `~T` on its parameter traps while `T` is open.
+let T = _make_trait(fn(Self: _nature) => struct { v: int });
+let D = ~T;
+let non_zero_d(pos x: D) => x != 0;
+let err_shape = has { x: D | non_zero_d(x) };
+{x = 42} ∈ err_shape;

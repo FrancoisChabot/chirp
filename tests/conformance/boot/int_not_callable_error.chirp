@@ -1,0 +1,2 @@
+// Non-struct built-in natures are not callable.
+int(of=42);

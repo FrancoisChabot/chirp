@@ -125,9 +125,7 @@ for (s in argv) {
         .output()
         .expect("run chirp with extra arg");
     assert_eq!(bad_out.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&bad_out.stderr).contains("unexpected extra positional argument")
-    );
+    assert!(String::from_utf8_lossy(&bad_out.stderr).contains("unexpected argument"));
 
     let _ = fs::remove_dir_all(&tmp_dir);
 }
@@ -156,7 +154,7 @@ fn cli_sys_exit_status_and_run_report() {
 
     let report = fs::read_to_string(&report_path).expect("read run report");
     assert!(
-        report.contains(r#""outcome": "success""#),
+        report.contains(r#""outcome":"success""#),
         "expected clean success outcome in run report, got:\n{report}"
     );
 
