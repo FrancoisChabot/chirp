@@ -39,7 +39,7 @@ In practice, I use the following set of constraints to achieve that, and would e
 
 Limiting the scope of a given prompt is *encouraged* as a way to make following these rules easier, but that's left to the dev's discretion.
 
-Scaffolding/staging code make much looser use of Agentic Coding. For example, the rust interpreter is ultimately meant to be replaced with a self-hosted chirp implementation, so reviewing it indirectly via the conformance suite is acceptable.
+Scaffolding/staging code makes much looser use of Agentic Coding. For example, the rust interpreter is ultimately meant to be replaced with a self-hosted chirp implementation, so reviewing it indirectly via the conformance suite is acceptable.
 
 ### LLMs are (sometimes) used as a review tool
 

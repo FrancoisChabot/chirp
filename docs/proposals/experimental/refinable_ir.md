@@ -1,6 +1,6 @@
 # Refinable IR for Dynamic and Static Chirp
 
-Status — Draft (early direction). Informs [Static analysis](../../spec/05_static_analysis.md) and [Compiled runtime](../../spec/06_compiled_runtime.md), and builds on [Execution model](../../spec/02_exec_model.md).
+Status — In Progress (Phase 1 IR/VM, AST walker retirement, in-place refinement, multi-materialization, and snapshot-frozen Static Chirp checking landed in `src/ir/`). Informs [Static analysis](../../spec/05_static_analysis.md) and [Compiled runtime](../../spec/06_compiled_runtime.md), and builds on [Execution model](../../spec/02_exec_model.md).
 
 Migrate Dynamic Chirp from a direct AST tree walker to a CFG/SSA intermediate representation (IR) with explicit **error** guards and native support for multiple materializations per lexical lambda. The same IR serves as:
 
@@ -10,11 +10,11 @@ Migrate Dynamic Chirp from a direct AST tree walker to a CFG/SSA intermediate re
 
 ## Motivation
 
-Today, the reference interpreter walks raw ASTs in three separate subsystems with duplicated environment and refinement logic:
+Originally, the reference interpreter walked raw ASTs in three separate subsystems with duplicated environment and refinement logic:
 
-- **Execution** (`src/eval/exec/`): evaluates AST nodes directly against heap-allocated lexical `HashMap<String, Binding>` scopes.
-- **Semantic analysis** (`src/eval/analysis/`): re-walks ASTs for range propagation, flow-sensitive refinement, purity, termination, dependent results, and signature belonging.
-- **Lexical warnings** (`src/eval/warnings.rs`): runs yet another AST walk for early diagnostics (`disjoint-natures`, etc.).
+- **Execution** (`src/ir/`): previously evaluated ASTs directly in `src/eval/exec/` (now retired; Dynamic Chirp executes through `src/ir/lower.rs` and `src/ir/vm.rs`).
+- **Semantic analysis** (`src/eval/analysis/`): still walks ASTs for range propagation, flow-sensitive refinement, purity, termination, dependent results, and signature belonging.
+- **Lexical warnings** (`src/eval/warnings.rs`): still runs an AST walk for early diagnostics (`disjoint-natures`, etc.).
 
 Moving directly from a tree walker to a separate Static Chirp compiler would introduce a *fourth* semantic engine and create long-term drift between Dynamic Chirp's staging semantics and Static Chirp's proof engine.
 
@@ -121,30 +121,27 @@ To prevent unbounded specialization (e.g., calling a function with `{0}`, `{1}`,
 
 ## Phased Migration Plan
 
-### Phase 1 — Canonical IR + slot-based VM (Dynamic Chirp parity)
+### Phase 1 — Canonical IR + slot-based VM (Dynamic Chirp parity) [Landed]
 
-- Define the IR data structures (`Template`, `Instance`, basic blocks, SSA values/slots, explicit guards, call ops) in a new `src/ir/` module.
-- Implement AST → `Template` lowering (desugaring `|>`, path/compound assignment, labeled control flow, and `match`).
-- Materialize a single unspecialized `InstanceId` per `TemplateId` and execute it on a slot-based IR VM over boxed `Value`s.
-- Validate full parity against `chirp test`, `scripts/test_conformance.chirp`, and all `examples/`.
-- Capture timing baselines against the tree walker on `scripts/test_conformance.chirp` and `examples/07_lexer.chirp`.
+- Defined the IR data structures (`Template`, `Instance`, basic blocks, SSA values/slots, explicit guards, call ops) in `src/ir/`.
+- Implemented AST → `Template` lowering (desugaring `|>`, path/compound assignment, labeled control flow, and `match`).
+- Materialized unspecialized `InstanceId`s per `TemplateId` and executed Dynamic Chirp on `IrVm` over boxed `Value`s.
+- Validated parity against `chirp test`, `scripts/test_conformance.chirp`, and all `examples/`, and retired the AST execution walker (`src/eval/exec/`).
 
-### Phase 2 — In-place refinement + unified analysis
+### Phase 2 — In-place refinement + unified analysis [Partially Landed]
 
-- Implement CFG/SSA dataflow constraint propagation, branch refinement, guard elimination, and trivial call inlining/devirtualization.
-- Migrate `src/eval/analysis/` (`result_space`, `_is_pure`, `_is_terminating`, signature belonging, `mutual` checks) and `src/eval/warnings.rs` onto the IR so there is a single source of truth for Chirp's proof floor.
-- Retire the AST execution walker once parity is verified.
+- Implemented CFG/SSA dataflow constraint propagation, branch refinement, guard elimination, and trivial call inlining/devirtualization in `src/ir/refine.rs`.
+- Remaining: migrate `src/eval/analysis/` (`result_space`, `_is_pure`, `_is_terminating`, signature belonging, `mutual` checks) and `src/eval/warnings.rs` onto the IR so there is a single source of truth for Chirp's proof floor.
 
-### Phase 3 — Multi-materialization & Dynamic Chirp specialization
+### Phase 3 — Multi-materialization & Dynamic Chirp specialization [Partially Landed]
 
-- Enable multiple `InstanceId`s per `TemplateId` keyed by `(capture_constraints, arg_constraints, registry_mode)`.
-- Add call-site specialization for hot/polymorphic sites, subsumption reuse, and initial widening/deduplication heuristics.
-- Guard staging-time specializations on registry revisions where open traits are involved.
+- Implemented multiple `InstanceId`s per `TemplateId` keyed by `(capture_constraints, arg_constraints, registry_mode)`, subsumption reuse, widening/deduplication, and registry revision tracking in `src/ir/specialize.rs`.
+- Remaining: auto-trigger call-site specialization on hot/polymorphic sites during Dynamic Chirp execution.
 
-### Phase 4 — Freeze boundary, Static Chirp checker, and compiled backend
+### Phase 4 — Freeze boundary, Static Chirp checker, and compiled backend [Partially Landed]
 
-- Implement the registry-freeze trigger and Static Chirp's error-freedom check over reachable post-freeze `InstanceId`s ([05_static_analysis.md](../../spec/05_static_analysis.md)).
-- Layer unboxed representations (fixed-width integers, compact `str.Iter`, fixed-layout structs) and native JIT/AOT lowering on top of refined `Instance`s ([06_compiled_runtime.md](../../spec/06_compiled_runtime.md)).
+- Implemented snapshot-frozen Static Chirp checking (`compile_snapshot` / `verify_reachable_instances`) over reachable post-freeze `InstanceId`s in `src/ir/check.rs` ([05_static_analysis.md](../../spec/05_static_analysis.md)).
+- Remaining: user-facing `compile`/`refine` API surface, unboxed representations (fixed-width integers, compact `str.Iter`, fixed-layout structs), and native JIT/AOT lowering ([06_compiled_runtime.md](../../spec/06_compiled_runtime.md)).
 
 ## Open Questions and Prerequisites
 

@@ -34,8 +34,8 @@ How does that make sense? The trick is that the compiler is first and foremost a
 - The Rust reference interpreter *works* for the current spec of Dynamic Chirp (the staging environment) and is kept 1-to-1 aligned with the spec.
 - The stdlib has grown from bare-bones to a usable baseline.
   - A proper API pass will happen once the language settles a bit.
-- The main interpreter is still an unoptimized AST tree walker, and full Static Chirp native compilation is still ahead.
-  - On the experimental side, a proof-of-concept for a unified refinable CFG/SSA IR (`src/ir/`, [refinable_ir](docs/proposals/experimental/refinable_ir.md)) is working. It already does *some* static analysis, which allows us to run Dynamic Chirp up to 38x faster.
+- Dynamic Chirp now executes through the CFG/SSA IR and slot-based `IrVm` (`src/ir/`), with the old AST tree walker retired. Refinement, specialization, and snapshot-based Static Chirp verification are implemented in `src/ir/` (not yet auto-triggered on hot calls), while full Static Chirp native compilation is still ahead.
+  - See [refinable_ir](docs/proposals/experimental/refinable_ir.md) for the IR architecture and remaining migration milestones.
 
 ## Examples
 
@@ -84,4 +84,3 @@ If you want to learn chirp, the [guide](docs/guide/README.md) is short and to th
 ## Note for coding agents
 
 `chirp --llm-man` will spit out the contents of docs/llm_guide.md as it was when that interpreter was compiled. It's a condensed guide to load in a context window and hit the ground running.
- 
