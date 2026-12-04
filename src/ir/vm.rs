@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::diag::Span;
+use crate::diag::{Span, StackFrame};
 use crate::eval::call::{self, ResolvedCallArgs};
 use crate::eval::enumeration;
 use crate::eval::stability::StabilityMode;
@@ -105,9 +105,75 @@ impl<'a> IrVm<'a> {
         let res = self.exec_frame(instance_id, captures, args);
         if res.is_err() {
             self.eval.stability.truncate(base_stab_depth);
+        } else {
+            while self.eval.stability.depth() > base_stab_depth {
+                let frame = self.eval.stability.pop();
+                self.eval.stability.merge_absences(frame.open_absences);
+            }
         }
         self.call_depth -= 1;
         res
+    }
+
+    fn merge_lexical_finals(&self, local_finals: &[String]) -> Rc<BTreeSet<String>> {
+        let mut finals = (*self.eval.env.lexical_finals()).clone();
+        for f in local_finals {
+            finals.insert(f.clone());
+        }
+        Rc::new(finals)
+    }
+
+    fn verify_belongs_range_call(
+        &mut self,
+        recv_val: &Value,
+        call_args: &ResolvedCallArgs,
+        comp: &Completion,
+        span: Option<Span>,
+    ) -> Result<(), Signal> {
+        let (Value::StructValue(sv), Completion::Value(br_val)) = (recv_val, comp) else {
+            return Ok(());
+        };
+        if !sv.members.contains_key("belongs") || !sv.members.contains_key("belongs_range") {
+            return Ok(());
+        }
+        let Some(b_fn) = sv.members.get("belongs") else {
+            return Ok(());
+        };
+        let (self_arg, cands_arg): (&Value, &Value) = match call_args {
+            ResolvedCallArgs::Named(arg_map) => {
+                match (arg_map.get("self"), arg_map.get("candidates")) {
+                    (Some(s), Some(c)) => (s, c),
+                    _ => return Ok(()),
+                }
+            }
+            ResolvedCallArgs::Positional { unnamed, named } => {
+                let s = named.get("self").or_else(|| unnamed.first());
+                let c = named.get("candidates").or_else(|| {
+                    if named.contains_key("self") {
+                        unnamed.first()
+                    } else {
+                        unnamed.get(1)
+                    }
+                });
+                match (s, c) {
+                    (Some(s), Some(c)) => (s, c),
+                    _ => return Ok(()),
+                }
+            }
+            ResolvedCallArgs::Empty => return Ok(()),
+        };
+        if sets::is_set(self.eval, self_arg) {
+            let br = sets::BelongsRange::from_value(self.eval, br_val, span)?;
+            sets::verify_belongs_range_obligation(
+                self.eval,
+                self_arg,
+                cands_arg,
+                br,
+                b_fn,
+                span,
+            )?;
+        }
+        Ok(())
     }
 
     fn exec_frame(
@@ -502,7 +568,7 @@ impl<'a> IrVm<'a> {
                         }
                         let pred_comp = predicate
                             .as_ref()
-                            .map(|p| build_ir_predicate(&map, p, &regs));
+                            .map(|p| self.build_ir_predicate(&map, p, &regs));
                         if let Some(res) = instruction.result {
                             regs[res.0 as usize] = Value::Shape(Rc::new(Shape {
                                 fields: map,
@@ -516,12 +582,17 @@ impl<'a> IrVm<'a> {
                         domain,
                         predicate,
                     } => {
+                        self.eval.env.check_declaration(
+                            var,
+                            self.eval.modules.is_boot_site(span),
+                            span,
+                        )?;
                         let dom_val = domain
                             .map(|v| regs[v.0 as usize].clone())
                             .unwrap_or(Value::UniversalSet);
                         let mut fields = BTreeMap::new();
                         fields.insert(var.clone(), dom_val);
-                        let pred_comp = build_ir_predicate(&fields, predicate, &regs);
+                        let pred_comp = self.build_ir_predicate(&fields, predicate, &regs);
                         let shape = Rc::new(Shape {
                             fields,
                             predicate: Some(pred_comp),
@@ -557,7 +628,7 @@ impl<'a> IrVm<'a> {
                         }
                         let pred_comp = predicate
                             .as_ref()
-                            .map(|p| build_ir_predicate(&field_map, p, &regs));
+                            .map(|p| self.build_ir_predicate(&field_map, p, &regs));
                         let shape = Rc::new(Shape {
                             fields: field_map,
                             predicate: pred_comp,
@@ -573,7 +644,11 @@ impl<'a> IrVm<'a> {
                         }
                     }
 
-                    Op::MakeTrait { def, captures } => {
+                    Op::MakeTrait {
+                        def,
+                        captures,
+                        local_finals,
+                    } => {
                         self.eval.env.check_declaration(
                             &def.self_param,
                             self.eval.modules.is_boot_site(span),
@@ -612,7 +687,7 @@ impl<'a> IrVm<'a> {
                             param_order: vec![def.self_param.clone()],
                             param_names: vec![def.self_param.clone()],
                             captures: cap_vals,
-                            lexical_finals: Rc::new(BTreeSet::new()),
+                            lexical_finals: self.merge_lexical_finals(local_finals),
                             result_constraint: None,
                             body,
                         });
@@ -651,7 +726,7 @@ impl<'a> IrVm<'a> {
                         }
                         let pred_comp = predicate
                             .as_ref()
-                            .map(|p| build_ir_predicate(&field_map, p, &regs));
+                            .map(|p| self.build_ir_predicate(&field_map, p, &regs));
                         let shape = Rc::new(Shape {
                             fields: field_map,
                             predicate: pred_comp,
@@ -707,7 +782,11 @@ impl<'a> IrVm<'a> {
                         }
                     }
 
-                    Op::MakeMutual { def, captures } => {
+                    Op::MakeMutual {
+                        def,
+                        captures,
+                        local_finals,
+                    } => {
                         let cap_vals: Vec<(String, Value)> = captures
                             .iter()
                             .map(|(k, v)| (k.clone(), regs[v.0 as usize].clone()))
@@ -717,12 +796,17 @@ impl<'a> IrVm<'a> {
                             start: 0,
                             end: 0,
                         });
-                        let comp = self.eval.eval_mutual_with_captures(
+                        self.eval
+                            .env
+                            .push_lexical_frame(self.merge_lexical_finals(local_finals));
+                        let comp_res = self.eval.eval_mutual_with_captures(
                             def.origin,
                             &def.entries,
                             cap_vals,
                             span_val,
-                        )?;
+                        );
+                        self.eval.env.pop_frame();
+                        let comp = comp_res?;
                         if let Some(res) = instruction.result {
                             match comp {
                                 Completion::Value(v) => regs[res.0 as usize] = v,
@@ -734,6 +818,7 @@ impl<'a> IrVm<'a> {
                     Op::MakeClosure {
                         origin,
                         captures: cap_specs,
+                        local_finals,
                         param_constraints,
                         param_defaults,
                         param_order,
@@ -768,7 +853,7 @@ impl<'a> IrVm<'a> {
                         }
                         let pred_comp = param_predicate
                             .as_ref()
-                            .map(|p| build_ir_predicate(&fields, p, &regs));
+                            .map(|p| self.build_ir_predicate(&fields, p, &regs));
                         let param_space = Rc::new(Shape {
                             fields,
                             predicate: pred_comp,
@@ -792,7 +877,7 @@ impl<'a> IrVm<'a> {
                             param_order: param_order.clone(),
                             param_names,
                             captures: caps,
-                            lexical_finals: self.eval.env.lexical_finals(),
+                            lexical_finals: self.merge_lexical_finals(local_finals),
                             result_constraint: rc,
                             body: body.clone(),
                         });
@@ -805,12 +890,18 @@ impl<'a> IrVm<'a> {
                         callee,
                         unnamed,
                         named,
+                        belongs_range_receiver,
                     } => {
                         self.stats.dynamic_calls += 1;
                         let callee_val = regs[callee.0 as usize].clone();
                         let call_args =
                             self.build_resolved_args(&regs, unnamed, named, span)?;
+                        let br_args = belongs_range_receiver.map(|_| call_args.clone());
                         let comp = self.exec_dynamic_call(&callee_val, call_args, span)?;
+                        if let (Some(recv_id), Some(br_args)) = (belongs_range_receiver, br_args) {
+                            let recv_val = regs[recv_id.0 as usize].clone();
+                            self.verify_belongs_range_call(&recv_val, &br_args, &comp, span)?;
+                        }
                         if let Some(res) = instruction.result {
                             match comp {
                                 Completion::Value(v) => {
@@ -829,6 +920,7 @@ impl<'a> IrVm<'a> {
                         callee,
                         base,
                         overrides,
+                        belongs_range_receiver,
                     } => {
                         self.stats.dynamic_calls += 1;
                         let callee_val = regs[callee.0 as usize].clone();
@@ -856,11 +948,13 @@ impl<'a> IrVm<'a> {
                             }
                             map.insert(k.clone(), regs[v.0 as usize].clone());
                         }
-                        let comp = self.exec_dynamic_call(
-                            &callee_val,
-                            ResolvedCallArgs::Named(map),
-                            span,
-                        )?;
+                        let call_args = ResolvedCallArgs::Named(map);
+                        let br_args = belongs_range_receiver.map(|_| call_args.clone());
+                        let comp = self.exec_dynamic_call(&callee_val, call_args, span)?;
+                        if let (Some(recv_id), Some(br_args)) = (belongs_range_receiver, br_args) {
+                            let recv_val = regs[recv_id.0 as usize].clone();
+                            self.verify_belongs_range_call(&recv_val, &br_args, &comp, span)?;
+                        }
                         if let Some(res) = instruction.result {
                             match comp {
                                 Completion::Value(v) => {
@@ -956,6 +1050,15 @@ impl<'a> IrVm<'a> {
                         )?;
                     }
 
+                    Op::CheckLabel { label } => {
+                        if label.starts_with('_') && !self.eval.modules.is_boot_site(span) {
+                            return Err(self.eval.trap_error(
+                                format!("cannot define reserved label `#{label}` outside bootstrap"),
+                                span,
+                            ));
+                        }
+                    }
+
                     Op::StabilityPush => {
                         let cur_mode = self.eval.stability.mode();
                         self.eval.stability.push(cur_mode);
@@ -1020,11 +1123,27 @@ impl<'a> IrVm<'a> {
                         args: arg_ids,
                     } => {
                         self.stats.direct_calls += 1;
+                        if self.eval.call_stack.len() >= self.eval.config.max_call_depth {
+                            return Err(self.eval.trap_error(
+                                format!(
+                                    "maximum call depth ({}) exceeded",
+                                    self.eval.config.max_call_depth
+                                ),
+                                span,
+                            ));
+                        }
                         let caps: Vec<Value> =
                             cap_ids.iter().map(|v| regs[v.0 as usize].clone()).collect();
                         let call_args: Vec<Value> =
                             arg_ids.iter().map(|v| regs[v.0 as usize].clone()).collect();
-                        let comp = self.exec_instance(*target_inst, &caps, &call_args)?;
+                        let frame_name = self.store.instance_rc(*target_inst).name.clone();
+                        self.eval.call_stack.push(StackFrame {
+                            name: frame_name,
+                            span,
+                        });
+                        let comp_res = self.exec_instance(*target_inst, &caps, &call_args);
+                        self.eval.call_stack.pop();
+                        let comp = comp_res?;
                         if let Some(res) = instruction.result {
                             match comp {
                                 Completion::Value(v) => {
@@ -1182,7 +1301,11 @@ impl<'a> IrVm<'a> {
     ) -> Result<ResultConstraint, Signal> {
         match ir_rc {
             IrResultClause::Fixed(v) => Ok(ResultConstraint::Fixed(regs[v.0 as usize].clone())),
-            IrResultClause::Dependent { clause, captures } => {
+            IrResultClause::Dependent {
+                clause,
+                captures,
+                local_finals,
+            } => {
                 let cap_vals: Vec<(String, Value)> = captures
                     .iter()
                     .map(|(k, v)| (k.clone(), regs[v.0 as usize].clone()))
@@ -1194,7 +1317,7 @@ impl<'a> IrVm<'a> {
                     param_order: Vec::new(),
                     param_names: input.fields.keys().cloned().collect(),
                     captures: cap_vals,
-                    lexical_finals: Rc::new(BTreeSet::new()),
+                    lexical_finals: self.merge_lexical_finals(local_finals),
                     result_constraint: None,
                     body: Rc::new(ast::Stmt {
                         span: clause.span,
@@ -1237,11 +1360,21 @@ impl<'a> IrVm<'a> {
                     param_order,
                     param_names,
                     captures,
+                    lexical_finals,
                     result_constraint,
                     ..
                 } = rc.as_ref()
                 {
                     if let Some(default_inst) = self.store.default_instance_for_origin(*origin) {
+                            if self.eval.call_stack.len() >= self.eval.config.max_call_depth {
+                                return Err(self.eval.trap_error(
+                                    format!(
+                                        "maximum call depth ({}) exceeded",
+                                        self.eval.config.max_call_depth
+                                    ),
+                                    span,
+                                ));
+                            }
                             let supplied = match args {
                                 ResolvedCallArgs::Empty => BTreeMap::new(),
                                 ResolvedCallArgs::Named(m) => m,
@@ -1251,6 +1384,16 @@ impl<'a> IrVm<'a> {
                                         .filter(|p| !named.contains_key(*p))
                                         .cloned()
                                         .collect();
+                                    if unnamed.len() > avail.len() {
+                                        return Err(self.eval.trap_error(
+                                            format!(
+                                                "too many positional arguments: expected at most {}, got {}",
+                                                avail.len(),
+                                                unnamed.len()
+                                            ),
+                                            span,
+                                        ));
+                                    }
                                     for (u, pname) in unnamed.into_iter().zip(avail) {
                                         named.insert(pname, u);
                                     }
@@ -1264,56 +1407,75 @@ impl<'a> IrVm<'a> {
                                 &supplied,
                                 span,
                             )?;
-                            let cap_vals: Vec<Value> =
-                                captures.iter().map(|(_, v)| v.clone()).collect();
+                            let cap_vals: Vec<Value> = captures
+                                .iter()
+                                .map(|(_, v)| crate::model::upgrade_value_knots(v))
+                                .collect();
                             let arg_vals: Vec<Value> = param_names
                                 .iter()
                                 .map(|n| completed.0.get(n).cloned().unwrap_or(Value::Bool(false)))
                                 .collect();
-                            let out = self.exec_instance(default_inst, &cap_vals, &arg_vals)?;
-                            if let Some(res_c) = result_constraint {
-                                let expected_set = match res_c {
-                                    ResultConstraint::Fixed(s) => s.clone(),
-                                    ResultConstraint::Dependent(dep) => {
-                                        let arg_rec = Value::Record(Rc::new(completed.clone()));
-                                        self.eval.pure_eval_depth += 1;
-                                        let dep_res = call::invoke_value_direct(
-                                            self.eval,
-                                            &Value::Computation(dep.computation.clone()),
-                                            arg_rec,
-                                            span,
-                                        );
-                                        self.eval.pure_eval_depth -= 1;
-                                        match dep_res? {
-                                            Completion::Value(s) => {
-                                                sets::require_set(self.eval, &s, span)?;
-                                                s
-                                            }
-                                            Completion::NoValue => {
-                                                return Err(self.eval.trap_error(
-                                                    "dependent result constraint completed without a value",
-                                                    span,
-                                                ));
+                            self.eval.call_stack.push(StackFrame {
+                                name: format!("lambda@{origin}"),
+                                span,
+                            });
+                            self.eval.env.push_lexical_frame(lexical_finals.clone());
+                            let exec_res = self.exec_instance(default_inst, &cap_vals, &arg_vals);
+                            self.eval.env.pop_frame();
+                            let checked = (|| -> Result<Completion, Signal> {
+                                let out = exec_res?;
+                                if let Some(res_c) = result_constraint {
+                                    let expected_set = match res_c {
+                                        ResultConstraint::Fixed(s) => s.clone(),
+                                        ResultConstraint::Dependent(dep) => {
+                                            let arg_rec = Value::Record(Rc::new(completed.clone()));
+                                            self.eval.pure_eval_depth += 1;
+                                            let dep_res = call::invoke_value_direct(
+                                                self.eval,
+                                                &Value::Computation(dep.computation.clone()),
+                                                arg_rec,
+                                                span,
+                                            );
+                                            self.eval.pure_eval_depth -= 1;
+                                            match dep_res? {
+                                                Completion::Value(s) => {
+                                                    sets::require_set(self.eval, &s, span)?;
+                                                    s
+                                                }
+                                                Completion::NoValue => {
+                                                    return Err(self.eval.trap_error(
+                                                        "dependent result constraint completed without a value",
+                                                        span,
+                                                    ));
+                                                }
                                             }
                                         }
-                                    }
-                                };
-                                match &out {
-                                    Completion::Value(v) => {
-                                        let is_transient = self.eval.stability.mode()
-                                            == StabilityMode::TransientPredicate;
-                                        if !is_transient {
-                                            self.eval.stability.push(StabilityMode::Strict);
-                                        }
-                                        let ok = sets::validate_belonging(
-                                            self.eval,
-                                            v,
-                                            &expected_set,
-                                            span,
-                                        );
-                                        if !is_transient {
-                                            let stab = self.eval.stability.finish_strict(span);
-                                            if !ok? {
+                                    };
+                                    match &out {
+                                        Completion::Value(v) => {
+                                            let is_transient = self.eval.stability.mode()
+                                                == StabilityMode::TransientPredicate;
+                                            if !is_transient {
+                                                self.eval.stability.push(StabilityMode::Strict);
+                                            }
+                                            let ok = sets::validate_belonging(
+                                                self.eval,
+                                                v,
+                                                &expected_set,
+                                                span,
+                                            );
+                                            if !is_transient {
+                                                let stab = self.eval.stability.finish_strict(span);
+                                                if !ok? {
+                                                    return Err(self.eval.trap_error(
+                                                        format!(
+                                                            "return value {v} does not belong to result constraint {expected_set}"
+                                                        ),
+                                                        span,
+                                                    ));
+                                                }
+                                                stab?;
+                                            } else if !ok? {
                                                 return Err(self.eval.trap_error(
                                                     format!(
                                                         "return value {v} does not belong to result constraint {expected_set}"
@@ -1321,25 +1483,19 @@ impl<'a> IrVm<'a> {
                                                     span,
                                                 ));
                                             }
-                                            stab?;
-                                        } else if !ok? {
+                                        }
+                                        Completion::NoValue => {
                                             return Err(self.eval.trap_error(
-                                                format!(
-                                                    "return value {v} does not belong to result constraint {expected_set}"
-                                                ),
+                                                "result-constrained lambda completed without a value",
                                                 span,
                                             ));
                                         }
                                     }
-                                    Completion::NoValue => {
-                                        return Err(self.eval.trap_error(
-                                            "result-constrained lambda completed without a value",
-                                            span,
-                                        ));
-                                    }
                                 }
-                            }
-                            return Ok(out);
+                                Ok(out)
+                            })();
+                            self.eval.call_stack.pop();
+                            return checked;
                     }
                 }
             }
@@ -1406,13 +1562,17 @@ impl<'a> IrVm<'a> {
                 Ok(())
             }
 
-            GuardOp::HasField { obj, field } => {
+            GuardOp::HasField {
+                obj,
+                field,
+                allow_trait,
+            } => {
                 let o = &regs[obj.0 as usize];
                 match o {
                     Value::Record(r) if r.0.contains_key(field) => Ok(()),
                     Value::StructValue(sv) if sv.members.contains_key(field) => Ok(()),
                     Value::Nature(Nature::Enum(edef)) if edef.symbols.contains(field) => Ok(()),
-                    Value::Trait(_) => Ok(()),
+                    Value::Trait(_) if *allow_trait => Ok(()),
                     _ => Err(self.eval.trap_error(
                         format!("value of nature {} has no field `{field}`", o.nature()),
                         span,
@@ -1837,14 +1997,12 @@ impl<'a> IrVm<'a> {
                     })?;
                     let mut m = BTreeMap::new();
                     m.insert("self".to_string(), other.clone());
-                    self.eval.pure_eval_depth += 1;
                     let res = call::invoke_value_direct(
                         self.eval,
                         &neg_fn,
                         Value::Record(Rc::new(Record(m))),
                         span,
                     );
-                    self.eval.pure_eval_depth -= 1;
                     match res? {
                         Completion::Value(out) => Ok(out),
                         Completion::NoValue => Err(self
@@ -2035,27 +2193,27 @@ impl<'a> IrVm<'a> {
             })
         }
     }
-}
-
-fn build_ir_predicate(
-    fields: &BTreeMap<String, Value>,
-    pred: &IrPredicate,
-    regs: &[Value],
-) -> Rc<Computation> {
-    let captures: Vec<(String, Value)> = pred
-        .captures
-        .iter()
-        .map(|(k, v)| (k.clone(), regs[v.0 as usize].clone()))
-        .collect();
-    let param_space = Rc::new(Shape {
-        fields: fields.clone(),
-        predicate: None,
-    });
-    Rc::new(Computation::PredicateLambda {
-        origin: pred.clause.origin,
-        param_space,
-        captures,
-        lexical_finals: Rc::new(BTreeSet::new()),
-        expr: Rc::new((*pred.clause.expr).clone()),
-    })
+    fn build_ir_predicate(
+        &self,
+        fields: &BTreeMap<String, Value>,
+        pred: &IrPredicate,
+        regs: &[Value],
+    ) -> Rc<Computation> {
+        let captures: Vec<(String, Value)> = pred
+            .captures
+            .iter()
+            .map(|(k, v)| (k.clone(), regs[v.0 as usize].clone()))
+            .collect();
+        let param_space = Rc::new(Shape {
+            fields: fields.clone(),
+            predicate: None,
+        });
+        Rc::new(Computation::PredicateLambda {
+            origin: pred.clause.origin,
+            param_space,
+            captures,
+            lexical_finals: self.merge_lexical_finals(&pred.local_finals),
+            expr: Rc::new((*pred.clause.expr).clone()),
+        })
+    }
 }

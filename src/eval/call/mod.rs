@@ -687,11 +687,6 @@ fn invoke_user_lambda(
     let Value::Record(rec) = &arg_record else {
         return Err(eval.trap_error("expected record argument for lambda", span));
     };
-    eval.call_stack.push(StackFrame {
-        name: format!("lambda@{origin}"),
-        span,
-    });
-    eval.env.push_lexical_frame(lexical_finals.clone());
 
     let mut cap_names = Vec::with_capacity(captures.len());
     let mut cap_vals = Vec::with_capacity(captures.len());
@@ -709,6 +704,12 @@ fn invoke_user_lambda(
             .clone();
         arg_vals.push(pval);
     }
+
+    eval.call_stack.push(StackFrame {
+        name: format!("lambda@{origin}"),
+        span,
+    });
+    eval.env.push_lexical_frame(lexical_finals.clone());
 
     let inst_res = {
         let mut store = eval.ir_store.borrow_mut();
@@ -1001,11 +1002,6 @@ fn invoke_predicate_lambda(
     let Value::Record(rec) = &arg_record else {
         return Err(eval.trap_error("expected record argument for predicate", span));
     };
-    eval.call_stack.push(StackFrame {
-        name: format!("predicate@{origin}"),
-        span,
-    });
-    eval.env.push_lexical_frame(lexical_finals.clone());
     let mut cap_names = Vec::with_capacity(captures.len());
     let mut cap_vals = Vec::with_capacity(captures.len());
     for (cname, cval) in captures {
@@ -1024,6 +1020,12 @@ fn invoke_predicate_lambda(
         param_names.push(pname.clone());
         arg_vals.push(pval);
     }
+
+    eval.call_stack.push(StackFrame {
+        name: format!("predicate@{origin}"),
+        span,
+    });
+    eval.env.push_lexical_frame(lexical_finals.clone());
 
     let inst_res = {
         let mut store = eval.ir_store.borrow_mut();

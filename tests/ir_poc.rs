@@ -606,7 +606,12 @@ fn specialize_polymorphic_multi_materialization_and_widening() {
     let Value::Computation(id_comp) = id_val else {
         panic!();
     };
-    let id_tid = store.template_for_origin(id_comp.origin()).expect("id template");
+    let id_tid = store
+        .staged_origin_templates
+        .iter()
+        .find(|(o, _, _)| *o == id_comp.origin())
+        .map(|(_, _, tid)| *tid)
+        .expect("id template");
     assert_eq!(
         store.instances_of(id_tid).len(),
         2,
@@ -629,7 +634,10 @@ fn specialize_polymorphic_multi_materialization_and_widening() {
         panic!();
     };
     let bump_tid = store
-        .template_for_origin(bump_comp.origin())
+        .staged_origin_templates
+        .iter()
+        .find(|(o, _, _)| *o == bump_comp.origin())
+        .map(|(_, _, tid)| *tid)
         .expect("bump template");
     assert!(
         store.instances_of(bump_tid).len() <= store.max_instances_per_template + 1,
@@ -1205,5 +1213,332 @@ fn lower_all_repo_chirp_files() {
     );
     eprintln!(
         "Successfully lowered {lowered_count} repo .chirp files to IR Templates (skipped {parse_skipped} intentional lex/parse-error fixtures)"
+    );
+}
+
+fn eval_source_ok(src: &str) {
+    let mut engine = make_engine();
+    let _ = engine
+        .eval_source("<sec1-test>", src)
+        .unwrap_or_else(|t| panic!("expected success on:\n{src}\ngot trap: {t}"));
+}
+
+fn eval_source_err(src: &str) -> chirp::Trap {
+    let mut engine = make_engine();
+    engine
+        .eval_source("<sec1-test>", src)
+        .expect_err(&format!("expected trap on:\n{src}"))
+}
+
+#[test]
+fn sec1_do_block_tail_none_yields_novalue_and_constrained_traps() {
+    let mut engine = make_engine();
+    let res = run_ir_module(&mut engine, "do { 1 + 2; }").expect("unconstrained do");
+    assert!(matches!(res, Completion::NoValue), "got {res:?}");
+
+    let err = eval_source_err("let x = do : int { 1; };");
+    assert_eq!(err.kind, TrapKind::Error);
+}
+
+#[test]
+fn sec1_do_block_bare_break_in_constrained_and_valued_do() {
+    let err = eval_source_err("let x = do #lbl : int { if (true) { break #lbl; } 42 };");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Unconstrained do with a valued break and a bare break: bare break yields NoValue, not `false`.
+    let err2 = eval_source_err(
+        "let x = do #lbl { if (true) { break #lbl; } break #lbl 42; };",
+    );
+    assert_eq!(err2.kind, TrapKind::Error);
+    assert!(
+        err2.message.contains("without yielding a value"),
+        "unexpected error: {}",
+        err2.message
+    );
+
+    // Statement-context unconstrained do with bare break and valued break succeeds.
+    eval_source_ok("do #lbl { if (true) { break #lbl; } break #lbl 42; };");
+}
+
+#[test]
+fn sec1_break_continue_from_shadowing_scope_preserves_outer_mut() {
+    let mut engine = make_engine();
+    let res = run_ir_module(
+        &mut engine,
+        r#"
+        let mut x: int = 10;
+        do #out {
+            let mut x: string = "inner";
+            x = "updated";
+            break #out;
+        };
+        x;
+        "#,
+    )
+    .expect("do break from shadowing scope");
+    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10)));
+
+    let mut engine2 = make_engine();
+    let res2 = run_ir_module(
+        &mut engine2,
+        r#"
+        let mut x: int = 10;
+        let mut i: int = 0;
+        while (i < 2) {
+            i += 1;
+            let mut x: string = "inner";
+            x = "updated";
+            continue;
+        }
+        x;
+        "#,
+    )
+    .expect("while continue from shadowing scope");
+    assert!(matches!(res2, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10)));
+}
+
+#[test]
+fn sec1_short_circuit_mut_updates_and_non_local_exit_stability() {
+    let mut engine = make_engine();
+    let res = run_ir_module(
+        &mut engine,
+        r#"
+        let mut x: int = 0;
+        let a = false && (do { x = 10; true });
+        let b = true || (do { x = 20; true });
+        let c = true && (do { x = 30; true });
+        let d = false || (do { x = 40; true });
+        x;
+        "#,
+    )
+    .expect("short circuit mut updates");
+    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(40)));
+
+    // Non-local return/break inside && / || must not leak stability frames.
+    eval_source_ok(
+        r#"
+        let T = trait(Self) { m: (pos self: Self) -> bool };
+        let f(pos flag: bool): bool {
+            if (flag && (return true)) { return false; }
+            false
+        }
+        let g(pos flag: bool): bool {
+            do #b : bool {
+                let dummy = flag || (break #b true);
+                false
+            }
+        }
+        let r1 = f(true);
+        let r2 = g(false);
+        // If stability frames leaked, a strict check after f/g would misbehave.
+        let r = 1 ∈ T;
+        _promise(r == false);
+        "#,
+    );
+}
+
+#[test]
+fn sec1_local_final_enforced_in_nested_lambdas_traits_predicates_and_dependent_results() {
+    // Nested lambda parameter
+    let err = eval_source_err("let outer() { let final x = 1; let inner(pos x: int) => x; } outer();");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Nested lambda local let
+    let err = eval_source_err("let outer() { let final x = 1; let inner() { let x = 2; x }; inner(); } outer();");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Nested trait self_param
+    let err = eval_source_err("let outer() { let final Self = 1; let T = trait(Self) { m: (pos self: Self) -> int }; } outer();");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Nested predicate set var
+    let err = eval_source_err("let outer() { let final x = 1; let S = { x: int | x > 0 }; } outer();");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Dependent result constraint
+    let err = eval_source_err("let outer() { let final x = 1; let f(pos a: int): { x: int | x > 0 } => a; } outer();");
+    assert_eq!(err.kind, TrapKind::Error);
+}
+
+#[test]
+fn sec1_while_carries_mut_modified_only_in_cond() {
+    let mut engine = make_engine();
+    let res = run_ir_module(
+        &mut engine,
+        r#"
+        let mut n: int = 0;
+        while (do { n += 1; n < 4 }) { }
+        n;
+        "#,
+    )
+    .expect("while cond mut");
+    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(4)));
+}
+
+#[test]
+fn sec1_diverging_subexpressions_in_if_match_while() {
+    eval_source_ok(
+        r#"
+        let f(): int {
+            let v1 = if (return 42) { 1 } else { 2 };
+            99
+        }
+        let g(): int {
+            let v2 = match (return 7) {
+                int => 1,
+            };
+            99
+        }
+        let h(): int {
+            while (return 9) { }
+            99
+        }
+        _promise(f() == 42);
+        _promise(g() == 7);
+        _promise(h() == 9);
+        "#,
+    );
+}
+
+#[test]
+fn sec1_inline_lambda_bare_return_traps_and_staged_origin_cache_respects_result_constraint() {
+    let err = eval_source_err("let f = fn(): int { return; }; f();");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // Staged origin cache must not conflate different fixed result constraints on same OriginId.
+    let mut store = IrStore::new();
+    let mut engine = make_engine();
+    let src = "let make(pos C: _Set) => fn(): C => 1;";
+    engine.eval_source("<staged-origin>", src).expect("stage");
+    let make_val = engine.evaluator.env.get("make").unwrap().value.clone();
+
+    let c1 = chirp::eval::call::call_callable(
+        &mut engine.evaluator,
+        &make_val,
+        chirp::eval::call::ResolvedCallArgs::Positional {
+            unnamed: vec![Value::Nature(chirp::model::Nature::Int)],
+            named: Default::default(),
+        },
+        None,
+    )
+    .expect("make(int)");
+    let Completion::Value(Value::Computation(comp1)) = c1 else {
+        panic!("expected computation");
+    };
+    let c2 = chirp::eval::call::call_callable(
+        &mut engine.evaluator,
+        &make_val,
+        chirp::eval::call::ResolvedCallArgs::Positional {
+            unnamed: vec![Value::Nature(chirp::model::Nature::String)],
+            named: Default::default(),
+        },
+        None,
+    )
+    .expect("make(string)");
+    let Completion::Value(Value::Computation(comp2)) = c2 else {
+        panic!("expected computation");
+    };
+
+    let tid1 = Lowerer::lower_user_lambda(&mut store, "f_int", &comp1).expect("lower int");
+    let tid2 = Lowerer::lower_user_lambda(&mut store, "f_str", &comp2).expect("lower str");
+    assert_ne!(tid1, tid2, "templates with distinct result constraints must not alias");
+}
+
+#[test]
+fn sec1_reserved_underscore_labels_rejected_outside_bootstrap() {
+    for src in [
+        "do #_bad { 1 };",
+        "while #_bad (false) { }",
+        "for #_bad (x in [1]) { }",
+        "#_bad: { 1; }",
+    ] {
+        let err = eval_source_err(src);
+        assert_eq!(err.kind, TrapKind::Error, "for {src}");
+    }
+}
+
+#[test]
+fn sec1_let_destructure_rejects_trait() {
+    let err = eval_source_err(
+        r#"
+        let T = trait(Self) { foo: (pos self: Self) -> int };
+        let { foo } = T;
+        "#,
+    );
+    assert_eq!(err.kind, TrapKind::Error);
+}
+
+#[test]
+fn sec1_belongs_range_obligation_verified() {
+    let err = eval_source_err(
+        r#"
+        let S = struct { pos x: int };
+        impl _Set for S {
+            belongs(pos self: S, v) => true,
+            belongs_range(pos self: S, candidates: _Set) => {false},
+        }
+        let s = S(1);
+        let impl_sv = _Set[S];
+        impl_sv.belongs_range(s, candidates={1});
+        "#,
+    );
+    assert_eq!(err.kind, TrapKind::Error);
+    assert!(
+        err.message.contains("obligation violation"),
+        "unexpected error: {}",
+        err.message
+    );
+}
+
+#[test]
+fn sec1_excess_positional_args_in_fast_path_traps() {
+    let err = eval_source_err("let f(pos a: int) => a; f(1, 2);");
+    assert_eq!(err.kind, TrapKind::Error);
+    assert!(
+        err.message.contains("too many positional arguments"),
+        "unexpected error: {}",
+        err.message
+    );
+}
+
+#[test]
+fn sec1_mutual_in_loop_does_not_grow_ir_store() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<mutual-loop>",
+            r#"
+            let mut i: int = 0;
+            while (i < 10) {
+                let m = mutual {
+                    A = struct { x: int },
+                    B = A,
+                };
+                i += 1;
+            }
+            "#,
+        )
+        .expect("mutual in loop");
+    let count_after_10 = engine.evaluator.ir_store.borrow().templates.len();
+    engine
+        .eval_source(
+            "<mutual-loop-2>",
+            r#"
+            let mut j: int = 0;
+            while (j < 20) {
+                let m = mutual {
+                    C = struct { x: int },
+                    D = C,
+                };
+                j += 1;
+            }
+            "#,
+        )
+        .expect("mutual in loop 2");
+    let count_after_30 = engine.evaluator.ir_store.borrow().templates.len();
+    // Only the two top-level statement templates should be added, not 10 or 20*2 templates from eval_expr_ir.
+    assert!(
+        count_after_30 - count_after_10 <= 4,
+        "ir_store grew unexpectedly: {count_after_10} -> {count_after_30}"
     );
 }

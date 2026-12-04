@@ -669,7 +669,11 @@ fn eval_guard(
             }
         }
 
-        GuardOp::HasField { obj, field } => {
+        GuardOp::HasField {
+            obj,
+            field,
+            allow_trait,
+        } => {
             let c = &env[obj.0 as usize];
             match c {
                 Value::Shape(sh) => {
@@ -712,7 +716,15 @@ fn eval_guard(
                             GuardOutcome::FoldTrap(format!("enum has no symbol `{field}`"))
                         }
                     }
-                    Some(Value::Trait(_)) => GuardOutcome::Eliminate,
+                    Some(Value::Trait(_)) => {
+                        if *allow_trait {
+                            GuardOutcome::Eliminate
+                        } else {
+                            GuardOutcome::FoldTrap(format!(
+                                "value of nature _trait has no field `{field}`"
+                            ))
+                        }
+                    }
                     _ if matches!(
                         c,
                         Value::Nature(Nature::Int | Nature::Bool | Nature::Char | Nature::String)
@@ -1223,6 +1235,7 @@ fn abstract_eval_op(
         | Op::DefineGlobal { .. }
         | Op::StoreGlobal { .. }
         | Op::CheckDecl { .. }
+        | Op::CheckLabel { .. }
         | Op::StabilityPush
         | Op::StabilityMergeTop
         | Op::StabilityMergeShortCircuit { .. } => (Value::UniversalSet, None),
@@ -1231,21 +1244,24 @@ fn abstract_eval_op(
             callee,
             unnamed,
             named,
+            belongs_range_receiver,
         } => {
-            // Try devirtualizing known callees (TraitDispatcher, UserLambda, NativeId).
-            let callee_c = &env[callee.0 as usize];
-            if let Some(callee_val) = as_singleton(callee_c).cloned() {
-                if let Some((res_c, new_op)) = try_devirtualize_call(
-                    store,
-                    eval,
-                    &callee_val,
-                    unnamed,
-                    named,
-                    env,
-                    registry_mode,
-                    stats,
-                ) {
-                    return (res_c, Some(new_op));
+            if belongs_range_receiver.is_none() {
+                // Try devirtualizing known callees (TraitDispatcher, UserLambda, NativeId).
+                let callee_c = &env[callee.0 as usize];
+                if let Some(callee_val) = as_singleton(callee_c).cloned() {
+                    if let Some((res_c, new_op)) = try_devirtualize_call(
+                        store,
+                        eval,
+                        &callee_val,
+                        unnamed,
+                        named,
+                        env,
+                        registry_mode,
+                        stats,
+                    ) {
+                        return (res_c, Some(new_op));
+                    }
                 }
             }
             (Value::UniversalSet, None)
@@ -2509,6 +2525,7 @@ fn remap_op_vals(op: &mut Op, f: &dyn Fn(ValId) -> ValId) {
         | Op::MakeLabelSet(_)
         | Op::MakeEnum { .. }
         | Op::CheckDecl { .. }
+        | Op::CheckLabel { .. }
         | Op::StabilityPush
         | Op::StabilityMergeTop
         | Op::TrapError { .. }
@@ -2674,11 +2691,15 @@ fn remap_op_vals(op: &mut Op, f: &dyn Fn(ValId) -> ValId) {
             callee,
             base,
             overrides,
+            belongs_range_receiver,
         } => {
             *callee = f(*callee);
             *base = f(*base);
             for (_, v) in overrides {
                 *v = f(*v);
+            }
+            if let Some(r) = belongs_range_receiver {
+                *r = f(*r);
             }
         }
         Op::ImplTrait {
@@ -2696,6 +2717,7 @@ fn remap_op_vals(op: &mut Op, f: &dyn Fn(ValId) -> ValId) {
             callee,
             unnamed,
             named,
+            belongs_range_receiver,
         } => {
             *callee = f(*callee);
             for v in unnamed {
@@ -2703,6 +2725,9 @@ fn remap_op_vals(op: &mut Op, f: &dyn Fn(ValId) -> ValId) {
             }
             for (_, v) in named {
                 *v = f(*v);
+            }
+            if let Some(r) = belongs_range_receiver {
+                *r = f(*r);
             }
         }
         Op::TraitDispatch {

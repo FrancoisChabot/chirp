@@ -123,8 +123,12 @@ pub enum GuardOp {
     RequireBool { val: ValId },
     /// Ensures normal completion supplies a value in a value context.
     Value { val: ValId },
-    /// Checks `obj` has field/member/symbol `field`.
-    HasField { obj: ValId, field: String },
+    /// Checks `obj` has field/member/symbol `field` (or is a trait when `allow_trait`).
+    HasField {
+        obj: ValId,
+        field: String,
+        allow_trait: bool,
+    },
     /// Protocol precondition for `*val` (`_Dereferenceable.can_deref`).
     CanDeref { val: ValId },
     /// Protocol precondition for `base[index]` (`_Indexable.can_index`).
@@ -191,6 +195,7 @@ impl GuardOp {
 pub struct IrPredicate {
     pub clause: Rc<ast::PredicateClause>,
     pub captures: Vec<(String, ValId)>,
+    pub local_finals: Vec<String>,
 }
 
 /// A lowered result constraint (fixed SSA set or dependent result clause with captures).
@@ -200,6 +205,7 @@ pub enum IrResultClause {
     Dependent {
         clause: Rc<ast::ResultClause>,
         captures: Vec<(String, ValId)>,
+        local_finals: Vec<String>,
     },
 }
 
@@ -309,6 +315,7 @@ pub enum Op {
     MakeTrait {
         def: Rc<ast::TraitDef>,
         captures: Vec<(String, ValId)>,
+        local_finals: Vec<String>,
     },
     /// Construct a parameter space `(pos x: C = d, ... | pred)`.
     MakeParamSpace {
@@ -324,12 +331,14 @@ pub enum Op {
     MakeMutual {
         def: Rc<ast::MutualDef>,
         captures: Vec<(String, ValId)>,
+        local_finals: Vec<String>,
     },
     /// Construct a first-class closure backed by a lowered [`TemplateId`].
     MakeClosure {
         template: TemplateId,
         origin: OriginId,
         captures: Vec<(String, ValId)>,
+        local_finals: Vec<String>,
         param_constraints: Vec<(String, Option<ValId>)>,
         param_defaults: Vec<(String, ValId)>,
         param_order: Vec<String>,
@@ -342,12 +351,14 @@ pub enum Op {
         callee: ValId,
         unnamed: Vec<ValId>,
         named: Vec<(String, ValId)>,
+        belongs_range_receiver: Option<ValId>,
     },
     /// Spread call `callee(...base, k=v, ...)`.
     SpreadCall {
         callee: ValId,
         base: ValId,
         overrides: Vec<(String, ValId)>,
+        belongs_range_receiver: Option<ValId>,
     },
     /// Start an `_Enumerable` cursor (`for` loop initialization).
     EnumStart { source: ValId, check_set: bool },
@@ -365,6 +376,8 @@ pub enum Op {
     },
     /// Check declaration rules (`_`-prefix outside bootstrap, shadowing `final` bindings).
     CheckDecl { name: String },
+    /// Check reserved `_`-prefixed label rules outside bootstrap.
+    CheckLabel { label: String },
     /// Push a child stability frame (for short-circuit `&&` / `||` absence isolation).
     StabilityPush,
     /// Pop the top stability frame and merge its open absences into the parent frame.

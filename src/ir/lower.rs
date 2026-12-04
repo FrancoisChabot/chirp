@@ -46,21 +46,32 @@ struct VarInfo {
 }
 
 #[derive(Debug, Clone)]
+struct CarriedVar {
+    scope_depth: usize,
+    name: String,
+    val: ValId,
+    declared_constraint: Option<ValId>,
+}
+
+#[derive(Debug, Clone)]
 enum ControlTarget {
     Loop {
         label: Option<String>,
         continue_bb: BlockId,
         break_bb: BlockId,
-        carried_vars: Vec<String>,
+        carried_vars: Vec<(usize, String)>,
         /// Collected outgoing `break` edges: `(source_bb, carried_vals)`.
         break_edges_present: bool,
+        stability_depth: usize,
     },
     DoBlock {
         label: Option<String>,
         exit_bb: BlockId,
         result_constraint: Option<ValId>,
-        carried_vars: Vec<String>,
+        carried_vars: Vec<(usize, String)>,
         has_value_break: bool,
+        bare_break_blocks: Vec<BlockId>,
+        stability_depth: usize,
     },
 }
 
@@ -84,6 +95,8 @@ pub struct Lowerer<'a> {
     top_level_globals: bool,
     /// True once the current block has been terminated (jump/branch/return/unreachable).
     terminated: bool,
+    /// Current nesting depth of `Op::StabilityPush` frames within the active block/path.
+    stability_depth: usize,
 }
 
 impl<'a> Lowerer<'a> {
@@ -221,15 +234,16 @@ impl<'a> Lowerer<'a> {
             ));
         };
 
-        if let Some(existing) = store.template_for_origin(*origin) {
-            return Ok(existing);
-        }
-
-        let capture_names: Vec<String> = captures.iter().map(|(k, _)| k.clone()).collect();
         let fixed_result = match result_constraint {
             Some(ResultConstraint::Fixed(v)) => Some(v.clone()),
             _ => None,
         };
+
+        if let Some(existing) = store.staged_template_for_origin(*origin, fixed_result.as_ref()) {
+            return Ok(existing);
+        }
+
+        let capture_names: Vec<String> = captures.iter().map(|(k, _)| k.clone()).collect();
 
         let mut l = Self::new(store);
         l.scopes.push(HashMap::new());
@@ -317,11 +331,14 @@ impl<'a> Lowerer<'a> {
             param_names: param_names.clone(),
             param_order: param_order.clone(),
             declared_param_constraints: param_space.fields.clone(),
-            declared_result_constraint: fixed_result,
+            declared_result_constraint: fixed_result.clone(),
             blocks: l.blocks,
             next_val: l.next_val,
         };
-        Ok(l.store.add_template(template))
+        let tid = l.store.add_template_uncached(template);
+        l.store
+            .register_staged_template(*origin, fixed_result, tid);
+        Ok(tid)
     }
 
     /// Lowers a `UserLambda` canonically for runtime execution (no concrete capture values or
@@ -518,6 +535,7 @@ impl<'a> Lowerer<'a> {
             has_result_constraint: false,
             top_level_globals: false,
             terminated: false,
+            stability_depth: 0,
         }
     }
 
@@ -546,20 +564,24 @@ impl<'a> Lowerer<'a> {
 
     fn emit(&mut self, op: Op, span: Option<Span>) -> ValId {
         let res = self.alloc_val();
-        self.blocks[self.cur_bb.0 as usize].insts.push(Inst {
-            result: Some(res),
-            span,
-            op,
-        });
+        if !self.terminated {
+            self.blocks[self.cur_bb.0 as usize].insts.push(Inst {
+                result: Some(res),
+                span,
+                op,
+            });
+        }
         res
     }
 
     fn emit_void(&mut self, op: Op, span: Option<Span>) {
-        self.blocks[self.cur_bb.0 as usize].insts.push(Inst {
-            result: None,
-            span,
-            op,
-        });
+        if !self.terminated {
+            self.blocks[self.cur_bb.0 as usize].insts.push(Inst {
+                result: None,
+                span,
+                op,
+            });
+        }
     }
 
     fn terminate(&mut self, term: Terminator) {
@@ -602,36 +624,83 @@ impl<'a> Lowerer<'a> {
         false
     }
 
-    /// Snapshot of all currently visible `mut` variables and their current `ValId`s.
-    fn snapshot_mut_vars(&self) -> Vec<(String, ValId, Option<ValId>)> {
+    fn set_var_val_at(&mut self, scope_depth: usize, name: &str, new_val: ValId) -> bool {
+        if let Some(scope) = self.scopes.get_mut(scope_depth) {
+            if let Some(info) = scope.get_mut(name) {
+                info.val = new_val;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Snapshot of all currently visible `mut` variables (by `(scope_depth, name)`) and their current `ValId`s.
+    fn snapshot_mut_vars(&self) -> Vec<CarriedVar> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
-        for scope in self.scopes.iter().rev() {
+        for (scope_depth, scope) in self.scopes.iter().enumerate().rev() {
             for (name, info) in scope {
                 if seen.insert(name.clone()) && info.is_mut {
-                    out.push((name.clone(), info.val, info.declared_constraint));
+                    out.push(CarriedVar {
+                        scope_depth,
+                        name: name.clone(),
+                        val: info.val,
+                        declared_constraint: info.declared_constraint,
+                    });
                 }
             }
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_by(|a, b| a.name.cmp(&b.name));
         out
     }
 
-    fn restore_mut_vars(&mut self, snap: &[(String, ValId, Option<ValId>)]) {
-        for (name, val, _) in snap {
-            self.set_var_val(name, *val);
+    fn restore_mut_vars(&mut self, snap: &[CarriedVar]) {
+        for cv in snap {
+            self.set_var_val_at(cv.scope_depth, &cv.name, cv.val);
         }
     }
 
-    fn current_vals_for(&self, names: &[String]) -> Vec<ValId> {
-        names
-            .iter()
-            .map(|n| {
-                self.lookup_var(n)
+    fn current_vals_for(&self, vars: &[(usize, String)]) -> Vec<ValId> {
+        vars.iter()
+            .map(|(depth, name)| {
+                self.scopes
+                    .get(*depth)
+                    .and_then(|s| s.get(name))
                     .expect("carried mut var must remain in scope")
                     .val
             })
             .collect()
+    }
+
+    fn current_local_finals(&self) -> Vec<String> {
+        let mut finals = BTreeSet::new();
+        for scope in &self.scopes {
+            for (name, info) in scope {
+                if info.is_final {
+                    finals.insert(name.clone());
+                }
+            }
+        }
+        finals.into_iter().collect()
+    }
+
+    fn check_label(&mut self, label: Option<&str>, span: Span) {
+        if let Some(lbl) = label {
+            if lbl.starts_with('_') {
+                self.emit_void(
+                    Op::CheckLabel {
+                        label: lbl.to_string(),
+                    },
+                    Some(span),
+                );
+            }
+        }
+    }
+
+    fn emit_stability_merges(&mut self, count: usize, span: Span) {
+        for _ in 0..count {
+            self.emit_void(Op::StabilityMergeTop, Some(span));
+        }
     }
 
     fn lower_captures(&mut self, names: &[String], span: Span) -> Vec<(String, ValId)> {
@@ -652,6 +721,7 @@ impl<'a> Lowerer<'a> {
         IrPredicate {
             clause: Rc::new(clause.clone()),
             captures,
+            local_finals: self.current_local_finals(),
         }
     }
 
@@ -671,6 +741,7 @@ impl<'a> Lowerer<'a> {
             Ok(IrResultClause::Dependent {
                 clause: Rc::new(rc.clone()),
                 captures,
+                local_finals: self.current_local_finals(),
             })
         }
     }
@@ -713,6 +784,9 @@ impl<'a> Lowerer<'a> {
                 let c_val = match constraint {
                     Some(c_expr) => {
                         let cv = self.lower_value_expr(c_expr)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         self.emit_void(
                             Op::Guard(GuardOp::RequireSet { val: cv }),
                             Some(c_expr.span),
@@ -722,6 +796,9 @@ impl<'a> Lowerer<'a> {
                     None => None,
                 };
                 let init_val = self.lower_value_expr(init)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 if let Some(cv) = c_val {
                     self.emit_void(
                         Op::Guard(GuardOp::Belongs {
@@ -793,6 +870,9 @@ impl<'a> Lowerer<'a> {
                     let cv = match &item.constraint {
                         Some(c_expr) => {
                             let v = self.lower_value_expr(c_expr)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
                             self.emit_void(
                                 Op::Guard(GuardOp::RequireSet { val: v }),
                                 Some(c_expr.span),
@@ -804,12 +884,16 @@ impl<'a> Lowerer<'a> {
                     constraints.push(cv);
                 }
                 let init_val = self.lower_value_expr(init)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let mut extracted = Vec::with_capacity(items.len());
                 for (item, cv) in items.iter().zip(constraints) {
                     self.emit_void(
                         Op::Guard(GuardOp::HasField {
                             obj: init_val,
                             field: item.src.clone(),
+                            allow_trait: false,
                         }),
                         Some(item.span),
                     );
@@ -880,6 +964,9 @@ impl<'a> Lowerer<'a> {
                     }
                     let new_val = if path.is_empty() {
                         let rhs = self.lower_value_expr(value)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         match op {
                             None => rhs,
                             Some(bin_op) => {
@@ -911,6 +998,9 @@ impl<'a> Lowerer<'a> {
                     let cur_val = self.emit(Op::LoadGlobal(target.clone()), Some(stmt.span));
                     let new_val = if path.is_empty() {
                         let rhs = self.lower_value_expr(value)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         match op {
                             None => rhs,
                             Some(bin_op) => {
@@ -968,12 +1058,18 @@ impl<'a> Lowerer<'a> {
                 else_branch,
             } => {
                 let cond_val = self.lower_value_expr(cond)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 self.emit_void(
                     Op::Guard(GuardOp::RequireBool { val: cond_val }),
                     Some(cond.span),
                 );
                 let snap = self.snapshot_mut_vars();
-                let mut_names: Vec<String> = snap.iter().map(|(n, _, _)| n.clone()).collect();
+                let carried_vars: Vec<(usize, String)> = snap
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
 
                 let then_bb = self.new_block(false);
                 let else_bb = self.new_block(false);
@@ -994,7 +1090,7 @@ impl<'a> Lowerer<'a> {
                 self.pop_scope();
                 let then_falls_through = !self.terminated;
                 let then_mut_vals = if then_falls_through {
-                    let vals = self.current_vals_for(&mut_names);
+                    let vals = self.current_vals_for(&carried_vars);
                     self.terminate(Terminator::Jump {
                         target: join_bb,
                         args: vals.clone(),
@@ -1014,7 +1110,7 @@ impl<'a> Lowerer<'a> {
                 }
                 let else_falls_through = !self.terminated;
                 if else_falls_through {
-                    let vals = self.current_vals_for(&mut_names);
+                    let vals = self.current_vals_for(&carried_vars);
                     self.terminate(Terminator::Jump {
                         target: join_bb,
                         args: vals,
@@ -1028,28 +1124,33 @@ impl<'a> Lowerer<'a> {
                 }
                 let _ = then_mut_vals;
                 self.switch_to(join_bb);
-                for (name, _, dc) in &snap {
+                for cv in &snap {
                     let pv = self.alloc_val();
                     self.blocks[join_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 Ok(None)
             }
 
             StmtKind::While { label, cond, body } => {
-                let assigned = collect_assigned_vars(body);
+                self.check_label(label.as_deref(), stmt.span);
+                let mut assigned = collect_assigned_vars(body);
+                collect_assigned_expr(cond, &mut assigned);
                 let full_snap = self.snapshot_mut_vars();
-                let carried: Vec<(String, ValId, Option<ValId>)> = full_snap
+                let carried: Vec<CarriedVar> = full_snap
                     .iter()
-                    .filter(|(n, _, _)| assigned.contains(n))
+                    .filter(|cv| assigned.contains(&cv.name))
                     .cloned()
                     .collect();
-                let carried_names: Vec<String> = carried.iter().map(|(n, _, _)| n.clone()).collect();
-                let init_args: Vec<ValId> = carried.iter().map(|(_, v, _)| *v).collect();
+                let carried_vars: Vec<(usize, String)> = carried
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
+                let init_args: Vec<ValId> = carried.iter().map(|cv| cv.val).collect();
 
                 let header_bb = self.new_block(true);
                 let body_bb = self.new_block(false);
@@ -1057,12 +1158,12 @@ impl<'a> Lowerer<'a> {
 
                 // Populate header block params with declared_constraint for loop-header widening.
                 let mut header_vals = Vec::with_capacity(carried.len());
-                for (name, _, dc) in &carried {
+                for cv in &carried {
                     let pv = self.alloc_val();
                     self.blocks[header_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
                     header_vals.push(pv);
                 }
@@ -1074,68 +1175,94 @@ impl<'a> Lowerer<'a> {
 
                 // Header block
                 self.switch_to(header_bb);
-                for (name, hv) in carried_names.iter().zip(&header_vals) {
-                    self.set_var_val(name, *hv);
+                for (cv, hv) in carried.iter().zip(&header_vals) {
+                    self.set_var_val_at(cv.scope_depth, &cv.name, *hv);
                 }
                 let cond_val = self.lower_value_expr(cond)?;
-                self.emit_void(
-                    Op::Guard(GuardOp::RequireBool { val: cond_val }),
-                    Some(cond.span),
-                );
-                let header_exit_args = self.current_vals_for(&carried_names);
-                self.terminate(Terminator::Branch {
-                    cond: cond_val,
-                    then_bb: body_bb,
-                    then_args: Vec::new(),
-                    else_bb: exit_bb,
-                    else_args: header_exit_args,
-                });
-
-                // Body block
-                self.targets.push(ControlTarget::Loop {
-                    label: label.clone(),
-                    continue_bb: header_bb,
-                    break_bb: exit_bb,
-                    carried_vars: carried_names.clone(),
-                    break_edges_present: false,
-                });
-                self.switch_to(body_bb);
-                self.push_scope();
-                let _ = self.lower_stmt(body)?;
-                self.pop_scope();
                 if !self.terminated {
-                    let back_args = self.current_vals_for(&carried_names);
-                    self.terminate(Terminator::Jump {
-                        target: header_bb,
-                        args: back_args,
+                    self.emit_void(
+                        Op::Guard(GuardOp::RequireBool { val: cond_val }),
+                        Some(cond.span),
+                    );
+                    let header_exit_args = self.current_vals_for(&carried_vars);
+                    self.terminate(Terminator::Branch {
+                        cond: cond_val,
+                        then_bb: body_bb,
+                        then_args: Vec::new(),
+                        else_bb: exit_bb,
+                        else_args: header_exit_args,
                     });
+
+                    // Body block
+                    self.targets.push(ControlTarget::Loop {
+                        label: label.clone(),
+                        continue_bb: header_bb,
+                        break_bb: exit_bb,
+                        carried_vars: carried_vars.clone(),
+                        break_edges_present: false,
+                        stability_depth: self.stability_depth,
+                    });
+                    self.switch_to(body_bb);
+                    self.push_scope();
+                    let _ = self.lower_stmt(body)?;
+                    self.pop_scope();
+                    if !self.terminated {
+                        let back_args = self.current_vals_for(&carried_vars);
+                        self.terminate(Terminator::Jump {
+                            target: header_bb,
+                            args: back_args,
+                        });
+                    }
+                    self.targets.pop();
                 }
-                self.targets.pop();
+
+                let exit_reachable = self.blocks.iter().any(|b| match &b.term {
+                    Terminator::Jump { target, .. } => *target == exit_bb,
+                    Terminator::Branch {
+                        then_bb, else_bb, ..
+                    } => *then_bb == exit_bb || *else_bb == exit_bb,
+                    _ => false,
+                });
+                if !exit_reachable {
+                    self.terminated = true;
+                    return Ok(None);
+                }
 
                 // Exit block: restore non-carried mut vars to pre-loop values, then bind carried params.
                 self.restore_mut_vars(&full_snap);
                 self.switch_to(exit_bb);
-                for (name, _, dc) in &carried {
+                for cv in &carried {
                     let pv = self.alloc_val();
                     self.blocks[exit_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 Ok(None)
             }
 
             StmtKind::Match { subject, arms } => {
                 let subj = self.lower_value_expr(subject)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let snap = self.snapshot_mut_vars();
-                let mut_names: Vec<String> = snap.iter().map(|(n, _, _)| n.clone()).collect();
+                let carried_vars: Vec<(usize, String)> = snap
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
                 let join_bb = self.new_block(false);
                 let mut any_falls_through = false;
+                let mut selector_diverged = false;
 
                 for arm in arms {
                     let sel = self.lower_value_expr(&arm.selector)?;
+                    if self.terminated {
+                        selector_diverged = true;
+                        break;
+                    }
                     self.emit_void(
                         Op::Guard(GuardOp::RequireSet { val: sel }),
                         Some(arm.selector.span),
@@ -1165,7 +1292,7 @@ impl<'a> Lowerer<'a> {
                     self.pop_scope();
                     if !self.terminated {
                         any_falls_through = true;
-                        let args = self.current_vals_for(&mut_names);
+                        let args = self.current_vals_for(&carried_vars);
                         self.terminate(Terminator::Jump {
                             target: join_bb,
                             args,
@@ -1176,28 +1303,30 @@ impl<'a> Lowerer<'a> {
                     self.switch_to(next_bb);
                 }
 
-                // Exhaustiveness fallthrough trap (pruned when arms are statically exhaustive).
-                self.emit_void(
-                    Op::TrapError {
-                        message: "non-exhaustive match: no arm matched subject".to_string(),
-                    },
-                    Some(stmt.span),
-                );
-                self.terminate(Terminator::Unreachable);
+                if !selector_diverged {
+                    // Exhaustiveness fallthrough trap (pruned when arms are statically exhaustive).
+                    self.emit_void(
+                        Op::TrapError {
+                            message: "non-exhaustive match: no arm matched subject".to_string(),
+                        },
+                        Some(stmt.span),
+                    );
+                    self.terminate(Terminator::Unreachable);
+                }
 
                 if !any_falls_through {
                     self.terminated = true;
                     return Ok(None);
                 }
                 self.switch_to(join_bb);
-                for (name, _, dc) in &snap {
+                for cv in &snap {
                     let pv = self.alloc_val();
                     self.blocks[join_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 Ok(None)
             }
@@ -1209,10 +1338,14 @@ impl<'a> Lowerer<'a> {
                 source,
                 body,
             } => {
+                self.check_label(label.as_deref(), stmt.span);
                 if !self.check_local_decl(var, stmt.span) {
                     return Ok(None);
                 }
                 let src_val = self.lower_value_expr(source)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 if *check_set {
                     self.emit_void(
                         Op::Guard(GuardOp::RequireSet { val: src_val }),
@@ -1230,12 +1363,15 @@ impl<'a> Lowerer<'a> {
                 let assigned = collect_assigned_vars(body);
                 let full_snap = self.snapshot_mut_vars();
                 // Exclude any outer mut var shadowed by the immutable loop variable `var`.
-                let carried: Vec<(String, ValId, Option<ValId>)> = full_snap
+                let carried: Vec<CarriedVar> = full_snap
                     .iter()
-                    .filter(|(n, _, _)| n != var && assigned.contains(n))
+                    .filter(|cv| cv.name != *var && assigned.contains(&cv.name))
                     .cloned()
                     .collect();
-                let carried_names: Vec<String> = carried.iter().map(|(n, _, _)| n.clone()).collect();
+                let carried_vars: Vec<(usize, String)> = carried
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
 
                 let header_bb = self.new_block(true);
                 let body_bb = self.new_block(false);
@@ -1250,20 +1386,20 @@ impl<'a> Lowerer<'a> {
                     declared_constraint: None,
                 });
                 let mut header_mut_vals = Vec::with_capacity(carried.len());
-                for (name, _, dc) in &carried {
+                for cv in &carried {
                     let pv = self.alloc_val();
                     self.blocks[header_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
                     header_mut_vals.push(pv);
                 }
 
                 let mut init_args = Vec::with_capacity(1 + carried.len());
                 init_args.push(cursor_init);
-                for (_, v, _) in &carried {
-                    init_args.push(*v);
+                for cv in &carried {
+                    init_args.push(cv.val);
                 }
                 self.terminate(Terminator::Jump {
                     target: header_bb,
@@ -1272,14 +1408,14 @@ impl<'a> Lowerer<'a> {
 
                 // Header block: check cursor liveness.
                 self.switch_to(header_bb);
-                for (name, hv) in carried_names.iter().zip(&header_mut_vals) {
-                    self.set_var_val(name, *hv);
+                for (cv, hv) in carried.iter().zip(&header_mut_vals) {
+                    self.set_var_val_at(cv.scope_depth, &cv.name, *hv);
                 }
                 let is_live = self.emit(
                     Op::EnumLive { cursor: cursor_cur },
                     Some(source.span),
                 );
-                let header_exit_args = self.current_vals_for(&carried_names);
+                let header_exit_args = self.current_vals_for(&carried_vars);
                 self.terminate(Terminator::Branch {
                     cond: is_live,
                     then_bb: body_bb,
@@ -1293,8 +1429,9 @@ impl<'a> Lowerer<'a> {
                     label: label.clone(),
                     continue_bb: latch_bb,
                     break_bb: exit_bb,
-                    carried_vars: carried_names.clone(),
+                    carried_vars: carried_vars.clone(),
                     break_edges_present: false,
+                    stability_depth: self.stability_depth,
                 });
                 self.switch_to(body_bb);
                 let item_val = self.emit(
@@ -1324,7 +1461,7 @@ impl<'a> Lowerer<'a> {
                 let _ = self.lower_stmt(body)?;
                 self.pop_scope();
                 if !self.terminated {
-                    let latch_args = self.current_vals_for(&carried_names);
+                    let latch_args = self.current_vals_for(&carried_vars);
                     self.terminate(Terminator::Jump {
                         target: latch_bb,
                         args: latch_args,
@@ -1336,12 +1473,12 @@ impl<'a> Lowerer<'a> {
                 self.switch_to(latch_bb);
                 let mut back_args = Vec::with_capacity(1 + carried.len());
                 let mut latch_mut_vals = Vec::with_capacity(carried.len());
-                for (name, _, dc) in &carried {
+                for cv in &carried {
                     let pv = self.alloc_val();
                     self.blocks[latch_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
                     latch_mut_vals.push(pv);
                 }
@@ -1359,24 +1496,33 @@ impl<'a> Lowerer<'a> {
                 // Exit block: restore non-carried mut vars to pre-loop values, then bind carried params.
                 self.restore_mut_vars(&full_snap);
                 self.switch_to(exit_bb);
-                for (name, _, dc) in &carried {
+                for cv in &carried {
                     let pv = self.alloc_val();
                     self.blocks[exit_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 Ok(None)
             }
 
             StmtKind::Impl(imp) => {
                 let trait_val = self.lower_value_expr(&imp.trait_expr)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let target_val = self.lower_value_expr(&imp.target_expr)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let mut entries = Vec::with_capacity(imp.entries.len());
                 for entry in &imp.entries {
                     let v = self.lower_value_expr(&entry.value)?;
+                    if self.terminated {
+                        return Ok(None);
+                    }
                     entries.push((entry.name.clone(), v));
                 }
                 self.emit_void(
@@ -1415,6 +1561,7 @@ impl<'a> Lowerer<'a> {
                         Op::Guard(GuardOp::HasField {
                             obj: cur,
                             field: field.clone(),
+                            allow_trait: false,
                         }),
                         Some(span),
                     );
@@ -1430,6 +1577,9 @@ impl<'a> Lowerer<'a> {
                 }
                 PathSegment::Index(idx_expr) => {
                     let idx_val = self.lower_value_expr(idx_expr)?;
+                    if self.terminated {
+                        return Ok(idx_val);
+                    }
                     self.emit_void(
                         Op::Guard(GuardOp::SeqIndex {
                             base: cur,
@@ -1451,6 +1601,9 @@ impl<'a> Lowerer<'a> {
         }
 
         let rhs = self.lower_value_expr(value)?;
+        if self.terminated {
+            return Ok(rhs);
+        }
         let mut rebuilt = match op {
             None => rhs,
             Some(bin_op) => self.emit_binary_op(bin_op, cur, rhs, span)?,
@@ -1487,9 +1640,13 @@ impl<'a> Lowerer<'a> {
         tail: Option<&Expr>,
         span: Span,
     ) -> Result<Option<ValId>, LowerError> {
+        self.check_label(label, span);
         let rc_val = match constraint {
             Some(c_expr) => {
                 let cv = self.lower_value_expr(c_expr)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 self.emit_void(
                     Op::Guard(GuardOp::RequireSet { val: cv }),
                     Some(c_expr.span),
@@ -1500,25 +1657,30 @@ impl<'a> Lowerer<'a> {
         };
 
         let snap = self.snapshot_mut_vars();
-        let carried_names: Vec<String> = snap.iter().map(|(n, _, _)| n.clone()).collect();
+        let carried_vars: Vec<(usize, String)> = snap
+            .iter()
+            .map(|cv| (cv.scope_depth, cv.name.clone()))
+            .collect();
         let exit_bb = self.new_block(false);
 
         self.targets.push(ControlTarget::DoBlock {
             label: label.map(str::to_string),
             exit_bb,
             result_constraint: rc_val,
-            carried_vars: carried_names.clone(),
+            carried_vars: carried_vars.clone(),
             has_value_break: false,
+            bare_break_blocks: Vec::new(),
+            stability_depth: self.stability_depth,
         });
 
         self.push_scope();
-        let mut last = None;
         for s in entries {
             if self.terminated {
                 break;
             }
-            last = self.lower_stmt(s)?;
+            let _ = self.lower_stmt(s)?;
         }
+        let mut last = None;
         if !self.terminated {
             if let Some(t) = tail {
                 last = self.lower_expr(t)?;
@@ -1527,18 +1689,33 @@ impl<'a> Lowerer<'a> {
         self.pop_scope();
 
         let target = self.targets.pop().unwrap();
-        let has_value_break = matches!(
-            target,
+        let (has_value_break, bare_break_blocks) = match target {
             ControlTarget::DoBlock {
-                has_value_break: true,
+                has_value_break,
+                bare_break_blocks,
                 ..
-            }
-        );
+            } => (has_value_break, bare_break_blocks),
+            _ => (false, Vec::new()),
+        };
 
         let produces_val = last.is_some() || has_value_break || rc_val.is_some();
 
+        if produces_val {
+            for bb_id in bare_break_blocks {
+                let nv = self.alloc_val();
+                self.blocks[bb_id.0 as usize].insts.push(Inst {
+                    result: Some(nv),
+                    span: Some(span),
+                    op: Op::NoValue,
+                });
+                if let Terminator::Jump { args, .. } = &mut self.blocks[bb_id.0 as usize].term {
+                    args.push(nv);
+                }
+            }
+        }
+
         if !self.terminated {
-            let mut args = self.current_vals_for(&carried_names);
+            let mut args = self.current_vals_for(&carried_vars);
             if produces_val {
                 match last {
                     Some(v) => {
@@ -1570,9 +1747,9 @@ impl<'a> Lowerer<'a> {
                             );
                             self.terminate(Terminator::Unreachable);
                         } else {
-                            // Unconstrained do block with a value break: fallthrough shouldn't happen in value context.
-                            let dummy = self.emit(Op::Const(Value::Bool(false)), Some(span));
-                            args.push(dummy);
+                            // Unconstrained do block with a value break: fallthrough yields NoValue.
+                            let nv = self.emit(Op::NoValue, Some(span));
+                            args.push(nv);
                             self.terminate(Terminator::Jump {
                                 target: exit_bb,
                                 args,
@@ -1602,14 +1779,14 @@ impl<'a> Lowerer<'a> {
         }
 
         self.switch_to(exit_bb);
-        for (name, _, dc) in &snap {
+        for cv in &snap {
             let pv = self.alloc_val();
             self.blocks[exit_bb.0 as usize].params.push(BlockParam {
                 val: pv,
-                name: Some(name.clone()),
-                declared_constraint: *dc,
+                name: Some(cv.name.clone()),
+                declared_constraint: cv.declared_constraint,
             });
-            self.set_var_val(name, pv);
+            self.set_var_val_at(cv.scope_depth, &cv.name, pv);
         }
         if produces_val {
             let res_v = self.alloc_val();
@@ -1625,16 +1802,21 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_value_expr(&mut self, expr: &Expr) -> Result<ValId, LowerError> {
+        if self.terminated {
+            return Ok(self.alloc_val());
+        }
         match self.lower_expr(expr)? {
             Some(v) => {
-                if matches!(
-                    expr.kind,
-                    ExprKind::Call { .. }
-                        | ExprKind::Pipe { .. }
-                        | ExprKind::IfExpr { .. }
-                        | ExprKind::MatchExpr { .. }
-                        | ExprKind::DoBlock { .. }
-                ) {
+                if !self.terminated
+                    && matches!(
+                        expr.kind,
+                        ExprKind::Call { .. }
+                            | ExprKind::Pipe { .. }
+                            | ExprKind::IfExpr { .. }
+                            | ExprKind::MatchExpr { .. }
+                            | ExprKind::DoBlock { .. }
+                    )
+                {
                     self.emit_void(Op::Guard(GuardOp::Value { val: v }), Some(expr.span));
                 }
                 Ok(v)
@@ -1745,10 +1927,14 @@ impl<'a> Lowerer<'a> {
 
             ExprKind::Member { object, field } => {
                 let obj = self.lower_value_expr(object)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 self.emit_void(
                     Op::Guard(GuardOp::HasField {
                         obj,
                         field: field.clone(),
+                        allow_trait: true,
                     }),
                     Some(expr.span),
                 );
@@ -1892,19 +2078,58 @@ impl<'a> Lowerer<'a> {
                     }
                 }
 
-                let callee_val = self.lower_value_expr(callee)?;
+                let (belongs_range_receiver, callee_val) =
+                    if let ExprKind::Member { object, field } = &callee.kind {
+                        if field == "belongs_range" {
+                            let obj_val = self.lower_value_expr(object)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
+                            self.emit_void(
+                                Op::Guard(GuardOp::HasField {
+                                    obj: obj_val,
+                                    field: field.clone(),
+                                    allow_trait: true,
+                                }),
+                                Some(callee.span),
+                            );
+                            let cv = self.emit(
+                                Op::GetField {
+                                    obj: obj_val,
+                                    field: field.clone(),
+                                },
+                                Some(callee.span),
+                            );
+                            (Some(obj_val), cv)
+                        } else {
+                            (None, self.lower_value_expr(callee)?)
+                        }
+                    } else {
+                        (None, self.lower_value_expr(callee)?)
+                    };
+                if self.terminated {
+                    return Ok(None);
+                }
                 match args {
                     CallArgs::Spread { base, overrides } => {
                         let base_val = self.lower_value_expr(base)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         let mut ov = Vec::with_capacity(overrides.len());
                         for f in overrides {
-                            ov.push((f.name.clone(), self.lower_value_expr(&f.value)?));
+                            let v = self.lower_value_expr(&f.value)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
+                            ov.push((f.name.clone(), v));
                         }
                         let res = self.emit(
                             Op::SpreadCall {
                                 callee: callee_val,
                                 base: base_val,
                                 overrides: ov,
+                                belongs_range_receiver,
                             },
                             Some(expr.span),
                         );
@@ -1912,11 +2137,15 @@ impl<'a> Lowerer<'a> {
                     }
                     _ => {
                         let (unnamed, named) = self.lower_call_args(args, expr.span)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         let res = self.emit(
                             Op::DynamicCall {
                                 callee: callee_val,
                                 unnamed,
                                 named,
+                                belongs_range_receiver,
                             },
                             Some(expr.span),
                         );
@@ -1934,21 +2163,36 @@ impl<'a> Lowerer<'a> {
             } => {
                 // Desugar `lhs |> callee(a, k=v)` with `lhs` evaluated first.
                 let lhs_val = self.lower_value_expr(lhs)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let callee_val = self.lower_value_expr(callee)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let mut all_unnamed = Vec::with_capacity(1 + unnamed.len());
                 all_unnamed.push(lhs_val);
                 for u in unnamed {
-                    all_unnamed.push(self.lower_value_expr(u)?);
+                    let v = self.lower_value_expr(u)?;
+                    if self.terminated {
+                        return Ok(None);
+                    }
+                    all_unnamed.push(v);
                 }
                 let mut all_named = Vec::with_capacity(named.len());
                 for f in named {
-                    all_named.push((f.name.clone(), self.lower_value_expr(&f.value)?));
+                    let v = self.lower_value_expr(&f.value)?;
+                    if self.terminated {
+                        return Ok(None);
+                    }
+                    all_named.push((f.name.clone(), v));
                 }
                 let res = self.emit(
                     Op::DynamicCall {
                         callee: callee_val,
                         unnamed: all_unnamed,
                         named: all_named,
+                        belongs_range_receiver: None,
                     },
                     Some(expr.span),
                 );
@@ -1968,6 +2212,16 @@ impl<'a> Lowerer<'a> {
                 let mut param_order = Vec::new();
                 let mut param_names = Vec::with_capacity(params.len());
                 for p in params {
+                    if self.lookup_var(&p.name).is_some_and(|info| info.is_final) {
+                        self.emit_void(
+                            Op::TrapError {
+                                message: format!("cannot shadow `final` binding `{}`", p.name),
+                            },
+                            Some(expr.span),
+                        );
+                        self.terminate(Terminator::Unreachable);
+                        return Ok(None);
+                    }
                     param_names.push(p.name.clone());
                     if p.is_pos {
                         param_order.push(p.name.clone());
@@ -2019,6 +2273,7 @@ impl<'a> Lowerer<'a> {
                 } else {
                     let mut child = Lowerer::new(self.store);
                     child.scopes.push(HashMap::new());
+                    child.has_result_constraint = result_constraint.is_some();
                     for cn in &cap_names {
                         let v = child.alloc_val();
                         child.blocks[0].params.push(BlockParam {
@@ -2092,11 +2347,13 @@ impl<'a> Lowerer<'a> {
                     new_tid
                 };
 
+                let local_finals = self.current_local_finals();
                 let res = self.emit(
                     Op::MakeClosure {
                         template: tid,
                         origin: *origin,
                         captures: cap_vals,
+                        local_finals,
                         param_constraints,
                         param_defaults,
                         param_order,
@@ -2152,6 +2409,16 @@ impl<'a> Lowerer<'a> {
                 domain,
                 predicate,
             } => {
+                if self.lookup_var(var).is_some_and(|info| info.is_final) {
+                    self.emit_void(
+                        Op::TrapError {
+                            message: format!("cannot shadow `final` binding `{var}`"),
+                        },
+                        Some(expr.span),
+                    );
+                    self.terminate(Terminator::Unreachable);
+                    return Ok(None);
+                }
                 let dom_val = match domain {
                     Some(d) => {
                         let dv = self.lower_value_expr(d)?;
@@ -2224,11 +2491,26 @@ impl<'a> Lowerer<'a> {
             }
 
             ExprKind::TraitDef(td) => {
+                if self
+                    .lookup_var(&td.self_param)
+                    .is_some_and(|info| info.is_final)
+                {
+                    self.emit_void(
+                        Op::TrapError {
+                            message: format!("cannot shadow `final` binding `{}`", td.self_param),
+                        },
+                        Some(expr.span),
+                    );
+                    self.terminate(Terminator::Unreachable);
+                    return Ok(None);
+                }
                 let captures = self.lower_captures(&td.free_vars, expr.span);
+                let local_finals = self.current_local_finals();
                 Ok(Some(self.emit(
                     Op::MakeTrait {
                         def: Rc::new((**td).clone()),
                         captures,
+                        local_finals,
                     },
                     Some(expr.span),
                 )))
@@ -2320,10 +2602,12 @@ impl<'a> Lowerer<'a> {
 
             ExprKind::Mutual(md) => {
                 let captures = self.lower_captures(&md.free_vars, expr.span);
+                let local_finals = self.current_local_finals();
                 Ok(Some(self.emit(
                     Op::MakeMutual {
                         def: Rc::new((**md).clone()),
                         captures,
+                        local_finals,
                     },
                     Some(expr.span),
                 )))
@@ -2335,12 +2619,18 @@ impl<'a> Lowerer<'a> {
                 else_expr,
             } => {
                 let cond_val = self.lower_value_expr(cond)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 self.emit_void(
                     Op::Guard(GuardOp::RequireBool { val: cond_val }),
                     Some(cond.span),
                 );
                 let snap = self.snapshot_mut_vars();
-                let mut_names: Vec<String> = snap.iter().map(|(n, _, _)| n.clone()).collect();
+                let carried_vars: Vec<(usize, String)> = snap
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
 
                 let then_bb = self.new_block(false);
                 let else_bb = self.new_block(false);
@@ -2363,7 +2653,7 @@ impl<'a> Lowerer<'a> {
                         Some(v) => v,
                         None => self.emit(Op::NoValue, Some(then_expr.span)),
                     };
-                    let mut args = self.current_vals_for(&mut_names);
+                    let mut args = self.current_vals_for(&carried_vars);
                     args.push(tv);
                     self.terminate(Terminator::Jump {
                         target: join_bb,
@@ -2381,7 +2671,7 @@ impl<'a> Lowerer<'a> {
                         Some(v) => v,
                         None => self.emit(Op::NoValue, Some(else_expr.span)),
                     };
-                    let mut args = self.current_vals_for(&mut_names);
+                    let mut args = self.current_vals_for(&carried_vars);
                     args.push(ev);
                     self.terminate(Terminator::Jump {
                         target: join_bb,
@@ -2395,14 +2685,14 @@ impl<'a> Lowerer<'a> {
                 }
 
                 self.switch_to(join_bb);
-                for (name, _, dc) in &snap {
+                for cv in &snap {
                     let pv = self.alloc_val();
                     self.blocks[join_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 let res = self.alloc_val();
                 self.blocks[join_bb.0 as usize].params.push(BlockParam {
@@ -2415,13 +2705,24 @@ impl<'a> Lowerer<'a> {
 
             ExprKind::MatchExpr { subject, arms } => {
                 let subj = self.lower_value_expr(subject)?;
+                if self.terminated {
+                    return Ok(None);
+                }
                 let snap = self.snapshot_mut_vars();
-                let mut_names: Vec<String> = snap.iter().map(|(n, _, _)| n.clone()).collect();
+                let carried_vars: Vec<(usize, String)> = snap
+                    .iter()
+                    .map(|cv| (cv.scope_depth, cv.name.clone()))
+                    .collect();
                 let join_bb = self.new_block(false);
                 let mut any_ok = false;
+                let mut selector_diverged = false;
 
                 for arm in arms {
                     let sel = self.lower_value_expr(&arm.selector)?;
+                    if self.terminated {
+                        selector_diverged = true;
+                        break;
+                    }
                     self.emit_void(
                         Op::Guard(GuardOp::RequireSet { val: sel }),
                         Some(arm.selector.span),
@@ -2453,7 +2754,7 @@ impl<'a> Lowerer<'a> {
                             None => self.emit(Op::NoValue, Some(arm.body.span)),
                         };
                         any_ok = true;
-                        let mut args = self.current_vals_for(&mut_names);
+                        let mut args = self.current_vals_for(&carried_vars);
                         args.push(av);
                         self.terminate(Terminator::Jump {
                             target: join_bb,
@@ -2465,13 +2766,15 @@ impl<'a> Lowerer<'a> {
                     self.switch_to(next_bb);
                 }
 
-                self.emit_void(
-                    Op::TrapError {
-                        message: "non-exhaustive match: no arm matched subject".to_string(),
-                    },
-                    Some(expr.span),
-                );
-                self.terminate(Terminator::Unreachable);
+                if !selector_diverged {
+                    self.emit_void(
+                        Op::TrapError {
+                            message: "non-exhaustive match: no arm matched subject".to_string(),
+                        },
+                        Some(expr.span),
+                    );
+                    self.terminate(Terminator::Unreachable);
+                }
 
                 if !any_ok {
                     self.terminated = true;
@@ -2479,14 +2782,14 @@ impl<'a> Lowerer<'a> {
                 }
 
                 self.switch_to(join_bb);
-                for (name, _, dc) in &snap {
+                for cv in &snap {
                     let pv = self.alloc_val();
                     self.blocks[join_bb.0 as usize].params.push(BlockParam {
                         val: pv,
-                        name: Some(name.clone()),
-                        declared_constraint: *dc,
+                        name: Some(cv.name.clone()),
+                        declared_constraint: cv.declared_constraint,
                     });
-                    self.set_var_val(name, pv);
+                    self.set_var_val_at(cv.scope_depth, &cv.name, pv);
                 }
                 let res = self.alloc_val();
                 self.blocks[join_bb.0 as usize].params.push(BlockParam {
@@ -2514,6 +2817,9 @@ impl<'a> Lowerer<'a> {
                 match value {
                     Some(ve) => {
                         let v = self.lower_value_expr(ve)?;
+                        if self.terminated {
+                            return Ok(None);
+                        }
                         if let Some(rc_id) = self.result_constraint_val {
                             self.emit_void(
                                 Op::Guard(GuardOp::Belongs {
@@ -2525,6 +2831,7 @@ impl<'a> Lowerer<'a> {
                                 Some(expr.span),
                             );
                         }
+                        self.emit_stability_merges(self.stability_depth, expr.span);
                         self.terminate(Terminator::Return(Some(v)));
                     }
                     None => {
@@ -2538,6 +2845,7 @@ impl<'a> Lowerer<'a> {
                             );
                             self.terminate(Terminator::Unreachable);
                         } else {
+                            self.emit_stability_merges(self.stability_depth, expr.span);
                             self.terminate(Terminator::Return(None));
                         }
                     }
@@ -2570,6 +2878,7 @@ impl<'a> Lowerer<'a> {
                     ControlTarget::Loop {
                         break_bb,
                         carried_vars,
+                        stability_depth: target_stab_depth,
                         ..
                     } => {
                         if value.is_some() {
@@ -2581,6 +2890,12 @@ impl<'a> Lowerer<'a> {
                             );
                             self.terminate(Terminator::Unreachable);
                             return Ok(None);
+                        }
+                        if self.stability_depth > target_stab_depth {
+                            self.emit_stability_merges(
+                                self.stability_depth - target_stab_depth,
+                                expr.span,
+                            );
                         }
                         let args = self.current_vals_for(&carried_vars);
                         if let ControlTarget::Loop {
@@ -2599,11 +2914,14 @@ impl<'a> Lowerer<'a> {
                         exit_bb,
                         result_constraint,
                         carried_vars,
+                        stability_depth: target_stab_depth,
                         ..
                     } => {
-                        let mut args = self.current_vals_for(&carried_vars);
                         if let Some(ve) = value {
                             let v = self.lower_value_expr(ve)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
                             if let Some(cv) = result_constraint {
                                 self.emit_void(
                                     Op::Guard(GuardOp::Belongs {
@@ -2615,46 +2933,83 @@ impl<'a> Lowerer<'a> {
                                     Some(expr.span),
                                 );
                             }
+                            if self.stability_depth > target_stab_depth {
+                                self.emit_stability_merges(
+                                    self.stability_depth - target_stab_depth,
+                                    expr.span,
+                                );
+                            }
+                            let mut args = self.current_vals_for(&carried_vars);
+                            args.push(v);
                             if let ControlTarget::DoBlock {
                                 has_value_break, ..
                             } = &mut self.targets[target_idx]
                             {
                                 *has_value_break = true;
                             }
-                            args.push(v);
+                            self.terminate(Terminator::Jump {
+                                target: exit_bb,
+                                args,
+                            });
+                        } else if result_constraint.is_some() {
+                            self.emit_void(
+                                Op::TrapError {
+                                    message: "bare `break` in constrained `do` block".to_string(),
+                                },
+                                Some(expr.span),
+                            );
+                            self.terminate(Terminator::Unreachable);
+                        } else {
+                            if self.stability_depth > target_stab_depth {
+                                self.emit_stability_merges(
+                                    self.stability_depth - target_stab_depth,
+                                    expr.span,
+                                );
+                            }
+                            let args = self.current_vals_for(&carried_vars);
+                            if let ControlTarget::DoBlock {
+                                bare_break_blocks, ..
+                            } = &mut self.targets[target_idx]
+                            {
+                                bare_break_blocks.push(self.cur_bb);
+                            }
+                            self.terminate(Terminator::Jump {
+                                target: exit_bb,
+                                args,
+                            });
                         }
-                        self.terminate(Terminator::Jump {
-                            target: exit_bb,
-                            args,
-                        });
                     }
                 }
                 Ok(None)
             }
 
             ExprKind::Continue { label } => {
-                let Some(target) = self.targets.iter().rev().find_map(|t| match (t, label) {
-                    (
-                        ControlTarget::Loop {
-                            label: tl,
-                            continue_bb,
-                            carried_vars,
-                            ..
-                        },
-                        Some(l),
-                    ) if tl.as_deref() == Some(l.as_str()) => {
-                        Some((*continue_bb, carried_vars.clone()))
-                    }
-                    (
-                        ControlTarget::Loop {
-                            continue_bb,
-                            carried_vars,
-                            ..
-                        },
-                        None,
-                    ) => Some((*continue_bb, carried_vars.clone())),
-                    _ => None,
-                }) else {
+                let Some((continue_bb, carried_vars, target_stab_depth)) =
+                    self.targets.iter().rev().find_map(|t| match (t, label) {
+                        (
+                            ControlTarget::Loop {
+                                label: tl,
+                                continue_bb,
+                                carried_vars,
+                                stability_depth,
+                                ..
+                            },
+                            Some(l),
+                        ) if tl.as_deref() == Some(l.as_str()) => {
+                            Some((*continue_bb, carried_vars.clone(), *stability_depth))
+                        }
+                        (
+                            ControlTarget::Loop {
+                                continue_bb,
+                                carried_vars,
+                                stability_depth,
+                                ..
+                            },
+                            None,
+                        ) => Some((*continue_bb, carried_vars.clone(), *stability_depth)),
+                        _ => None,
+                    })
+                else {
                     self.emit_void(
                         Op::TrapError {
                             message: "`continue` target not found".to_string(),
@@ -2664,9 +3019,15 @@ impl<'a> Lowerer<'a> {
                     self.terminate(Terminator::Unreachable);
                     return Ok(None);
                 };
-                let args = self.current_vals_for(&target.1);
+                if self.stability_depth > target_stab_depth {
+                    self.emit_stability_merges(
+                        self.stability_depth - target_stab_depth,
+                        expr.span,
+                    );
+                }
+                let args = self.current_vals_for(&carried_vars);
                 self.terminate(Terminator::Jump {
-                    target: target.0,
+                    target: continue_bb,
                     args,
                 });
                 Ok(None)
@@ -2680,12 +3041,24 @@ impl<'a> Lowerer<'a> {
         right: &Expr,
         span: Span,
     ) -> Result<ValId, LowerError> {
+        let entry_stab_depth = self.stability_depth;
         self.emit_void(Op::StabilityPush, Some(left.span));
+        self.stability_depth += 1;
         let lv = self.lower_value_expr(left)?;
+        if self.terminated {
+            self.stability_depth = entry_stab_depth;
+            return Ok(self.alloc_val());
+        }
         self.emit_void(
             Op::Guard(GuardOp::RequireBool { val: lv }),
             Some(left.span),
         );
+        let snap = self.snapshot_mut_vars();
+        let carried_vars: Vec<(usize, String)> = snap
+            .iter()
+            .map(|cv| (cv.scope_depth, cv.name.clone()))
+            .collect();
+
         let rhs_bb = self.new_block(false);
         let short_bb = self.new_block(false);
         let join_bb = self.new_block(false);
@@ -2699,32 +3072,52 @@ impl<'a> Lowerer<'a> {
 
         self.switch_to(short_bb);
         self.emit_void(Op::StabilityMergeTop, Some(span));
+        self.stability_depth = entry_stab_depth;
         let false_val = self.emit(Op::Const(Value::Bool(false)), Some(span));
+        let mut short_args = self.current_vals_for(&carried_vars);
+        short_args.push(false_val);
         self.terminate(Terminator::Jump {
             target: join_bb,
-            args: vec![false_val],
+            args: short_args,
         });
 
+        self.restore_mut_vars(&snap);
         self.switch_to(rhs_bb);
+        self.stability_depth = entry_stab_depth + 1;
         self.emit_void(Op::StabilityPush, Some(right.span));
+        self.stability_depth += 1;
         let rv = self.lower_value_expr(right)?;
-        self.emit_void(
-            Op::Guard(GuardOp::RequireBool { val: rv }),
-            Some(right.span),
-        );
-        self.emit_void(
-            Op::StabilityMergeShortCircuit {
-                rhs: rv,
-                keep_left_when: true,
-            },
-            Some(span),
-        );
-        self.terminate(Terminator::Jump {
-            target: join_bb,
-            args: vec![rv],
-        });
+        if !self.terminated {
+            self.emit_void(
+                Op::Guard(GuardOp::RequireBool { val: rv }),
+                Some(right.span),
+            );
+            self.emit_void(
+                Op::StabilityMergeShortCircuit {
+                    rhs: rv,
+                    keep_left_when: true,
+                },
+                Some(span),
+            );
+            let mut rhs_args = self.current_vals_for(&carried_vars);
+            rhs_args.push(rv);
+            self.terminate(Terminator::Jump {
+                target: join_bb,
+                args: rhs_args,
+            });
+        }
 
+        self.stability_depth = entry_stab_depth;
         self.switch_to(join_bb);
+        for cv in &snap {
+            let pv = self.alloc_val();
+            self.blocks[join_bb.0 as usize].params.push(BlockParam {
+                val: pv,
+                name: Some(cv.name.clone()),
+                declared_constraint: cv.declared_constraint,
+            });
+            self.set_var_val_at(cv.scope_depth, &cv.name, pv);
+        }
         let res = self.alloc_val();
         self.blocks[join_bb.0 as usize].params.push(BlockParam {
             val: res,
@@ -2740,12 +3133,24 @@ impl<'a> Lowerer<'a> {
         right: &Expr,
         span: Span,
     ) -> Result<ValId, LowerError> {
+        let entry_stab_depth = self.stability_depth;
         self.emit_void(Op::StabilityPush, Some(left.span));
+        self.stability_depth += 1;
         let lv = self.lower_value_expr(left)?;
+        if self.terminated {
+            self.stability_depth = entry_stab_depth;
+            return Ok(self.alloc_val());
+        }
         self.emit_void(
             Op::Guard(GuardOp::RequireBool { val: lv }),
             Some(left.span),
         );
+        let snap = self.snapshot_mut_vars();
+        let carried_vars: Vec<(usize, String)> = snap
+            .iter()
+            .map(|cv| (cv.scope_depth, cv.name.clone()))
+            .collect();
+
         let short_bb = self.new_block(false);
         let rhs_bb = self.new_block(false);
         let join_bb = self.new_block(false);
@@ -2759,32 +3164,52 @@ impl<'a> Lowerer<'a> {
 
         self.switch_to(short_bb);
         self.emit_void(Op::StabilityMergeTop, Some(span));
+        self.stability_depth = entry_stab_depth;
         let true_val = self.emit(Op::Const(Value::Bool(true)), Some(span));
+        let mut short_args = self.current_vals_for(&carried_vars);
+        short_args.push(true_val);
         self.terminate(Terminator::Jump {
             target: join_bb,
-            args: vec![true_val],
+            args: short_args,
         });
 
+        self.restore_mut_vars(&snap);
         self.switch_to(rhs_bb);
+        self.stability_depth = entry_stab_depth + 1;
         self.emit_void(Op::StabilityPush, Some(right.span));
+        self.stability_depth += 1;
         let rv = self.lower_value_expr(right)?;
-        self.emit_void(
-            Op::Guard(GuardOp::RequireBool { val: rv }),
-            Some(right.span),
-        );
-        self.emit_void(
-            Op::StabilityMergeShortCircuit {
-                rhs: rv,
-                keep_left_when: false,
-            },
-            Some(span),
-        );
-        self.terminate(Terminator::Jump {
-            target: join_bb,
-            args: vec![rv],
-        });
+        if !self.terminated {
+            self.emit_void(
+                Op::Guard(GuardOp::RequireBool { val: rv }),
+                Some(right.span),
+            );
+            self.emit_void(
+                Op::StabilityMergeShortCircuit {
+                    rhs: rv,
+                    keep_left_when: false,
+                },
+                Some(span),
+            );
+            let mut rhs_args = self.current_vals_for(&carried_vars);
+            rhs_args.push(rv);
+            self.terminate(Terminator::Jump {
+                target: join_bb,
+                args: rhs_args,
+            });
+        }
 
+        self.stability_depth = entry_stab_depth;
         self.switch_to(join_bb);
+        for cv in &snap {
+            let pv = self.alloc_val();
+            self.blocks[join_bb.0 as usize].params.push(BlockParam {
+                val: pv,
+                name: Some(cv.name.clone()),
+                declared_constraint: cv.declared_constraint,
+            });
+            self.set_var_val_at(cv.scope_depth, &cv.name, pv);
+        }
         let res = self.alloc_val();
         self.blocks[join_bb.0 as usize].params.push(BlockParam {
             val: res,
@@ -2882,11 +3307,34 @@ fn collect_assigned_vars(stmt: &Stmt) -> BTreeSet<String> {
 
 fn collect_assigned_stmt(stmt: &Stmt, out: &mut BTreeSet<String>) {
     match &stmt.kind {
-        StmtKind::Assign { target, value, .. } => {
+        StmtKind::Assign {
+            target,
+            path,
+            value,
+            ..
+        } => {
             out.insert(target.clone());
+            for seg in path {
+                if let PathSegment::Index(idx) = seg {
+                    collect_assigned_expr(idx, out);
+                }
+            }
             collect_assigned_expr(value, out);
         }
-        StmtKind::Let { init, .. } | StmtKind::LetDestructure { init, .. } => {
+        StmtKind::Let {
+            constraint, init, ..
+        } => {
+            if let Some(c) = constraint {
+                collect_assigned_expr(c, out);
+            }
+            collect_assigned_expr(init, out);
+        }
+        StmtKind::LetDestructure { items, init, .. } => {
+            for item in items {
+                if let Some(c) = &item.constraint {
+                    collect_assigned_expr(c, out);
+                }
+            }
             collect_assigned_expr(init, out);
         }
         StmtKind::Expr(e) => collect_assigned_expr(e, out),
@@ -2933,7 +3381,15 @@ fn collect_assigned_stmt(stmt: &Stmt, out: &mut BTreeSet<String>) {
 
 fn collect_assigned_expr(expr: &Expr, out: &mut BTreeSet<String>) {
     match &expr.kind {
-        ExprKind::DoBlock { entries, tail, .. } => {
+        ExprKind::DoBlock {
+            constraint,
+            entries,
+            tail,
+            ..
+        } => {
+            if let Some(c) = constraint {
+                collect_assigned_expr(c, out);
+            }
             for s in entries {
                 collect_assigned_stmt(s, out);
             }

@@ -71,7 +71,7 @@ fn fmt_guard(g: &GuardOp) -> String {
         GuardOp::RequireSet { val } => format!("guard_set({})", fmt_val(*val)),
         GuardOp::RequireBool { val } => format!("guard_bool({})", fmt_val(*val)),
         GuardOp::Value { val } => format!("guard_value({})", fmt_val(*val)),
-        GuardOp::HasField { obj, field } => {
+        GuardOp::HasField { obj, field, .. } => {
             format!("guard_has_field({}, .{field})", fmt_val(*obj))
         }
         GuardOp::CanDeref { val } => format!("guard_can_deref({})", fmt_val(*val)),
@@ -221,7 +221,7 @@ fn fmt_op(op: &Op) -> String {
             let pred = if predicate.is_some() { " | <pred>" } else { "" };
             format!("struct {{ {inner}{pred} }}")
         }
-        Op::MakeTrait { def, captures } => {
+        Op::MakeTrait { def, captures, .. } => {
             let caps = captures
                 .iter()
                 .map(|(k, v)| format!("{k}={}", fmt_val(*v)))
@@ -261,7 +261,7 @@ fn fmt_op(op: &Op) -> String {
             }
             None => format!("fn({})", fmt_val(*param_space)),
         },
-        Op::MakeMutual { def, captures } => {
+        Op::MakeMutual { def, captures, .. } => {
             let names = def
                 .entries
                 .iter()
@@ -289,6 +289,7 @@ fn fmt_op(op: &Op) -> String {
             callee,
             unnamed,
             named,
+            ..
         } => {
             let mut parts: Vec<String> = unnamed.iter().map(|v| fmt_val(*v)).collect();
             for (k, v) in named {
@@ -300,6 +301,7 @@ fn fmt_op(op: &Op) -> String {
             callee,
             base,
             overrides,
+            ..
         } => {
             let mut parts = vec![format!("...{}", fmt_val(*base))];
             for (k, v) in overrides {
@@ -330,6 +332,7 @@ fn fmt_op(op: &Op) -> String {
             )
         }
         Op::CheckDecl { name } => format!("check_decl {name}"),
+        Op::CheckLabel { label } => format!("check_label #{label}"),
         Op::StabilityPush => "stability_push".to_string(),
         Op::StabilityMergeTop => "stability_merge_top".to_string(),
         Op::StabilityMergeShortCircuit {

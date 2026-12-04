@@ -580,12 +580,10 @@ impl Evaluator {
     }
 
     pub(crate) fn eval_expr_ir(&mut self, expr: &ast::Expr) -> Result<Value, Signal> {
-        let iid = {
-            let mut store = self.ir_store.borrow_mut();
-            crate::ir::Lowerer::lower_expr_standalone(&mut store, "expr_ir", expr)
-        }
-        .map_err(|err| self.trap_error(err.message, err.span.or(Some(expr.span))))?;
-        let mut vm = crate::ir::IrVm::for_evaluator(self);
+        let mut temp_store = crate::ir::IrStore::new();
+        let iid = crate::ir::Lowerer::lower_expr_standalone(&mut temp_store, "expr_ir", expr)
+            .map_err(|err| self.trap_error(err.message, err.span.or(Some(expr.span))))?;
+        let mut vm = crate::ir::IrVm::new(&temp_store, self);
         match vm.exec_instance(iid, &[], &[])? {
             Completion::Value(v) => Ok(v),
             Completion::NoValue => Err(self.trap_error(

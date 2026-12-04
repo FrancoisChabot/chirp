@@ -35,6 +35,8 @@ pub struct IrStore {
     pub instances: Vec<Rc<Instance>>,
     /// Maps lexical `OriginId` of a lowered lambda to its `TemplateId`.
     pub origin_to_template: HashMap<OriginId, TemplateId>,
+    /// Staged `UserLambda` templates keyed by `(OriginId, Option<fixed_result_constraint>)`.
+    pub staged_origin_templates: Vec<(OriginId, Option<crate::model::Value>, TemplateId)>,
     /// Per-template list of materialized `InstanceId`s for specialization lookup & reconciliation.
     pub template_instances: HashMap<TemplateId, Vec<InstanceId>>,
     /// Heuristic maximum distinct materializations per template before widening.
@@ -49,6 +51,7 @@ impl IrStore {
             templates: Vec::new(),
             instances: Vec::new(),
             origin_to_template: HashMap::new(),
+            staged_origin_templates: Vec::new(),
             template_instances: HashMap::new(),
             max_instances_per_template: 4,
             active_specializations: Vec::new(),
@@ -63,6 +66,41 @@ impl IrStore {
         }
         self.templates.push(template);
         id
+    }
+
+    pub fn add_template_uncached(&mut self, mut template: Template) -> TemplateId {
+        let id = TemplateId(self.templates.len() as u32);
+        template.id = id;
+        self.templates.push(template);
+        id
+    }
+
+    pub fn staged_template_for_origin(
+        &self,
+        origin: OriginId,
+        fixed_result: Option<&crate::model::Value>,
+    ) -> Option<TemplateId> {
+        self.staged_origin_templates
+            .iter()
+            .find(|(o, fr, _)| {
+                *o == origin
+                    && match (fr.as_ref(), fixed_result) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => crate::model::same(a, b),
+                        _ => false,
+                    }
+            })
+            .map(|(_, _, tid)| *tid)
+    }
+
+    pub fn register_staged_template(
+        &mut self,
+        origin: OriginId,
+        fixed_result: Option<crate::model::Value>,
+        tid: TemplateId,
+    ) {
+        self.staged_origin_templates
+            .push((origin, fixed_result, tid));
     }
 
     pub fn template(&self, id: TemplateId) -> &Template {
