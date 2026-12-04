@@ -1,7 +1,12 @@
+mod algebra;
 mod belongs_range;
 mod ranges;
 mod subset;
 
+pub(crate) use algebra::{
+    constraint_depends_on_open_trait, extract_int_bounds, int_binary_arith_range, int_neg_range,
+    intersect_constraints, native_result_space, union_ranges, IntBounds,
+};
 pub use belongs_range::{belongs_range, verify_belongs_range_obligation};
 pub(in crate::eval) use ranges::char_interval;
 use ranges::{
@@ -9,7 +14,8 @@ use ranges::{
     try_collapse_to_range, try_is_empty_range,
 };
 pub use subset::try_subset;
-pub(in crate::eval) use subset::{is_set_belongs_terminating, sort_if_uniform_orderable};
+pub(crate) use subset::is_set_belongs_terminating;
+pub(in crate::eval) use subset::sort_if_uniform_orderable;
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -17,7 +23,8 @@ use std::rc::Rc;
 
 use crate::diag::Span;
 use crate::eval::stability::StabilityMode;
-use crate::eval::{analysis, call, enumeration, Completion, Evaluator, Signal};
+use crate::eval::{call, enumeration, Completion, Evaluator, Signal};
+use crate::ir::{query, signatures};
 use crate::model::{
     same, same_nature, ChirpInt, CodePoint, ComposedSet, EnumValue, EnumeratedSet, FiniteValue,
     Nature, RangeBound, RangeSet, Record, Shape, StructDef, Trait, TupleShape, Value,
@@ -154,7 +161,7 @@ fn belongs_inner(
         Value::ComposedSet(cs) => belongs_composed(eval, candidate, cs, span),
         Value::RangeSet(rs) => belongs_range_set(eval, candidate, rs, span),
         Value::StructInputSet(def) => belongs_struct_input(eval, candidate, &def.0, span),
-        Value::Signature(sig) => analysis::check_signature_belongs(eval, candidate, sig, span),
+        Value::Signature(sig) => signatures::check_signature_belongs(eval, candidate, sig, span),
         Value::DerefSet(ds) => belongs_deref_set(eval, candidate, &ds.0, span),
         Value::LabelSet(ls) => Ok(matches!(candidate, Value::EnumValue(ev) if ev.symbol == ls.0)),
         Value::RecursiveSet(rs) => belongs_recursive_set(eval, candidate, rs, span),

@@ -518,10 +518,10 @@ fn small_finite_enumerable_len(eval: &Evaluator, set: &Value, max: usize) -> Opt
             }
 
             ComposedSet::Intersection(a, b) => small_finite_enumerable_len(eval, a, max)
-                .filter(|_| analysis::normal_belonging_over(eval, b, a))
+                .filter(|_| query::normal_belonging_over(eval, b, a))
                 .or_else(|| {
                     small_finite_enumerable_len(eval, b, max)
-                        .filter(|_| analysis::normal_belonging_over(eval, a, b))
+                        .filter(|_| query::normal_belonging_over(eval, a, b))
                 }),
             ComposedSet::Complement(_) => None,
         },
@@ -555,7 +555,7 @@ fn small_set_values(
 
             ComposedSet::Intersection(a, b) => {
                 for (driver, test) in [(a, b), (b, a)] {
-                    if analysis::normal_belonging_over(eval, test, driver) {
+                    if query::normal_belonging_over(eval, test, driver) {
                         if let Some(items) = small_set_values(eval, driver, budget, span)? {
                             let mut filtered = Vec::new();
                             for item in items {
@@ -588,7 +588,7 @@ fn small_set_values(
     }
 }
 
-pub(in crate::eval) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
+pub(crate) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value) -> bool {
     if is_universal_value(eval, set) {
         return true;
     }
@@ -614,7 +614,7 @@ pub(in crate::eval) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value)
         if let Some(ord_trait) = &eval.registry.orderable_trait {
             if let Some(impl_sv) = eval.registry.get_implementation(ord_trait, &nat) {
                 if let Some(le_fn) = impl_sv.members.get("le") {
-                    return analysis::is_terminating(eval, le_fn);
+                    return query::is_terminating(eval, le_fn);
                 }
             }
         }
@@ -634,11 +634,11 @@ pub(in crate::eval) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value)
                             .is_some_and(|sv| {
                                 sv.members
                                     .get("can_deref")
-                                    .is_some_and(|f| analysis::is_terminating(eval, f))
+                                    .is_some_and(|f| query::is_terminating(eval, f))
                                     && sv
                                         .members
                                         .get("deref")
-                                        .is_some_and(|f| analysis::is_terminating(eval, f))
+                                        .is_some_and(|f| query::is_terminating(eval, f))
                             })
                     });
             }
@@ -648,7 +648,7 @@ pub(in crate::eval) fn is_set_belongs_terminating(eval: &Evaluator, set: &Value)
     if let Some(set_trait) = &eval.registry.set_trait {
         if let Some(impl_sv) = eval.registry.get_implementation(set_trait, &set.nature()) {
             if let Some(b_fn) = impl_sv.members.get("belongs") {
-                return analysis::is_terminating(eval, b_fn);
+                return query::is_terminating(eval, b_fn);
             }
         }
     }

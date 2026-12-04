@@ -940,7 +940,7 @@ pub(super) fn invoke_native(
             let Value::Computation(comp) = target else {
                 return Err(eval.trap_error("expected a lambda", span));
             };
-            analysis::lambda_result_space(eval, comp, params, span).map(Completion::Value)
+            query::lambda_result_space(eval, comp, params, span).map(Completion::Value)
         }
 
         NativeId::ComputeMakeSignature
@@ -969,7 +969,7 @@ pub(super) fn invoke_native(
                         || !result_fn
                             .try_param_defaults()
                             .is_some_and(|defaults| defaults.0.is_empty())
-                        || !analysis::is_comp_pure(eval, result_fn)
+                        || !query::is_comp_pure(eval, result_fn)
                     {
                         return Err(eval.trap_error(
                             "`result_fn` must be a pure lambda with the declared input shape and no defaults",
@@ -1030,11 +1030,11 @@ pub(super) fn invoke_native(
 
         NativeId::ComputeIsPure => {
             let v = rec.0.values().next().unwrap();
-            Ok(Completion::Value(Value::Bool(analysis::is_pure(eval, v))))
+            Ok(Completion::Value(Value::Bool(query::is_pure(eval, v))))
         }
         NativeId::ComputeIsTerminating => {
             let v = rec.0.values().next().unwrap();
-            Ok(Completion::Value(Value::Bool(analysis::is_terminating(
+            Ok(Completion::Value(Value::Bool(query::is_terminating(
                 eval, v,
             ))))
         }

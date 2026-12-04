@@ -461,7 +461,7 @@ impl Evaluator {
             for (result, site) in pending_purity {
                 if self.result_formation_depth > 0 {
                     self.pending_result_purity.push((result, site));
-                } else if !crate::eval::analysis::is_comp_pure(self, &result) {
+                } else if !crate::ir::query::is_comp_pure(self, &result) {
                     return Err(
                         self.trap_error("dependent result expression must be pure", Some(site))
                     );
@@ -477,7 +477,7 @@ impl Evaluator {
                     if let Some(ResultConstraint::Dependent(result)) =
                         target_comp.result_constraint()
                     {
-                        crate::eval::analysis::validate_recursive_dependent_result(
+                        crate::ir::signatures::validate_recursive_dependent_result(
                             self,
                             target_comp,
                             &result,

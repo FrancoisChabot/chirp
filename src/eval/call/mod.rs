@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use crate::diag::{Span, StackFrame};
 use crate::eval::stability::StabilityMode;
-use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
+use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
+use crate::ir::query;
 use crate::model::{
     same, Computation, EnumValue, NativeId, Nature, RangeBound, Record, ResultConstraint, Shape,
     StructValue, Value,

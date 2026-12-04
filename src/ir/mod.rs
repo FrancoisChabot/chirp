@@ -1,10 +1,13 @@
 pub mod check;
 pub mod display;
 pub mod lower;
+pub mod query;
 pub mod refine;
+pub mod signatures;
 pub mod specialize;
 pub mod types;
 pub mod vm;
+pub mod warnings;
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;

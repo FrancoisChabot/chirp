@@ -3,6 +3,7 @@
 ### Interpreter & IR
 - Replaced the AST execution tree-walker (`src/eval/exec/`) with a CFG/SSA intermediate representation (`src/ir/lower.rs`) and slot-based VM (`src/ir/vm.rs`) using explicit **error** guard instructions.
 - Added in-place IR constraint refinement (`src/ir/refine.rs`), multi-materialization specialization with subsumption reuse and budget widening (`src/ir/specialize.rs`), and snapshot-frozen Static Chirp verification (`src/ir/check.rs`).
+- Migrated all semantic analysis queries (`_is_pure`, `_is_terminating`, value-producer/predicate classification, enumeration finiteness, `result_space`, signature belonging, and recursive dependent-result validation) and lexical `disjoint-natures` warnings onto `src/ir/` (`query.rs`, `signatures.rs`, `warnings.rs`), retiring `src/eval/analysis/` and `src/eval/warnings.rs`.
 
 ### Language
 - Positional sequence shapes `has [...]` now accept nested record shape shorthand `{ field: C, ... }` (desugaring to `has { field: C, ... }`).

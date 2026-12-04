@@ -1,4 +1,5 @@
-use super::*;
+use crate::diag::{Span, Trap};
+use crate::syntax::ast::{self, CallArgs, Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ControlTargetKind {

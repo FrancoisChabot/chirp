@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::diag::Span;
-use crate::eval::{analysis, call, sets, Completion, EvalResult, Evaluator, Signal};
+use crate::eval::{call, sets, Completion, EvalResult, Evaluator, Signal};
+use crate::ir::query;
 use crate::model::{
     ChirpInt, ChirpString, ComposedSet, Computation, EnumeratedSet, NativeId, Nature, PredicateSet,
     RangeKind, RangeSet, Record, ResultConstraint, Shape, Signature, StructDef, StructValue, Trait,

@@ -544,6 +544,69 @@ impl<'a> Lowerer<'a> {
         }))
     }
 
+    /// Lowers a standalone expression into an uncached [`TemplateId`] for IR-based queries.
+    pub fn lower_expr_uncached(
+        store: &mut IrStore,
+        capture_names: &[String],
+        param_names: &[String],
+        expr: &Expr,
+    ) -> Result<TemplateId, LowerError> {
+        let mut l = Lowerer::new(store);
+        l.scopes.push(HashMap::new());
+        for cap_name in capture_names {
+            let v = l.alloc_val();
+            l.blocks[0].params.push(BlockParam {
+                val: v,
+                name: Some(cap_name.clone()),
+                declared_constraint: None,
+            });
+            l.bind_var(
+                cap_name.clone(),
+                VarInfo {
+                    val: v,
+                    is_mut: false,
+                    is_final: false,
+                    declared_constraint: None,
+                },
+            );
+        }
+        for p_name in param_names {
+            let v = l.alloc_val();
+            l.blocks[0].params.push(BlockParam {
+                val: v,
+                name: Some(p_name.clone()),
+                declared_constraint: None,
+            });
+            l.bind_var(
+                p_name.clone(),
+                VarInfo {
+                    val: v,
+                    is_mut: false,
+                    is_final: false,
+                    declared_constraint: None,
+                },
+            );
+        }
+        let val = l.lower_value_expr(expr)?;
+        if !l.terminated {
+            l.terminate(Terminator::Return(Some(val)));
+        }
+        let template = Template {
+            id: TemplateId(0),
+            name: "<expr>".to_string(),
+            origin: None,
+            capture_names: capture_names.to_vec(),
+            param_names: param_names.to_vec(),
+            param_order: Vec::new(),
+            lexical_finals: Rc::new(std::collections::BTreeSet::new()),
+            declared_param_constraints: BTreeMap::new(),
+            declared_result_constraint: None,
+            blocks: l.blocks,
+            next_val: l.next_val,
+        };
+        Ok(l.store.add_template_uncached(template))
+    }
+
     fn new(store: &'a mut IrStore) -> Self {
         let entry = BasicBlock {
             id: BlockId(0),

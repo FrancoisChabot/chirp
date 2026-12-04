@@ -34,7 +34,7 @@ How does that make sense? The trick is that the compiler is first and foremost a
 - The Rust reference interpreter *works* for the current spec of Dynamic Chirp (the staging environment) and is kept 1-to-1 aligned with the spec.
 - The stdlib has grown from bare-bones to a usable baseline.
   - A proper API pass will happen once the language settles a bit.
-- Dynamic Chirp now executes through the CFG/SSA IR and slot-based `IrVm` (`src/ir/`), with the old AST tree walker retired. Refinement, specialization, and snapshot-based Static Chirp verification are implemented in `src/ir/` (not yet auto-triggered on hot calls), while full Static Chirp native compilation is still ahead.
+- Dynamic Chirp now executes and analyzes through the CFG/SSA IR and slot-based `IrVm` (`src/ir/`), with the old AST execution walker (`src/eval/exec/`), AST semantic analyzer (`src/eval/analysis/`), and AST warning pass (`src/eval/warnings.rs`) all retired. Refinement, specialization, and snapshot-based Static Chirp verification are implemented in `src/ir/` (not yet auto-triggered on hot calls), while full Static Chirp native compilation is still ahead.
   - See [refinable_ir](docs/proposals/v0.2/refinable_ir.md) for the IR architecture and remaining migration milestones.
 
 ## Examples

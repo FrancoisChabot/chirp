@@ -13,7 +13,7 @@ pub fn verify_belongs_range_obligation(
         return Ok(());
     }
     if let Value::EnumeratedSet(cands) = candidates {
-        if analysis::is_terminating(eval, belongs_fn) && cands.0.len() <= 8 {
+        if query::is_terminating(eval, belongs_fn) && cands.0.len() <= 8 {
             let expected = br == BelongsRange::AlwaysTrue;
             for cand in &cands.0 {
                 let actual = belongs(eval, cand, set_val, span)?;
@@ -457,11 +457,11 @@ fn deref_element_terminating(eval: &Evaluator, cand: &Value, target_set: &Value)
     impl_sv
         .members
         .get("can_deref")
-        .is_some_and(|f| analysis::is_terminating(eval, f))
+        .is_some_and(|f| query::is_terminating(eval, f))
         && impl_sv
             .members
             .get("deref")
-            .is_some_and(|f| analysis::is_terminating(eval, f))
+            .is_some_and(|f| query::is_terminating(eval, f))
 }
 
 fn belongs_range_deref_set(
@@ -554,7 +554,7 @@ fn belongs_range_deref_set(
 
         let (can_true, can_false) = if let Some(can_fn) = impl_sv.members.get("can_deref").cloned()
         {
-            let can_range = analysis::callable_value_result_space(eval, &can_fn, &arg_shape, 8);
+            let can_range = query::callable_value_result_space(eval, &can_fn, &arg_shape, 8);
             match &can_range {
                 Value::EnumeratedSet(es) => (
                     es.contains(&Value::Bool(true)),
@@ -571,7 +571,7 @@ fn belongs_range_deref_set(
         }
         if can_true {
             let mut t_set = if let Some(deref_fn) = impl_sv.members.get("deref").cloned() {
-                analysis::callable_value_result_space(eval, &deref_fn, &arg_shape, 8)
+                query::callable_value_result_space(eval, &deref_fn, &arg_shape, 8)
             } else {
                 Value::UniversalSet
             };

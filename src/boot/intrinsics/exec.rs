@@ -309,14 +309,14 @@ pub fn exec_builtin_set_belongs_range(
 
 pub fn exec_is_predicate(eval: &mut Evaluator, rec: &Record) -> EvalResult {
     let v = rec.0.values().next().unwrap();
-    Ok(Completion::Value(Value::Bool(analysis::is_predicate(
+    Ok(Completion::Value(Value::Bool(query::is_predicate(
         eval, v,
     ))))
 }
 
 pub fn exec_is_range_producer(eval: &mut Evaluator, rec: &Record) -> EvalResult {
     let v = rec.0.values().next().unwrap();
-    Ok(Completion::Value(Value::Bool(analysis::is_range_producer(
+    Ok(Completion::Value(Value::Bool(query::is_range_producer(
         eval, v,
     ))))
 }

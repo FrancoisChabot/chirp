@@ -1,6 +1,6 @@
 # Refinable IR for Dynamic and Static Chirp
 
-Status — In Progress (Phase 1 IR/VM, AST walker retirement, in-place refinement, multi-materialization, and snapshot-frozen Static Chirp checking landed in `src/ir/`). Informs [Static analysis](../../spec/05_static_analysis.md) and [Compiled runtime](../../spec/06_compiled_runtime.md), and builds on [Execution model](../../spec/02_exec_model.md).
+Status — In Progress (Phase 1 IR/VM, Phase 2 unified IR analysis & warnings, AST walker retirement, in-place refinement, multi-materialization, and snapshot-frozen Static Chirp checking landed in `src/ir/`). Informs [Static analysis](../../spec/05_static_analysis.md) and [Compiled runtime](../../spec/06_compiled_runtime.md), and builds on [Execution model](../../spec/02_exec_model.md).
 
 Migrate Dynamic Chirp from a direct AST tree walker to a CFG/SSA intermediate representation (IR) with explicit **error** guards and native support for multiple materializations per lexical lambda. The same IR serves as:
 
@@ -13,8 +13,8 @@ Migrate Dynamic Chirp from a direct AST tree walker to a CFG/SSA intermediate re
 Originally, the reference interpreter walked raw ASTs in three separate subsystems with duplicated environment and refinement logic:
 
 - **Execution** (`src/ir/`): previously evaluated ASTs directly in `src/eval/exec/` (now retired; Dynamic Chirp executes through `src/ir/lower.rs` and `src/ir/vm.rs`).
-- **Semantic analysis** (`src/eval/analysis/`): still walks ASTs for range propagation, flow-sensitive refinement, purity, termination, dependent results, and signature belonging.
-- **Lexical warnings** (`src/eval/warnings.rs`): still runs an AST walk for early diagnostics (`disjoint-natures`, etc.).
+- **Semantic analysis** (`src/ir/query.rs`, `src/ir/signatures.rs`, `src/ir/refine.rs`): previously walked ASTs in `src/eval/analysis/` (now retired; purity, termination, value-producer classification, enumeration finiteness, `result_space`, signature belonging, and `mutual` dependent-result checks all run on the IR).
+- **Lexical warnings** (`src/ir/warnings.rs`): previously ran an AST walk in `src/eval/warnings.rs` (now retired; `disjoint-natures` runs on lowered IR templates).
 
 Moving directly from a tree walker to a separate Static Chirp compiler would introduce a *fourth* semantic engine and create long-term drift between Dynamic Chirp's staging semantics and Static Chirp's proof engine.
 
@@ -126,10 +126,10 @@ To prevent unbounded specialization (e.g., calling a function with `{0}`, `{1}`,
 - Materialized unspecialized `InstanceId`s per `TemplateId` and executed Dynamic Chirp on `IrVm` over boxed `Value`s.
 - Validated parity against `chirp test`, `scripts/test_conformance.chirp`, and all `examples/`, and retired the AST execution walker (`src/eval/exec/`).
 
-### Phase 2 — In-place refinement + unified analysis [Partially Landed]
+### Phase 2 — In-place refinement + unified analysis [Landed]
 
-- Implemented CFG/SSA dataflow constraint propagation, branch refinement, guard elimination, and trivial call inlining/devirtualization in `src/ir/refine.rs`.
-- Remaining: migrate `src/eval/analysis/` (`result_space`, `_is_pure`, `_is_terminating`, signature belonging, `mutual` checks) and `src/eval/warnings.rs` onto the IR so there is a single source of truth for Chirp's proof floor.
+- Implemented CFG/SSA dataflow constraint propagation, branch refinement (including phi-condition refinement for short-circuit `&&`/`||`), guard elimination, and trivial call inlining/devirtualization in `src/ir/refine.rs`.
+- Migrated `_is_pure`, `_is_terminating`, value-producer/predicate classification, enumeration finiteness (`normal_belonging_over`), `result_space`, signature belonging, recursive dependent-result validation, and lexical `disjoint-natures` warnings onto `src/ir/` (`query.rs`, `signatures.rs`, `warnings.rs`), retiring `src/eval/analysis/` and `src/eval/warnings.rs`.
 
 ### Phase 3 — Multi-materialization & Dynamic Chirp specialization [Partially Landed]
 

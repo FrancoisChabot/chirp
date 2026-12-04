@@ -1340,7 +1340,7 @@ impl<'a> IrVm<'a> {
                     self.eval
                         .pending_result_purity
                         .push((comp.clone(), clause.span));
-                } else if !crate::eval::analysis::is_comp_pure(self.eval, &comp) {
+                } else if !crate::ir::query::is_comp_pure(self.eval, &comp) {
                     return Err(self.eval.trap_error(
                         "dependent result expression must be pure",
                         Some(clause.span),

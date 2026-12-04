@@ -8,7 +8,8 @@ use crate::model::{
     SameKey, StructValue, Trait, Value,
 };
 
-use super::{analysis, call, sets, Completion, Evaluator, Signal};
+use super::{call, sets, Completion, Evaluator, Signal};
+use crate::ir::query;
 
 fn implementation(
     eval: &mut Evaluator,
@@ -300,7 +301,7 @@ fn builtin_finite(
         Value::SeqOfSet(set) => set.0.is_empty_enumerated_set(),
         Value::PredicateSet(set) => {
             is_finite(eval, set.domain(), span)?
-                && analysis::normal_belonging_over(eval, source, set.domain())
+                && query::normal_belonging_over(eval, source, set.domain())
         }
         Value::ComposedSet(set) => match set.as_ref() {
             ComposedSet::Union(left, right) => {
@@ -308,10 +309,10 @@ fn builtin_finite(
             }
             ComposedSet::Intersection(left, right) => {
                 if is_finite(eval, left, span)? {
-                    analysis::normal_belonging_over(eval, right, left)
+                    query::normal_belonging_over(eval, right, left)
                 } else {
                     is_finite(eval, right, span)?
-                        && analysis::normal_belonging_over(eval, left, right)
+                        && query::normal_belonging_over(eval, left, right)
                 }
             }
 

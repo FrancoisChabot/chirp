@@ -1,4 +1,3 @@
-pub mod analysis;
 pub mod call;
 pub(crate) mod enumeration;
 pub mod env;
@@ -6,7 +5,6 @@ pub(crate) mod modules;
 pub(crate) mod mutual;
 pub mod sets;
 pub mod stability;
-pub mod warnings;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -507,11 +505,10 @@ impl Evaluator {
     }
 
     pub fn eval_module(&mut self, module: &ast::Module) -> EvalResult {
-        analysis::validate_module_control_flow(module, self.modules.is_boot_module(module.id))
+        crate::syntax::validate_module_control_flow(module, self.modules.is_boot_module(module.id))
             .map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
         for (idx, stmt) in module.entries.iter().enumerate() {
-            warnings::check_stmt_warnings(self, stmt);
             let iid = {
                 let mut store = self.ir_store.borrow_mut();
                 crate::ir::Lowerer::lower_top_level_stmt(
@@ -521,6 +518,7 @@ impl Evaluator {
                 )
             }
             .map_err(|err| self.trap_error(err.message, err.span.or(Some(stmt.span))))?;
+            crate::ir::warnings::check_instance_warnings(self, iid);
             let mut vm = crate::ir::IrVm::for_evaluator(self);
             last = vm.exec_instance(iid, &[], &[])?;
         }
@@ -602,7 +600,7 @@ impl Evaluator {
         let predicate = match invariant_val {
             None => None,
             Some(inv) => {
-                if !analysis::is_predicate(self, &inv) {
+                if !crate::ir::query::is_predicate(self, &inv) {
                     return Err(
                         self.trap_error("`_make_shape` `invariant` must be a predicate", span)
                     );
@@ -789,8 +787,8 @@ impl Evaluator {
                 span,
             ));
         }
-        if !analysis::is_pure(self, &Value::Computation(comp.clone()))
-            || !analysis::is_value_producer(self, &Value::Computation(comp.clone()))
+        if !crate::ir::query::is_pure(self, &Value::Computation(comp.clone()))
+            || !crate::ir::query::is_value_producer(self, &Value::Computation(comp.clone()))
         {
             return Err(
                 self.trap_error("`_make_trait` factory must be a pure value producer", span)
