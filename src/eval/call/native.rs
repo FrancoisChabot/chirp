@@ -1,7 +1,7 @@
 use super::*;
 use crate::eval::enumeration;
 
-/// Core native dispatch (populated with full `__chirp_boot` intrinsics in Phase 5).
+/// Core native dispatch for built-in and `__chirp_boot` intrinsics.
 pub(super) fn invoke_native(
     eval: &mut Evaluator,
     id: NativeId,

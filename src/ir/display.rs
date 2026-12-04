@@ -71,21 +71,20 @@ fn fmt_guard(g: &GuardOp) -> String {
         GuardOp::RequireSet { val } => format!("guard_set({})", fmt_val(*val)),
         GuardOp::RequireBool { val } => format!("guard_bool({})", fmt_val(*val)),
         GuardOp::Value { val } => format!("guard_value({})", fmt_val(*val)),
-        GuardOp::HasField { obj, field, .. } => {
-            format!("guard_has_field({}, .{field})", fmt_val(*obj))
+        GuardOp::HasField {
+            obj,
+            field,
+            allow_trait,
+        } => {
+            format!(
+                "guard_has_field({}, .{field}, allow_trait={allow_trait})",
+                fmt_val(*obj)
+            )
         }
         GuardOp::CanDeref { val } => format!("guard_can_deref({})", fmt_val(*val)),
         GuardOp::CanIndex { base, index } => {
             format!("guard_can_index({}, {})", fmt_val(*base), fmt_val(*index))
         }
-        GuardOp::TraitImpl {
-            trait_val,
-            receiver,
-        } => format!(
-            "guard_trait_impl({}, {})",
-            fmt_val(*trait_val),
-            fmt_val(*receiver)
-        ),
         GuardOp::ArithDomain { op, left, right } => format!(
             "guard_arith({}, {}, {})",
             fmt_binop(*op),
@@ -94,9 +93,6 @@ fn fmt_guard(g: &GuardOp) -> String {
         ),
         GuardOp::Orderable { left, right } => {
             format!("guard_orderable({}, {})", fmt_val(*left), fmt_val(*right))
-        }
-        GuardOp::Invariant { val, predicate } => {
-            format!("guard_invariant({}, {})", fmt_val(*val), fmt_val(*predicate))
         }
         GuardOp::SeqIndex { base, index } => {
             format!("guard_seq_index({}, {})", fmt_val(*base), fmt_val(*index))
@@ -152,6 +148,7 @@ fn fmt_op(op: &Op) -> String {
             }
         }
         Op::StoreGlobal { name, value } => format!("store_global {name} = {}", fmt_val(*value)),
+        Op::CheckGlobalMut { name } => format!("check_global_mut {name}"),
         Op::Copy(v) => format!("copy {}", fmt_val(*v)),
         Op::Binary { op, left, right } => {
             format!("{} {} {}", fmt_val(*left), fmt_binop(*op), fmt_val(*right))
@@ -276,14 +273,14 @@ fn fmt_op(op: &Op) -> String {
             format!("mutual {{{names}}} [{caps}]")
         }
         Op::MakeClosure {
-            template, captures, ..
+            origin, captures, ..
         } => {
             let caps = captures
                 .iter()
                 .map(|(k, v)| format!("{k}={}", fmt_val(*v)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("closure T{} [{caps}]", template.0)
+            format!("closure {origin} [{caps}]")
         }
         Op::DynamicCall {
             callee,
@@ -342,22 +339,6 @@ fn fmt_op(op: &Op) -> String {
             "stability_merge_sc({}, keep_left_when={keep_left_when})",
             fmt_val(*rhs)
         ),
-        Op::TraitDispatch {
-            trait_val,
-            field,
-            unnamed,
-            named,
-        } => {
-            let mut parts: Vec<String> = unnamed.iter().map(|v| fmt_val(*v)).collect();
-            for (k, v) in named {
-                parts.push(format!("{k}={}", fmt_val(*v)));
-            }
-            format!(
-                "trait_dispatch {}.{field}({})",
-                fmt_val(*trait_val),
-                parts.join(", ")
-            )
-        }
         Op::DirectCall {
             instance,
             captures,
@@ -485,13 +466,15 @@ pub fn dump_instance(inst: &Instance) -> String {
     if inst.refined {
         let _ = writeln!(
             out,
-            "  summary: result ∈ {}, pure={}, terminating={}, error_guards={}, traps={}, promises={}",
+            "  summary: result ∈ {}, produces_value={}, pure={}, terminating={}, error_guards={}, traps={}, promises={}, open_registry={}",
             inst.summary.result_constraint,
+            inst.summary.produces_value,
             inst.summary.is_pure,
             inst.summary.is_terminating,
             inst.summary.remaining_error_guards,
             inst.summary.remaining_trap_errors,
-            inst.summary.remaining_promises
+            inst.summary.remaining_promises,
+            inst.summary.relies_on_open_registry
         );
     }
     for bb in &inst.blocks {

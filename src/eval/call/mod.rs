@@ -677,6 +677,7 @@ fn invoke_user_lambda(
     eval: &mut Evaluator,
     origin: crate::syntax::OriginId,
     param_names: &[String],
+    param_order: &[String],
     captures: &[(String, Value)],
     lexical_finals: &Rc<std::collections::BTreeSet<String>>,
     result_constraint: Option<&ResultConstraint>,
@@ -718,7 +719,7 @@ fn invoke_user_lambda(
             origin,
             &cap_names,
             param_names,
-            &[],
+            param_order,
             result_constraint.is_some(),
             body,
         )
@@ -797,6 +798,7 @@ pub fn invoke_computation_raw(
         Computation::UserLambda {
             origin,
             param_names,
+            param_order,
             captures,
             lexical_finals,
             result_constraint,
@@ -806,6 +808,7 @@ pub fn invoke_computation_raw(
             eval,
             *origin,
             param_names,
+            param_order,
             captures,
             lexical_finals,
             result_constraint.as_ref(),

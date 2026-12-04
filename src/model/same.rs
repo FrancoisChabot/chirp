@@ -164,7 +164,7 @@ pub fn same_struct_def(a: &StructDef, b: &StructDef) -> bool {
     }
 }
 
-pub fn same_enum_def(a: &EnumDef, b: &EnumDef) -> bool {
+fn same_enum_def(a: &EnumDef, b: &EnumDef) -> bool {
     a.origin == b.origin && a.symbols == b.symbols
 }
 

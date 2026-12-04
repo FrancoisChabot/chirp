@@ -139,5 +139,5 @@ do {
 
 1. **Is callback friction actually painful enough to warrant syntax?** Wait until real Chirp programs (such as parallel [test_conformance.chirp](../../../scripts/test_conformance.chirp) and FFI/memory code) exercise callback combinators heavily before committing to any language-level cleanup construct.
 2. **`defer` vs. opaque inert descriptors:** If syntax is eventually warranted, is a simple `defer` (accepting that resource leaks are not statically prevented, consistent with `mem.alloc`/`mem.free` in [Memory and Pointers](memory_and_pointers.md)) more Chirp-like than introducing `bookended` descriptors and `using`?
-3. **Interaction with **panic**:** Under `defer` or `using`, if cleanup itself **panics** while unwinding from an earlier **panic**, does the runtime abort immediately (double-panic) or record both?
+3. **Interaction with panic:** Under `defer` or `using`, if cleanup itself **panics** while unwinding from an earlier **panic**, does the runtime abort immediately (double-panic) or record both?
 4. **Preventing handle escape:** If a handle (`Scope`, `File`, `_ptr`) escapes a `using` or `defer` block, is runtime liveness checking in Dynamic Chirp + **obligation** in Static Chirp sufficient, or would Chirp ever want non-escaping second-class *bindings*?

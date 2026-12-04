@@ -1,6 +1,6 @@
-use crate::eval::{sets, Evaluator};
-use crate::ir::refine::{as_singleton, compute_rpo, refine_instance, single_nature_of};
-use crate::ir::types::{InstanceId, Op, RegistryMode, SpecializationKey, TemplateId};
+use crate::eval::Evaluator;
+use crate::ir::refine::{as_singleton, refine_instance, safe_try_subset, single_nature_of};
+use crate::ir::types::{InstanceId, RegistryMode, SpecializationKey, TemplateId};
 use crate::ir::IrStore;
 use crate::model::Value;
 
@@ -48,7 +48,7 @@ pub fn get_or_specialize(
                 return active_id;
             }
         }
-        let widened = widen_key(store, &key);
+        let widened = widen_key(store, eval, &key, true);
         if let Some(existing) = find_exact_match(store, &widened) {
             return existing;
         }
@@ -71,7 +71,9 @@ pub fn get_or_specialize(
             .clone();
         let iid = store.materialize(widened);
         if let Some(rc) = declared_result {
-            store.instance_mut(iid).summary.result_constraint = rc;
+            let summary = &mut store.instance_mut(iid).summary;
+            summary.result_constraint = rc;
+            summary.produces_value = true;
         }
         store.active_specializations.push((template_id, iid));
         refine_instance(store, eval, iid);
@@ -82,7 +84,7 @@ pub fn get_or_specialize(
     // 3. Budget check -> widen if too many instances already exist for this template.
     let existing_count = store.instances_of(template_id).len();
     let effective_key = if existing_count >= store.max_instances_per_template {
-        let widened = widen_key(store, &key);
+        let widened = widen_key(store, eval, &key, false);
         if let Some(existing) = find_exact_match(store, &widened) {
             return existing;
         }
@@ -109,7 +111,9 @@ pub fn get_or_specialize(
     let iid = store.materialize(effective_key);
     if let Some(rc) = declared_result {
         // Seed inductive assumption for recursive self-calls.
-        store.instance_mut(iid).summary.result_constraint = rc;
+        let summary = &mut store.instance_mut(iid).summary;
+        summary.result_constraint = rc;
+        summary.produces_value = true;
     }
 
     store.active_specializations.push((template_id, iid));
@@ -129,6 +133,15 @@ fn find_exact_match(store: &IrStore, key: &SpecializationKey) -> Option<Instance
     None
 }
 
+fn instance_transitively_clean(store: &IrStore, root: InstanceId) -> bool {
+    let report = crate::ir::check::verify_reachable_instances(store, root);
+    report.is_error_free()
+        && report
+            .reachable_instances
+            .iter()
+            .all(|&iid| store.instance(iid).refined)
+}
+
 fn find_subsuming_instance(
     store: &IrStore,
     eval: &mut Evaluator,
@@ -140,19 +153,9 @@ fn find_subsuming_instance(
         if !inst.refined || inst.key.registry_mode != key.registry_mode {
             continue;
         }
-        // Only subsume-reuse if the wider instance is already error-free and has no unresolved calls.
-        if inst.summary.remaining_error_guards > 0 || inst.summary.remaining_trap_errors > 0 {
-            continue;
-        }
-        let has_unresolved = compute_rpo(&inst.blocks).into_iter().any(|bb_id| {
-            inst.blocks[bb_id.0 as usize].insts.iter().any(|i| {
-                matches!(
-                    i.op,
-                    Op::DynamicCall { .. } | Op::SpreadCall { .. } | Op::TraitDispatch { .. }
-                )
-            })
-        });
-        if has_unresolved {
+        // Only subsume-reuse if the wider instance and its transitive callees are error-free
+        // and have no unresolved calls.
+        if !instance_transitively_clean(store, iid) {
             continue;
         }
         if key_subsumes(eval, &inst.key.clone(), key) {
@@ -173,13 +176,12 @@ fn key_subsumes(
     {
         return false;
     }
+    let frozen_mode = wider.registry_mode.is_frozen();
     let caps_ok = narrower
         .capture_constraints
         .iter()
         .zip(&wider.capture_constraints)
-        .all(|(req, ex)| {
-            sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok() == Some(Some(true))
-        });
+        .all(|(req, ex)| crate::model::same(req, ex) || safe_try_subset(eval, req, ex, frozen_mode));
     if !caps_ok {
         return false;
     }
@@ -187,23 +189,26 @@ fn key_subsumes(
         .arg_constraints
         .iter()
         .zip(&wider.arg_constraints)
-        .all(|(req, ex)| {
-            sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok() == Some(Some(true))
-        })
+        .all(|(req, ex)| crate::model::same(req, ex) || safe_try_subset(eval, req, ex, frozen_mode))
 }
 
 /// Widens a `SpecializationKey` by collapsing narrow/singleton argument constraints to the
-/// template's declared parameter constraint (or intrinsic nature) and widening non-callable/non-trait/non-nature captures.
-fn widen_key(store: &IrStore, key: &SpecializationKey) -> SpecializationKey {
+/// template's declared parameter constraint (when it soundly subsumes the argument) or
+/// intrinsic nature. When `widen_singleton_captures` is true (recursive cycle breaking),
+/// singleton captures are also widened to their intrinsic nature to guarantee termination.
+fn widen_key(
+    store: &IrStore,
+    eval: &mut Evaluator,
+    key: &SpecializationKey,
+    widen_singleton_captures: bool,
+) -> SpecializationKey {
     let tpl = store.template(key.template);
+    let frozen_mode = key.registry_mode.is_frozen();
     let widened_caps = key
         .capture_constraints
         .iter()
         .map(|c| {
-            if matches!(
-                as_singleton(c),
-                Some(Value::Computation(_) | Value::Trait(_) | Value::Nature(_))
-            ) {
+            if !widen_singleton_captures && as_singleton(c).is_some() {
                 return c.clone();
             }
             if let Some(nat) = single_nature_of(c) {
@@ -220,7 +225,9 @@ fn widen_key(store: &IrStore, key: &SpecializationKey) -> SpecializationKey {
         .map(|(idx, c)| {
             if let Some(pname) = tpl.param_names.get(idx) {
                 if let Some(declared) = tpl.declared_param_constraints.get(pname) {
-                    return declared.clone();
+                    if safe_try_subset(eval, c, declared, frozen_mode) {
+                        return declared.clone();
+                    }
                 }
             }
             if let Some(nat) = single_nature_of(c) {

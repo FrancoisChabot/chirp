@@ -1,5 +1,9 @@
 ## Unreleased (v0.2)
 
+### Interpreter & IR
+- Replaced the AST execution tree-walker (`src/eval/exec/`) with a CFG/SSA intermediate representation (`src/ir/lower.rs`) and slot-based VM (`src/ir/vm.rs`) using explicit **error** guard instructions.
+- Added in-place IR constraint refinement (`src/ir/refine.rs`), multi-materialization specialization with subsumption reuse and budget widening (`src/ir/specialize.rs`), and snapshot-frozen Static Chirp verification (`src/ir/check.rs`).
+
 ### Language
 - Positional sequence shapes `has [...]` now accept nested record shape shorthand `{ field: C, ... }` (desugaring to `has { field: C, ... }`).
 - Added bootstrap record, shape, and label introspection operations: `_label_name`, `_record_labels`, `_record_has`, `_record_get`, `_record_with`, and `_shape_fields`.

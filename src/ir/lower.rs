@@ -73,6 +73,12 @@ enum ControlTarget {
     },
 }
 
+#[derive(Clone)]
+struct DependentResultLowering {
+    computation: Rc<Computation>,
+    args: Vec<(String, ValId)>,
+}
+
 /// Canonical AST -> [`Template`] CFG/SSA lowerer.
 pub struct Lowerer<'a> {
     store: &'a mut IrStore,
@@ -85,6 +91,8 @@ pub struct Lowerer<'a> {
     targets: Vec<ControlTarget>,
     /// Optional fixed result constraint SSA value for the current lambda body.
     result_constraint_val: Option<ValId>,
+    /// Optional dependent result constraint computation + entry parameter bindings.
+    dependent_result: Option<DependentResultLowering>,
     /// True if the current lambda has any declared result constraint (fixed or dependent),
     /// forbidding bare `return;`.
     has_result_constraint: bool,
@@ -119,6 +127,7 @@ impl<'a> Lowerer<'a> {
                 capture_names: Vec::new(),
                 param_names: Vec::new(),
                 param_order: Vec::new(),
+                lexical_finals: Rc::new(std::collections::BTreeSet::new()),
                 declared_param_constraints: BTreeMap::new(),
                 declared_result_constraint: None,
                 blocks: l.blocks,
@@ -158,6 +167,7 @@ impl<'a> Lowerer<'a> {
                 capture_names: Vec::new(),
                 param_names: Vec::new(),
                 param_order: Vec::new(),
+                lexical_finals: Rc::new(std::collections::BTreeSet::new()),
                 declared_param_constraints: BTreeMap::new(),
                 declared_result_constraint: None,
                 blocks: l.blocks,
@@ -200,6 +210,7 @@ impl<'a> Lowerer<'a> {
             capture_names: Vec::new(),
             param_names: Vec::new(),
             param_order: Vec::new(),
+            lexical_finals: Rc::new(std::collections::BTreeSet::new()),
             declared_param_constraints: BTreeMap::new(),
             declared_result_constraint: None,
             blocks: l.blocks,
@@ -221,6 +232,7 @@ impl<'a> Lowerer<'a> {
             param_order,
             param_names,
             captures,
+            lexical_finals,
             result_constraint,
             body,
             ..
@@ -237,7 +249,11 @@ impl<'a> Lowerer<'a> {
             _ => None,
         };
 
-        if let Some(existing) = store.staged_template_for_origin(*origin, fixed_result.as_ref()) {
+        if let Some(existing) = store.staged_template_for_origin(
+            *origin,
+            &param_space.fields,
+            result_constraint.as_ref(),
+        ) {
             return Ok(existing);
         }
 
@@ -264,6 +280,7 @@ impl<'a> Lowerer<'a> {
                 },
             );
         }
+        let mut entry_param_vals = Vec::with_capacity(param_names.len());
         for p_name in param_names {
             let v = l.alloc_val();
             l.blocks[0].params.push(BlockParam {
@@ -280,29 +297,32 @@ impl<'a> Lowerer<'a> {
                     declared_constraint: None,
                 },
             );
+            entry_param_vals.push((p_name.clone(), v));
         }
 
-        // If fixed result constraint is present, materialize it in entry block for return guards.
-        if let Some(rc_val) = &fixed_result {
-            let rc_id = l.emit(Op::Const(rc_val.clone()), Some(body.span));
-            l.result_constraint_val = Some(rc_id);
+        // Materialize fixed result constraint in entry block, or record dependent result computation.
+        match result_constraint {
+            Some(ResultConstraint::Fixed(rc_val)) => {
+                let rc_id = l.emit(Op::Const(rc_val.clone()), Some(body.span));
+                l.result_constraint_val = Some(rc_id);
+            }
+            Some(ResultConstraint::Dependent(dep)) => {
+                l.dependent_result = Some(DependentResultLowering {
+                    computation: dep.computation.clone(),
+                    args: entry_param_vals,
+                });
+            }
+            None => {}
         }
         l.has_result_constraint = result_constraint.is_some();
 
         let body_val = l.lower_stmt(body)?;
         if !l.terminated {
-            if let Some(rc_id) = l.result_constraint_val {
+            if l.has_result_constraint {
                 match body_val {
                     Some(v) => {
-                        l.emit_void(
-                            Op::Guard(GuardOp::Belongs {
-                                val: v,
-                                set: rc_id,
-                                stable_required: true,
-                                context: "lambda return".to_string(),
-                            }),
-                            Some(body.span),
-                        );
+                        l.emit_void(Op::Guard(GuardOp::Value { val: v }), Some(body.span));
+                        l.emit_return_constraint_check(v, Some(body.span), "lambda return");
                         l.terminate(Terminator::Return(Some(v)));
                     }
                     None => {
@@ -328,14 +348,19 @@ impl<'a> Lowerer<'a> {
             capture_names,
             param_names: param_names.clone(),
             param_order: param_order.clone(),
+            lexical_finals: lexical_finals.clone(),
             declared_param_constraints: param_space.fields.clone(),
-            declared_result_constraint: fixed_result.clone(),
+            declared_result_constraint: fixed_result,
             blocks: l.blocks,
             next_val: l.next_val,
         };
         let tid = l.store.add_template_uncached(template);
-        l.store
-            .register_staged_template(*origin, fixed_result, tid);
+        l.store.register_staged_template(
+            *origin,
+            param_space.fields.clone(),
+            result_constraint.clone(),
+            tid,
+        );
         Ok(tid)
     }
 
@@ -406,6 +431,7 @@ impl<'a> Lowerer<'a> {
                 capture_names: capture_names.to_vec(),
                 param_names: param_names.to_vec(),
                 param_order: param_order.to_vec(),
+                lexical_finals: Rc::new(std::collections::BTreeSet::new()),
                 declared_param_constraints: BTreeMap::new(),
                 declared_result_constraint: None,
                 blocks: l.blocks,
@@ -491,6 +517,7 @@ impl<'a> Lowerer<'a> {
                 capture_names: capture_names.to_vec(),
                 param_names: param_names.to_vec(),
                 param_order: Vec::new(),
+                lexical_finals: Rc::new(std::collections::BTreeSet::new()),
                 declared_param_constraints: BTreeMap::new(),
                 declared_result_constraint: None,
                 blocks: l.blocks,
@@ -530,6 +557,7 @@ impl<'a> Lowerer<'a> {
             scopes: Vec::new(),
             targets: Vec::new(),
             result_constraint_val: None,
+            dependent_result: None,
             has_result_constraint: false,
             top_level_globals: false,
             terminated: false,
@@ -541,6 +569,41 @@ impl<'a> Lowerer<'a> {
         let v = ValId(self.next_val);
         self.next_val += 1;
         v
+    }
+
+    fn emit_return_constraint_check(&mut self, val: ValId, span: Option<Span>, context: &str) {
+        if let Some(rc_id) = self.result_constraint_val {
+            self.emit_void(
+                Op::Guard(GuardOp::Belongs {
+                    val,
+                    set: rc_id,
+                    stable_required: true,
+                    context: context.to_string(),
+                }),
+                span,
+            );
+        } else if let Some(dep) = self.dependent_result.clone() {
+            let dep_fn = self.emit(Op::Const(Value::Computation(dep.computation)), span);
+            let rc_id = self.emit(
+                Op::DynamicCall {
+                    callee: dep_fn,
+                    unnamed: Vec::new(),
+                    named: dep.args,
+                    belongs_range_receiver: None,
+                },
+                span,
+            );
+            self.emit_void(Op::Guard(GuardOp::RequireSet { val: rc_id }), span);
+            self.emit_void(
+                Op::Guard(GuardOp::Belongs {
+                    val,
+                    set: rc_id,
+                    stable_required: true,
+                    context: context.to_string(),
+                }),
+                span,
+            );
+        }
     }
 
     fn new_block(&mut self, is_loop_header: bool) -> BlockId {
@@ -993,6 +1056,12 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if self.top_level_globals {
+                    self.emit_void(
+                        Op::CheckGlobalMut {
+                            name: target.clone(),
+                        },
+                        Some(stmt.span),
+                    );
                     let cur_val = self.emit(Op::LoadGlobal(target.clone()), Some(stmt.span));
                     let new_val = if path.is_empty() {
                         let rhs = self.lower_value_expr(value)?;
@@ -1268,6 +1337,7 @@ impl<'a> Lowerer<'a> {
                         },
                         Some(arm.span),
                     );
+                    let post_sel_snap = self.snapshot_mut_vars();
                     let arm_bb = self.new_block(false);
                     let next_bb = self.new_block(false);
                     self.terminate(Terminator::Branch {
@@ -1278,7 +1348,6 @@ impl<'a> Lowerer<'a> {
                         else_args: Vec::new(),
                     });
 
-                    self.restore_mut_vars(&snap);
                     self.switch_to(arm_bb);
                     self.push_scope();
                     let _ = self.lower_stmt(&arm.body)?;
@@ -1292,7 +1361,7 @@ impl<'a> Lowerer<'a> {
                         });
                     }
 
-                    self.restore_mut_vars(&snap);
+                    self.restore_mut_vars(&post_sel_snap);
                     self.switch_to(next_bb);
                 }
 
@@ -1676,6 +1745,9 @@ impl<'a> Lowerer<'a> {
         if !self.terminated {
             if let Some(t) = tail {
                 last = self.lower_expr(t)?;
+                if self.terminated {
+                    last = None;
+                }
             }
         }
         self.pop_scope();
@@ -1712,6 +1784,7 @@ impl<'a> Lowerer<'a> {
                 match last {
                     Some(v) => {
                         if let Some(cv) = rc_val {
+                            self.emit_void(Op::Guard(GuardOp::Value { val: v }), Some(span));
                             self.emit_void(
                                 Op::Guard(GuardOp::Belongs {
                                     val: v,
@@ -2007,9 +2080,7 @@ impl<'a> Lowerer<'a> {
                                     Some(&unnamed[0])
                                 }
                                 CallArgs::Named(fields)
-                                    if fields.len() == 1
-                                        && (fields[0].name == "condition"
-                                            || fields[0].name == "cond") =>
+                                    if fields.len() == 1 && fields[0].name == "cond" =>
                                 {
                                     Some(&fields[0].value)
                                 }
@@ -2047,23 +2118,65 @@ impl<'a> Lowerer<'a> {
                             }
                         }
                         if name == "_panic" {
-                            let msg_expr = match args {
+                            enum PanicArg<'a> {
+                                Default,
+                                Expr(&'a ast::Expr),
+                            }
+                            let panic_arg = match args {
+                                CallArgs::Positional { unnamed, named }
+                                    if unnamed.is_empty() && named.is_empty() =>
+                                {
+                                    Some(PanicArg::Default)
+                                }
+                                CallArgs::Named(fields) if fields.is_empty() => {
+                                    Some(PanicArg::Default)
+                                }
                                 CallArgs::Positional { unnamed, named }
                                     if unnamed.len() == 1 && named.is_empty() =>
                                 {
-                                    Some(&unnamed[0])
+                                    Some(PanicArg::Expr(&unnamed[0]))
                                 }
                                 CallArgs::Named(fields)
                                     if fields.len() == 1 && fields[0].name == "message" =>
                                 {
-                                    Some(&fields[0].value)
+                                    Some(PanicArg::Expr(&fields[0].value))
                                 }
                                 _ => None,
                             };
-                            if let Some(me) = msg_expr {
-                                let mv = self.lower_value_expr(me)?;
-                                self.emit_void(Op::Panic { message: mv }, Some(expr.span));
-                                self.terminate(Terminator::Unreachable);
+                            if let Some(arg) = panic_arg {
+                                let (mv, needs_string_guard) = match arg {
+                                    PanicArg::Default => (
+                                        self.emit(
+                                            Op::Const(Value::String(
+                                                crate::model::ChirpString::from_str(
+                                                    "explicit panic",
+                                                ),
+                                            )),
+                                            Some(expr.span),
+                                        ),
+                                        false,
+                                    ),
+                                    PanicArg::Expr(me) => (self.lower_value_expr(me)?, true),
+                                };
+                                if !self.terminated {
+                                    if needs_string_guard {
+                                        let str_set = self.emit(
+                                            Op::Const(Value::Nature(crate::model::Nature::String)),
+                                            Some(expr.span),
+                                        );
+                                        self.emit_void(
+                                            Op::Guard(GuardOp::Belongs {
+                                                val: mv,
+                                                set: str_set,
+                                                stable_required: true,
+                                                context: "_panic message".to_string(),
+                                            }),
+                                            Some(expr.span),
+                                        );
+                                    }
+                                    self.emit_void(Op::Panic { message: mv }, Some(expr.span));
+                                    self.terminate(Terminator::Unreachable);
+                                }
                                 return Ok(None);
                             }
                         }
@@ -2158,7 +2271,35 @@ impl<'a> Lowerer<'a> {
                 if self.terminated {
                     return Ok(None);
                 }
-                let callee_val = self.lower_value_expr(callee)?;
+                let (belongs_range_receiver, callee_val) =
+                    if let ExprKind::Member { object, field } = &callee.kind {
+                        if field == "belongs_range" {
+                            let obj_val = self.lower_value_expr(object)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
+                            self.emit_void(
+                                Op::Guard(GuardOp::HasField {
+                                    obj: obj_val,
+                                    field: field.clone(),
+                                    allow_trait: true,
+                                }),
+                                Some(callee.span),
+                            );
+                            let cv = self.emit(
+                                Op::GetField {
+                                    obj: obj_val,
+                                    field: field.clone(),
+                                },
+                                Some(callee.span),
+                            );
+                            (Some(obj_val), cv)
+                        } else {
+                            (None, self.lower_value_expr(callee)?)
+                        }
+                    } else {
+                        (None, self.lower_value_expr(callee)?)
+                    };
                 if self.terminated {
                     return Ok(None);
                 }
@@ -2184,7 +2325,7 @@ impl<'a> Lowerer<'a> {
                         callee: callee_val,
                         unnamed: all_unnamed,
                         named: all_named,
-                        belongs_range_receiver: None,
+                        belongs_range_receiver,
                     },
                     Some(expr.span),
                 );
@@ -2259,10 +2400,9 @@ impl<'a> Lowerer<'a> {
                 let cap_vals = self.lower_captures(free_vars, expr.span);
                 let cap_names: Vec<String> = cap_vals.iter().map(|(k, _)| k.clone()).collect();
 
+                let local_finals = self.current_local_finals();
                 // Lower the lambda body into its own Template (if not already lowered for this origin).
-                let tid = if let Some(existing) = self.store.template_for_origin(*origin) {
-                    existing
-                } else {
+                if self.store.template_for_origin(*origin).is_none() {
                     let mut child = Lowerer::new(self.store);
                     child.scopes.push(HashMap::new());
                     child.has_result_constraint = result_constraint.is_some();
@@ -2317,6 +2457,7 @@ impl<'a> Lowerer<'a> {
                         capture_names: cap_names,
                         param_names,
                         param_order: param_order.clone(),
+                        lexical_finals: Rc::new(local_finals.iter().cloned().collect()),
                         declared_param_constraints: BTreeMap::new(),
                         declared_result_constraint: None,
                         blocks: child.blocks,
@@ -2336,13 +2477,10 @@ impl<'a> Lowerer<'a> {
                         };
                         child.store.materialize(key);
                     }
-                    new_tid
-                };
+                }
 
-                let local_finals = self.current_local_finals();
                 let res = self.emit(
                     Op::MakeClosure {
-                        template: tid,
                         origin: *origin,
                         captures: cap_vals,
                         local_finals,
@@ -2727,6 +2865,7 @@ impl<'a> Lowerer<'a> {
                         },
                         Some(arm.span),
                     );
+                    let post_sel_snap = self.snapshot_mut_vars();
                     let arm_bb = self.new_block(false);
                     let next_bb = self.new_block(false);
                     self.terminate(Terminator::Branch {
@@ -2737,7 +2876,6 @@ impl<'a> Lowerer<'a> {
                         else_args: Vec::new(),
                     });
 
-                    self.restore_mut_vars(&snap);
                     self.switch_to(arm_bb);
                     let av_opt = self.lower_expr(&arm.body)?;
                     if !self.terminated {
@@ -2754,7 +2892,7 @@ impl<'a> Lowerer<'a> {
                         });
                     }
 
-                    self.restore_mut_vars(&snap);
+                    self.restore_mut_vars(&post_sel_snap);
                     self.switch_to(next_bb);
                 }
 
@@ -2812,17 +2950,7 @@ impl<'a> Lowerer<'a> {
                         if self.terminated {
                             return Ok(None);
                         }
-                        if let Some(rc_id) = self.result_constraint_val {
-                            self.emit_void(
-                                Op::Guard(GuardOp::Belongs {
-                                    val: v,
-                                    set: rc_id,
-                                    stable_required: true,
-                                    context: "return".to_string(),
-                                }),
-                                Some(expr.span),
-                            );
-                        }
+                        self.emit_return_constraint_check(v, Some(expr.span), "return");
                         self.emit_stability_merges(self.stability_depth, expr.span);
                         self.terminate(Terminator::Return(Some(v)));
                     }

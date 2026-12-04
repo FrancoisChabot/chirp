@@ -35,7 +35,7 @@ How does that make sense? The trick is that the compiler is first and foremost a
 - The stdlib has grown from bare-bones to a usable baseline.
   - A proper API pass will happen once the language settles a bit.
 - Dynamic Chirp now executes through the CFG/SSA IR and slot-based `IrVm` (`src/ir/`), with the old AST tree walker retired. Refinement, specialization, and snapshot-based Static Chirp verification are implemented in `src/ir/` (not yet auto-triggered on hot calls), while full Static Chirp native compilation is still ahead.
-  - See [refinable_ir](docs/proposals/experimental/refinable_ir.md) for the IR architecture and remaining migration milestones.
+  - See [refinable_ir](docs/proposals/v0.2/refinable_ir.md) for the IR architecture and remaining migration milestones.
 
 ## Examples
 
@@ -47,7 +47,7 @@ let io = _import("std/io");
 let fizz = { x: int | x % 3 == 0 };
 let buzz = { x: int | x % 5 == 0 };
 
-// N.B. don't worry about the unicode ∈ and ∩. You can type _in and _union and the autoformater takes care of it. 
+// N.B. don't worry about the unicode ∈ and ∩. You can type _in and _inter and the autoformatter takes care of it.
 for (v ∈ 1..=100) {
     let out = match (v) {
         fizz ∩ buzz => "fizzbuzz",

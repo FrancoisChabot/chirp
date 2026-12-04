@@ -13,6 +13,14 @@ fn make_engine() -> Engine {
 }
 
 fn run_ir_module(engine: &mut Engine, src: &str) -> Result<Completion, chirp::Trap> {
+    run_ir_module_with(engine, src, false)
+}
+
+fn run_ir_module_with(
+    engine: &mut Engine,
+    src: &str,
+    refine: bool,
+) -> Result<Completion, chirp::Trap> {
     let file = engine.evaluator.sources.add_file("<ir-test>", None, src);
     let tokens = lex(file, src).expect("lex");
     let mod_id = engine.evaluator.alloc_module_id();
@@ -29,12 +37,15 @@ fn run_ir_module(engine: &mut Engine, src: &str) -> Result<Completion, chirp::Tr
         },
     };
     let iid = store.materialize(key);
+    if refine {
+        chirp::ir::refine_instance(&mut store, &mut engine.evaluator, iid);
+    }
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     vm.exec_instance(iid, &[], &[])
         .map_err(|sig| engine.evaluator.finish_trap(sig))
 }
 
-fn assert_parity_value(body: &str, expected: &str) {
+fn assert_ir_value(body: &str, expected: &str) {
     let wrapped = format!("let entry() => do {{ {body} }};");
 
     let mut unrefined_engine = make_engine();
@@ -103,21 +114,21 @@ fn assert_parity_value(body: &str, expected: &str) {
     );
 }
 
-fn assert_parity_trap(src: &str, expected_kind: TrapKind) {
-    let mut eval_engine = make_engine();
-    let eval_err = eval_engine
-        .eval_source("<eval-test>", src)
-        .expect_err("expected eval_source trap");
-    assert_eq!(eval_err.kind, expected_kind);
+fn assert_ir_trap(src: &str, expected_kind: TrapKind) {
+    let mut unrefined_engine = make_engine();
+    let unr_err = run_ir_module_with(&mut unrefined_engine, src, false)
+        .expect_err("expected unrefined IR module trap");
+    assert_eq!(unr_err.kind, expected_kind);
 
-    let mut ir_engine = make_engine();
-    let ir_err = run_ir_module(&mut ir_engine, src).expect_err("expected IR module trap");
-    assert_eq!(ir_err.kind, expected_kind);
+    let mut refined_engine = make_engine();
+    let ref_err = run_ir_module_with(&mut refined_engine, src, true)
+        .expect_err("expected refined IR module trap");
+    assert_eq!(ref_err.kind, expected_kind);
 }
 
 #[test]
-fn parity_arithmetic_and_bindings() {
-    assert_parity_value(
+fn ir_arithmetic_and_bindings() {
+    assert_ir_value(
         r#"
         let a: int = 10;
         let mut b: u8 = 5;
@@ -130,8 +141,8 @@ fn parity_arithmetic_and_bindings() {
 }
 
 #[test]
-fn parity_while_loop_and_control_flow() {
-    assert_parity_value(
+fn ir_while_loop_and_control_flow() {
+    assert_ir_value(
         r#"
         let mut i: u8 = 0;
         let mut sum: int = 0;
@@ -149,8 +160,8 @@ fn parity_while_loop_and_control_flow() {
 }
 
 #[test]
-fn parity_labeled_do_and_nested_loops() {
-    assert_parity_value(
+fn ir_labeled_do_and_nested_loops() {
+    assert_ir_value(
         r#"
         let found = do #search : int {
             let mut i: int = 1;
@@ -173,8 +184,8 @@ fn parity_labeled_do_and_nested_loops() {
 }
 
 #[test]
-fn parity_match_and_short_circuit() {
-    assert_parity_value(
+fn ir_match_and_short_circuit() {
+    assert_ir_value(
         r#"
         let x: int = 7;
         let label = match (x) {
@@ -190,8 +201,8 @@ fn parity_match_and_short_circuit() {
 }
 
 #[test]
-fn parity_records_destructuring_and_pipes() {
-    assert_parity_value(
+fn ir_records_destructuring_and_pipes() {
+    assert_ir_value(
         r#"
         let rec = { x = 3, y = 4 };
         let rec2 = { ...rec, x = 10 };
@@ -205,13 +216,12 @@ fn parity_records_destructuring_and_pipes() {
 }
 
 #[test]
-fn parity_staged_function_call() {
+fn staged_function_call() {
     let mut engine = make_engine();
     engine
         .eval_source(
             "<stage>",
             r#"
-            let add_one(pos x: int): int => x + 1;
             let sum_to(pos n: u8): int {
                 let mut i: int = 0;
                 let mut acc: int = 0;
@@ -267,9 +277,9 @@ fn parity_staged_function_call() {
 }
 
 #[test]
-fn parity_traps_error_and_panic() {
+fn ir_traps_error_and_panic() {
     // Constraint violation -> Error
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let mut x: u8 = 250;
         x += 10;
@@ -279,10 +289,10 @@ fn parity_traps_error_and_panic() {
     );
 
     // Division by zero -> Error
-    assert_parity_trap("10 / 0;", TrapKind::Error);
+    assert_ir_trap("10 / 0;", TrapKind::Error);
 
     // Non-exhaustive match -> Error
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         match (5) {
             {0} => 1,
@@ -293,7 +303,7 @@ fn parity_traps_error_and_panic() {
     );
 
     // Failed _promise -> Panic
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         _promise(1 == 2);
         0;
@@ -614,10 +624,7 @@ fn specialize_polymorphic_multi_materialization_and_widening() {
         panic!();
     };
     let id_tid = store
-        .staged_origin_templates
-        .iter()
-        .find(|(o, _, _)| *o == id_comp.origin())
-        .map(|(_, _, tid)| *tid)
+        .staged_template_by_origin(id_comp.origin())
         .expect("id template");
     assert_eq!(
         store.instances_of(id_tid).len(),
@@ -641,10 +648,7 @@ fn specialize_polymorphic_multi_materialization_and_widening() {
         panic!();
     };
     let bump_tid = store
-        .staged_origin_templates
-        .iter()
-        .find(|(o, _, _)| *o == bump_comp.origin())
-        .map(|(_, _, tid)| *tid)
+        .staged_template_by_origin(bump_comp.origin())
         .expect("bump template");
     assert!(
         store.instances_of(bump_tid).len() <= store.max_instances_per_template + 1,
@@ -870,8 +874,8 @@ fn refined_ir_eliminates_guards_and_inlines_helper() {
 }
 
 #[test]
-fn parity_for_loops_break_continue_and_shadowing() {
-    assert_parity_value(
+fn ir_for_loops_break_continue_and_shadowing() {
+    assert_ir_value(
         r#"
         let mut total: int = 0;
         for (i ∈ 1..=10) {
@@ -895,7 +899,7 @@ fn parity_for_loops_break_continue_and_shadowing() {
         "#,
         "31060",
     );
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         for (x ∈ [1, 2, 3]) {
             let y = x;
@@ -906,8 +910,8 @@ fn parity_for_loops_break_continue_and_shadowing() {
 }
 
 #[test]
-fn parity_indexed_and_struct_path_assignment() {
-    assert_parity_value(
+fn ir_indexed_and_struct_path_assignment() {
+    assert_ir_value(
         r#"
         let Span = struct {
             pos lo: int = 0,
@@ -925,7 +929,7 @@ fn parity_indexed_and_struct_path_assignment() {
         "42",
     );
     // Out-of-bounds indexed path assignment must trap with Error.
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let mut arr: _seq_of(int) = [1, 2];
         arr[5] = 99;
@@ -933,7 +937,7 @@ fn parity_indexed_and_struct_path_assignment() {
         TrapKind::Error,
     );
     // Struct path assignment violating invariant must trap with Error.
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let Span = struct { pos lo: int, pos hi: int | lo <= hi };
         let mut s: Span = Span(1, 5);
@@ -944,8 +948,8 @@ fn parity_indexed_and_struct_path_assignment() {
 }
 
 #[test]
-fn parity_spread_calls() {
-    assert_parity_value(
+fn ir_spread_calls() {
+    assert_ir_value(
         r#"
         let Span = struct { pos lo: int = 0, pos hi: int | lo <= hi };
         let add(a: int, b: int, c: int = 0): int => a + b + c;
@@ -957,7 +961,7 @@ fn parity_spread_calls() {
         "#,
         "45",
     );
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let f(a: int) => a;
         f(...42);
@@ -967,8 +971,8 @@ fn parity_spread_calls() {
 }
 
 #[test]
-fn parity_defs_enum_struct_trait_impl_shapes_predicates() {
-    assert_parity_value(
+fn ir_defs_enum_struct_trait_impl_shapes_predicates() {
+    assert_ir_value(
         r#"
         let Color = enum { red, green, blue };
         let warm = Color \ .blue;
@@ -1002,8 +1006,8 @@ fn parity_defs_enum_struct_trait_impl_shapes_predicates() {
 }
 
 #[test]
-fn parity_param_space_signatures_and_predicated_dependent_lambdas() {
-    assert_parity_value(
+fn ir_param_space_signatures_and_predicated_dependent_lambdas() {
+    assert_ir_value(
         r#"
         let Ordered = (pos a: int, pos b: int | a <= b);
         let BinaryInt = (pos a: int, pos b: int);
@@ -1024,7 +1028,7 @@ fn parity_param_space_signatures_and_predicated_dependent_lambdas() {
         "42",
     );
     // Lambda parameter predicate violation must trap with Error.
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let diff = fn(pos a: int, pos b: int | a <= b): int => b - a;
         diff(10, 3);
@@ -1032,7 +1036,7 @@ fn parity_param_space_signatures_and_predicated_dependent_lambdas() {
         TrapKind::Error,
     );
     // Dependent result constraint violation must trap with Error.
-    assert_parity_trap(
+    assert_ir_trap(
         r#"
         let bad = fn(T: _nature, x: int): T => x;
         bad(T = string, x = 5);
@@ -1042,8 +1046,8 @@ fn parity_param_space_signatures_and_predicated_dependent_lambdas() {
 }
 
 #[test]
-fn parity_mutual_recursion_and_dead_code_traps() {
-    assert_parity_value(
+fn ir_mutual_recursion_and_dead_code_traps() {
+    assert_ir_value(
         r#"
         let offset = 2;
         let calc = mutual {
@@ -1067,7 +1071,7 @@ fn parity_mutual_recursion_and_dead_code_traps() {
 }
 
 #[test]
-fn refine_newly_lowered_ops_preserves_parity() {
+fn refine_newly_lowered_ops_equivalence() {
     let src = r#"
         let run(pos limit: u8): int {
             let Color = enum { red, green, blue };
@@ -1154,9 +1158,8 @@ fn lower_all_repo_chirp_files() {
         };
         let mut store = IrStore::new();
         match Lowerer::lower_module(&mut store, path.display().to_string(), &module) {
-            Ok(tid) => {
+            Ok(_tid) => {
                 // Also verify pretty-printing works on every lowered template.
-                let _dumped = chirp::ir::dump_template(store.template(tid));
                 for t in &store.templates {
                     let _ = chirp::ir::dump_template(t);
                 }
@@ -1525,6 +1528,7 @@ fn sec2_loop_header_widens_unconstrained_param() {
         capture_names: Vec::new(),
         param_names: vec!["cond".to_string()],
         param_order: vec!["cond".to_string()],
+        lexical_finals: Default::default(),
         declared_param_constraints: Default::default(),
         declared_result_constraint: None,
         blocks: vec![
@@ -1836,68 +1840,6 @@ fn edge_unresolved_dynamic_call_and_trait_dispatch() {
         "expected UnresolvedDynamicCall, got {:?}",
         rep.violations
     );
-
-    // Build a Template containing Op::TraitDispatch and verify StaticViolationKind::UnresolvedTraitDispatch.
-    use chirp::ir::{BasicBlock, BlockId, BlockParam, Inst, Op, Template, TemplateId, Terminator, ValId};
-    let v0 = ValId(0);
-    let v1 = ValId(1);
-    let v2 = ValId(2);
-    let tpl = Template {
-        id: TemplateId(0),
-        name: "unresolved_td".to_string(),
-        origin: None,
-        capture_names: Vec::new(),
-        param_names: vec!["tr".to_string(), "x".to_string()],
-        param_order: vec!["tr".to_string(), "x".to_string()],
-        declared_param_constraints: Default::default(),
-        declared_result_constraint: None,
-        blocks: vec![BasicBlock {
-            id: BlockId(0),
-            params: vec![
-                BlockParam {
-                    val: v0,
-                    name: Some("tr".to_string()),
-                    declared_constraint: None,
-                },
-                BlockParam {
-                    val: v1,
-                    name: Some("x".to_string()),
-                    declared_constraint: None,
-                },
-            ],
-            insts: vec![Inst {
-                result: Some(v2),
-                span: None,
-                op: Op::TraitDispatch {
-                    trait_val: v0,
-                    field: "m".to_string(),
-                    unnamed: vec![v1],
-                    named: Vec::new(),
-                },
-            }],
-            term: Terminator::Return(Some(v2)),
-            is_loop_header: false,
-        }],
-        next_val: 3,
-    };
-    let tid = store.add_template(tpl);
-    let iid = store.materialize(SpecializationKey {
-        template: tid,
-        capture_constraints: Vec::new(),
-        arg_constraints: vec![Value::UniversalSet, Value::UniversalSet],
-        registry_mode: RegistryMode::FrozenSnapshot {
-            revision: engine.evaluator.registry.revision(),
-        },
-    });
-    let td_rep = chirp::ir::verify_reachable_instances(&store, iid);
-    assert!(
-        td_rep.violations.iter().any(|v| matches!(
-            v.kind,
-            chirp::ir::StaticViolationKind::UnresolvedTraitDispatch
-        )),
-        "expected UnresolvedTraitDispatch, got {:?}",
-        td_rep.violations
-    );
 }
 
 #[test]
@@ -1932,7 +1874,7 @@ fn edge_open_mode_registry_barriers_and_revision() {
 }
 
 #[test]
-fn edge_guards_has_field_can_index_can_deref_invariant() {
+fn edge_guards_has_field_can_index_can_deref() {
     let mut engine = make_engine();
     engine
         .eval_source(
@@ -1970,61 +1912,6 @@ fn edge_guards_has_field_can_index_can_deref_invariant() {
         v.kind,
         chirp::ir::StaticViolationKind::UndischargedGuard("GuardCanDeref")
     )));
-
-    // Verify GuardInvariant is reported as UndischargedGuard("GuardInvariant") by verify_reachable_instances.
-    use chirp::ir::{BasicBlock, BlockId, BlockParam, GuardOp, Inst, Op, Template, TemplateId, Terminator, ValId};
-    let v0 = ValId(0);
-    let v1 = ValId(1);
-    let tpl = Template {
-        id: TemplateId(0),
-        name: "inv_guard".to_string(),
-        origin: None,
-        capture_names: Vec::new(),
-        param_names: vec!["x".to_string(), "p".to_string()],
-        param_order: vec!["x".to_string(), "p".to_string()],
-        declared_param_constraints: Default::default(),
-        declared_result_constraint: None,
-        blocks: vec![BasicBlock {
-            id: BlockId(0),
-            params: vec![
-                BlockParam {
-                    val: v0,
-                    name: Some("x".to_string()),
-                    declared_constraint: None,
-                },
-                BlockParam {
-                    val: v1,
-                    name: Some("p".to_string()),
-                    declared_constraint: None,
-                },
-            ],
-            insts: vec![Inst {
-                result: None,
-                span: None,
-                op: Op::Guard(GuardOp::Invariant {
-                    val: v0,
-                    predicate: v1,
-                }),
-            }],
-            term: Terminator::Return(Some(v0)),
-            is_loop_header: false,
-        }],
-        next_val: 2,
-    };
-    let tid = store.add_template(tpl);
-    let iid = store.materialize(SpecializationKey {
-        template: tid,
-        capture_constraints: Vec::new(),
-        arg_constraints: vec![Value::UniversalSet, Value::UniversalSet],
-        registry_mode: RegistryMode::FrozenSnapshot {
-            revision: engine.evaluator.registry.revision(),
-        },
-    });
-    let inv_rep = chirp::ir::verify_reachable_instances(&store, iid);
-    assert!(inv_rep.violations.iter().any(|v| matches!(
-        v.kind,
-        chirp::ir::StaticViolationKind::UndischargedGuard("GuardInvariant")
-    )));
 }
 
 #[test]
@@ -2050,6 +1937,11 @@ fn edge_mutual_recursion_is_even_is_odd_compile_snapshot() {
     let mut store = IrStore::new();
     let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_even", &check_even, None)
         .expect("compile check_even");
+    assert!(
+        rep.is_error_free(),
+        "check_even should verify cleanly, violations: {:?}",
+        rep.violations
+    );
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let out6 = vm
         .exec_instance(rep.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(6))])
@@ -2107,4 +1999,770 @@ fn edge_inline_closure_with_captures_and_prepare_entry_errors() {
         None,
     );
     assert!(err_native.is_err());
+}
+
+#[test]
+fn audit_match_selector_mut_and_promise_cond_and_for_loop_facts() {
+    // 1. Match arm selector mut updates must be preserved in both matched arm and subsequent arms.
+    assert_ir_value(
+        r#"
+        let mut x: int = 0;
+        let r = match (2) {
+            do { x += 1; {1} } => x * 10,
+            do { x += 10; {2} } => x,
+            _any => 0,
+        };
+        r
+        "#,
+        "11",
+    );
+    assert_ir_value(
+        r#"
+        let mut x: int = 0;
+        let mut out: int = 0;
+        match (2) {
+            do { x += 1; {1} } => do { out = x * 10; },
+            do { x += 10; {2} } => do { out = x; },
+            _any => do { out = 0; },
+        }
+        out
+        "#,
+        "11",
+    );
+
+    // 2. `_promise(condition = true)` must trap because the parameter is named `cond`.
+    assert_ir_trap("_promise(condition = true);", TrapKind::Error);
+    assert_ir_value("_promise(cond = true); 42", "42");
+
+    // 3. Zero-arg `_panic()` traps with Panic.
+    assert_ir_trap("_panic();", TrapKind::Panic);
+
+    // 4. `for (x ∈ 0..N)` does not leak O(N) BelongingFacts into Evaluator::env.
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<loop-facts>",
+            r#"
+            let mut sum: int = 0;
+            for (x ∈ 0..200) {
+                sum += x;
+            }
+            "#,
+        )
+        .expect("for loop");
+    let fact_count = engine.evaluator.env.facts().count();
+    assert!(
+        fact_count <= 2,
+        "for (x ∈ 0..200) leaked {fact_count} BelongingFacts into env"
+    );
+}
+
+#[test]
+fn audit_soundness_recursive_novalue_promise_belongs_and_check_ops() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<soundness>",
+            r#"
+            // Recursive function without declared result constraint whose base case returns NoValue.
+            let g_nv = mutual {
+                rec_nv: fn((pos n: int)) = fn(pos n: int) {
+                    if (n <= 0) {
+                        return;
+                    }
+                    rec_nv(n - 1) + 1
+                },
+            };
+            let rec_nv = g_nv.rec_nv;
+
+            // Provably false `_promise(1 ∈ {2})` must be rejected in Static Chirp.
+            let bad_promise_belongs(pos x: {1}): int {
+                _promise(x ∈ {2});
+                x
+            }
+
+            // `impl` inside a function must be rejected in Static Chirp (traps on frozen registry).
+            let T = trait(Self) { id: (pos s: Self) -> Self };
+            let bad_impl(pos x: int): int {
+                impl T for int { id(pos s: int): int => s }
+                x
+            }
+
+            // Duplicate fields in record literal must fold to TrapError in Static Chirp.
+            let bad_dup_rec(): _record => { a = 1, a = 2 };
+
+            // Staged closure factory with different param constraints sharing an OriginId.
+            let make_id(pos C: _Set) => fn(pos x: C): C => x;
+            let id_int = make_id(int);
+            let id_str = make_id(string);
+            let use_both(): string {
+                let a = id_int(1);
+                id_str("ok")
+            }
+
+            // Recursive closure capturing a data value must still devirtualize.
+            let make_adder(pos step: int) => do {
+                let g = mutual {
+                    loop_add: (pos n: >=0) -> int = fn(pos n: >=0): int {
+                        if (n == 0) { 0 } else { step + loop_add(n - 1) }
+                    },
+                };
+                g.loop_add
+            };
+            let add3 = make_adder(3);
+            "#,
+        )
+        .expect("stage soundness");
+
+    let mut store = IrStore::new();
+
+    // 1. `rec_nv` must NOT be accepted as error-free (GuardValue on recursive call must remain).
+    let rec_nv = engine.evaluator.env.get("rec_nv").unwrap().value.clone();
+    let r_rec = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "rec_nv", &rec_nv, None)
+        .expect("compile rec_nv");
+    assert!(
+        !r_rec.is_error_free(),
+        "recursive function returning NoValue on base case must not verify as error-free"
+    );
+
+    // 2. Provably false `_promise(x ∈ {2})` for `x: {1}` must be rejected.
+    let bad_pb = engine.evaluator.env.get("bad_promise_belongs").unwrap().value.clone();
+    let r_pb = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_pb", &bad_pb, None)
+        .expect("compile bad_pb");
+    assert!(
+        !r_pb.is_error_free(),
+        "provably false PromiseBelongs must fail static check"
+    );
+
+    // 3. `impl` inside frozen function must be rejected.
+    let bad_impl = engine.evaluator.env.get("bad_impl").unwrap().value.clone();
+    let r_impl = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_impl", &bad_impl, None)
+        .expect("compile bad_impl");
+    assert!(!r_impl.is_error_free(), "Op::ImplTrait must fail static check");
+
+    // 4. Duplicate fields in record literal must be rejected.
+    let bad_dup = engine.evaluator.env.get("bad_dup_rec").unwrap().value.clone();
+    let r_dup = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dup", &bad_dup, None)
+        .expect("compile bad_dup");
+    assert!(!r_dup.is_error_free(), "duplicate record field must fail static check");
+
+    // 5. Staged factory closures with distinct param constraints verify cleanly.
+    let use_both = engine.evaluator.env.get("use_both").unwrap().value.clone();
+    let r_both = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_both", &use_both, None)
+        .expect("compile use_both");
+    assert!(r_both.is_error_free(), "violations: {:?}", r_both.violations);
+
+    // 6. Recursive closure capturing a data value devirtualizes and verifies cleanly.
+    let add3 = engine.evaluator.env.get("add3").unwrap().value.clone();
+    let r_add3 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "add3", &add3, None)
+        .expect("compile add3");
+    assert!(r_add3.is_error_free(), "violations: {:?}", r_add3.violations);
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let out = vm
+        .exec_instance(r_add3.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(4))])
+        .expect("exec add3(4)");
+    assert!(matches!(
+        out,
+        Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(12)
+    ));
+}
+
+#[test]
+fn regression_long_copy_chain_refinement() {
+    use chirp::ir::types::{BasicBlock, BlockId, Inst, Op, Template, Terminator, ValId};
+
+    let mut engine = make_engine();
+    let mut store = IrStore::new();
+
+    // Build a 22-hop Copy chain: v0 = Const(42), v1 = Copy(v0), ..., v22 = Copy(v21), return v22.
+    let mut insts = vec![Inst {
+        result: Some(ValId(0)),
+        span: None,
+        op: Op::Const(Value::Int(chirp::model::ChirpInt::Small(42))),
+    }];
+    for i in 1..=22u32 {
+        insts.push(Inst {
+            result: Some(ValId(i)),
+            span: None,
+            op: Op::Copy(ValId(i - 1)),
+        });
+    }
+    let tid = store.add_template(Template {
+        id: chirp::ir::TemplateId(0),
+        name: "long_copy_chain".to_string(),
+        origin: None,
+        capture_names: Vec::new(),
+        param_names: Vec::new(),
+        param_order: Vec::new(),
+        lexical_finals: Default::default(),
+        declared_param_constraints: std::collections::BTreeMap::new(),
+        declared_result_constraint: None,
+        blocks: vec![BasicBlock {
+            id: BlockId(0),
+            params: Vec::new(),
+            insts,
+            term: Terminator::Return(Some(ValId(22))),
+            is_loop_header: false,
+        }],
+        next_val: 23,
+    });
+    let iid = store.materialize(SpecializationKey {
+        template: tid,
+        capture_constraints: Vec::new(),
+        arg_constraints: Vec::new(),
+        registry_mode: RegistryMode::Open {
+            revision: engine.evaluator.registry.revision(),
+        },
+    });
+    chirp::ir::refine_instance(&mut store, &mut engine.evaluator, iid);
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let out = vm.exec_instance(iid, &[], &[]).expect("exec long copy chain");
+    assert!(matches!(
+        out,
+        Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(42)
+    ));
+}
+
+#[test]
+fn regression_duplicate_named_arg_not_elided_by_devirt() {
+    assert_ir_trap(
+        r#"
+        let f(x: int): int => x + 1;
+        f(x = 1, x = 2);
+        "#,
+        TrapKind::Error,
+    );
+}
+
+#[test]
+fn regression_constrained_do_and_lambda_no_value_traps() {
+    assert_ir_trap(
+        r#"
+        let noop() { let x = 1; }
+        do : bool { noop() };
+        "#,
+        TrapKind::Error,
+    );
+    assert_ir_trap(
+        r#"
+        let noop() { let x = 1; }
+        let bad(): bool => noop();
+        bad();
+        "#,
+        TrapKind::Error,
+    );
+}
+
+#[test]
+fn regression_devirt_preserves_local_lexical_finals() {
+    assert_ir_trap(
+        r#"
+        let outer() {
+            let final k = 1;
+            let inner() {
+                let k = 2;
+                k
+            }
+            inner()
+        }
+        outer();
+        "#,
+        TrapKind::Error,
+    );
+}
+
+#[test]
+fn regression_open_trait_inside_shape_not_folded_in_open_mode() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<open-shape>",
+            r#"
+            let Tag = trait(Self) { id: (pos self: Self) -> int };
+            let check(pos r: has { x: int }): bool => r ∈ has { x: ~Tag };
+            "#,
+        )
+        .expect("stage");
+    let check_fn = engine.evaluator.env.get("check").unwrap().value.clone();
+    let mut store = IrStore::new();
+    let iid = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "check", &check_fn, None)
+        .expect("refine_open check");
+
+    // Implement Tag for int AFTER refinement; open-mode refinement must not have folded to `true`.
+    engine
+        .eval_source(
+            "<impl-tag>",
+            r#"
+            impl Tag for int {
+                id(pos self: int): int => self,
+            }
+            let sample = { x = 7 };
+            "#,
+        )
+        .expect("impl Tag");
+    let sample = engine.evaluator.env.get("sample").unwrap().value.clone();
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let out = vm.exec_instance(iid, &[], &[sample]).expect("exec check");
+    assert!(matches!(out, Completion::Value(Value::Bool(false))));
+}
+
+#[test]
+fn static_checker_record_ops_and_rejections() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<checker-coverage>",
+            r#"
+            let update_lit(pos x: int) => { ...{ a = x, b = 1 }, b = 2 };
+            let RecA = _record ∩ has { a: int };
+            let set_field_lit(pos x: int): int {
+                let mut r: RecA = { a = x };
+                r.a = x + 1;
+                r.a
+            }
+            let bad_for(pos xs: _seq_of(int)): int {
+                let mut acc: int = 0;
+                for (v in xs) { acc += v; }
+                acc
+            }
+            let bad_neg(pos x: _any) => -x;
+            let bad_dup_update(pos r: _record) => { ...r, a = 1, a = 2 };
+            let bad_update_base(pos x: int) => { ...x, a = 1 };
+            let S = struct { a: int };
+            let bad_set_struct(pos s: S): S {
+                let mut m: S = s;
+                m.a = 2;
+                m
+            }
+            let mut g: int = 0;
+            let bad_global_store(pos x: int) { g = x; }
+            let add2(a: int, b: int): int => a + b;
+            let bad_spread(pos r: _record) => add2(...r);
+            "#,
+        )
+        .expect("stage");
+
+    let mut store = IrStore::new();
+
+    // Positive: non-constant record literal works with UpdateRecord and SetField.
+    for ok_name in ["update_lit", "set_field_lit"] {
+        let f = engine.evaluator.env.get(ok_name).unwrap().value.clone();
+        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, ok_name, &f, None)
+            .expect("compile ok");
+        assert!(
+            rep.is_error_free(),
+            "{ok_name} should verify cleanly, violations: {:?}",
+            rep.violations
+        );
+    }
+
+    // Negative: checker rejects Enum*, non-int Neg, duplicate UpdateRecord, non-record UpdateRecord,
+    // SetField on struct, StoreGlobal, and SpreadCall.
+    for bad_name in [
+        "bad_for",
+        "bad_neg",
+        "bad_dup_update",
+        "bad_update_base",
+        "bad_set_struct",
+        "bad_global_store",
+        "bad_spread",
+    ] {
+        let f = engine.evaluator.env.get(bad_name).unwrap().value.clone();
+        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, bad_name, &f, None)
+            .expect("compile bad");
+        assert!(
+            !rep.is_error_free(),
+            "{bad_name} must be rejected by static checker"
+        );
+    }
+}
+
+#[test]
+fn specialize_non_singleton_subsumption_reuses_instance() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<subsumption>",
+            r#"
+            let inc(pos x: int): int => x + 1;
+            let call_int(pos a: int): int => inc(a);
+            let call_u8(pos b: u8): int => inc(b);
+            "#,
+        )
+        .expect("stage");
+
+    let mut store = IrStore::new();
+    let call_int = engine.evaluator.env.get("call_int").unwrap().value.clone();
+    let call_u8 = engine.evaluator.env.get("call_u8").unwrap().value.clone();
+
+    let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_int", &call_int, None)
+        .expect("compile call_int");
+    assert!(r1.is_error_free(), "violations: {:?}", r1.violations);
+    let count_after_int = store.instances.len();
+
+    let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_u8", &call_u8, None)
+        .expect("compile call_u8");
+    assert!(r2.is_error_free(), "violations: {:?}", r2.violations);
+    // `call_u8` adds its own entry instance, but should subsume-reuse `inc(int)` instead of
+    // materializing a second `inc(u8)` instance.
+    assert_eq!(
+        store.instances.len(),
+        count_after_int + 1,
+        "expected inc(u8) to reuse proven-safe inc(int) instance"
+    );
+}
+
+#[test]
+fn premerge_dependent_result_and_direct_call_lexical_finals() {
+    // 1. Dependent result constraint violating its result or completing without value must not
+    // pass compile_snapshot.
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<dep-res>",
+            r#"
+            let bad_dep(pos T: _nature, pos x: int): T => x;
+            let noval_dep(pos T: _nature, pos x: int): T {
+                if (x > 0) { x; }
+            }
+            "#,
+        )
+        .expect("stage");
+    let mut store = IrStore::new();
+    let bad_dep = engine.evaluator.env.get("bad_dep").unwrap().value.clone();
+    let r_bad = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dep", &bad_dep, None)
+        .expect("compile bad_dep");
+    assert!(
+        !r_bad.is_error_free(),
+        "dependent result violation must not pass compile_snapshot"
+    );
+
+    let noval_dep = engine.evaluator.env.get("noval_dep").unwrap().value.clone();
+    let r_noval =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "noval_dep", &noval_dep, None)
+            .expect("compile noval_dep");
+    assert!(
+        !r_noval.is_error_free(),
+        "dependent result NoValue fallthrough must not pass compile_snapshot"
+    );
+
+    // 2. Op::DirectCall must preserve lexical_finals of the devirtualized closure.
+    assert_ir_trap(
+        r#"
+        let make_outer() {
+            let final F = 1;
+            let inner(pos x: int): int {
+                let F = x;
+                F
+            }
+            inner(2)
+        }
+        make_outer();
+        "#,
+        TrapKind::Error,
+    );
+}
+
+#[test]
+fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<check-gaps>",
+            r#"
+            let bad_panic(pos x: int): {} => _panic(x);
+            let dup_enum() => enum { a, a };
+            let P = { x: int | x > 0 };
+            let pred_in(pos x: int): bool {
+                if (x ∈ P) { x ∈ P } else { false }
+            }
+            let S = struct { a: int, b: int };
+            let upd_struct(pos s: S) => { ...s, a = 1 };
+            let mut G: int = 1;
+            "#,
+        )
+        .expect("stage");
+
+    let mut store = IrStore::new();
+
+    // _panic(non-string) must fail compile_snapshot (missing string belonging proof).
+    let bad_panic = engine.evaluator.env.get("bad_panic").unwrap().value.clone();
+    let r_panic =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_panic", &bad_panic, None)
+            .expect("compile bad_panic");
+    assert!(!r_panic.is_error_free(), "_panic(int) must not be error-free");
+
+    // Undefined LoadGlobal must fold to ProvableTrapError in FrozenSnapshot.
+    let v0 = chirp::ir::ValId(0);
+    let undef_tid = store.add_template(chirp::ir::Template {
+        id: chirp::ir::TemplateId(0),
+        name: "bad_undef".to_string(),
+        origin: None,
+        capture_names: Vec::new(),
+        param_names: Vec::new(),
+        param_order: Vec::new(),
+        lexical_finals: Default::default(),
+        declared_param_constraints: Default::default(),
+        declared_result_constraint: None,
+        blocks: vec![chirp::ir::BasicBlock {
+            id: chirp::ir::BlockId(0),
+            params: Vec::new(),
+            insts: vec![chirp::ir::Inst {
+                result: Some(v0),
+                span: None,
+                op: chirp::ir::Op::LoadGlobal("definitely_undefined_var".to_string()),
+            }],
+            term: chirp::ir::Terminator::Return(Some(v0)),
+            is_loop_header: false,
+        }],
+        next_val: 1,
+    });
+    let undef_iid = store.materialize(SpecializationKey {
+        template: undef_tid,
+        capture_constraints: Vec::new(),
+        arg_constraints: Vec::new(),
+        registry_mode: RegistryMode::FrozenSnapshot {
+            revision: engine.evaluator.registry.revision(),
+            env_revision: engine.evaluator.env.env_revision(),
+        },
+    });
+    chirp::ir::refine_instance(&mut store, &mut engine.evaluator, undef_iid);
+    let r_undef = chirp::ir::verify_reachable_instances(&store, undef_iid);
+    assert!(
+        r_undef
+            .violations
+            .iter()
+            .any(|v| matches!(v.kind, chirp::ir::StaticViolationKind::ProvableTrapError(_))),
+        "undefined global should fold to ProvableTrapError, got {:?}",
+        r_undef.violations
+    );
+
+    // Duplicate enum symbols must fail compile_snapshot.
+    let dup_enum = engine.evaluator.env.get("dup_enum").unwrap().value.clone();
+    let r_enum =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "dup_enum", &dup_enum, None)
+            .expect("compile dup_enum");
+    assert!(!r_enum.is_error_free(), "duplicate enum symbols must fail");
+
+    // PredicateSet belonging must not be silently folded away and is flagged as unresolved user code.
+    let pred_in = engine.evaluator.env.get("pred_in").unwrap().value.clone();
+    let r_pred =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "pred_in", &pred_in, None)
+            .expect("compile pred_in");
+    assert!(!r_pred.is_error_free(), "PredicateSet belonging must not fold away");
+
+    // UpdateRecord on a struct base is permitted in compile_snapshot.
+    let upd_struct = engine.evaluator.env.get("upd_struct").unwrap().value.clone();
+    let r_upd =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "upd_struct", &upd_struct, None)
+            .expect("compile upd_struct");
+    assert!(
+        r_upd.is_error_free(),
+        "UpdateRecord on struct base should be error-free: {:?}",
+        r_upd.violations
+    );
+
+    // Reading a mutable global via LoadGlobal in FrozenSnapshot is flagged (LoadGlobal).
+    let v_g = chirp::ir::ValId(0);
+    let mut_g_tid = store.add_template(chirp::ir::Template {
+        id: chirp::ir::TemplateId(0),
+        name: "read_mut_g".to_string(),
+        origin: None,
+        capture_names: Vec::new(),
+        param_names: Vec::new(),
+        param_order: Vec::new(),
+        lexical_finals: Default::default(),
+        declared_param_constraints: Default::default(),
+        declared_result_constraint: None,
+        blocks: vec![chirp::ir::BasicBlock {
+            id: chirp::ir::BlockId(0),
+            params: Vec::new(),
+            insts: vec![chirp::ir::Inst {
+                result: Some(v_g),
+                span: None,
+                op: chirp::ir::Op::LoadGlobal("G".to_string()),
+            }],
+            term: chirp::ir::Terminator::Return(Some(v_g)),
+            is_loop_header: false,
+        }],
+        next_val: 1,
+    });
+    let mut_g_iid = store.materialize(SpecializationKey {
+        template: mut_g_tid,
+        capture_constraints: Vec::new(),
+        arg_constraints: Vec::new(),
+        registry_mode: RegistryMode::FrozenSnapshot {
+            revision: engine.evaluator.registry.revision(),
+            env_revision: engine.evaluator.env.env_revision(),
+        },
+    });
+    chirp::ir::refine_instance(&mut store, &mut engine.evaluator, mut_g_iid);
+    let r_mut_g = chirp::ir::verify_reachable_instances(&store, mut_g_iid);
+    assert!(
+        r_mut_g
+            .violations
+            .iter()
+            .any(|v| matches!(v.kind, chirp::ir::StaticViolationKind::UndischargedGuard("LoadGlobal"))),
+        "mutable LoadGlobal must be flagged, got {:?}",
+        r_mut_g.violations
+    );
+
+    // FrozenSnapshot specialization cache must invalidate when a non-final global is shadowed.
+    engine
+        .eval_source("<snap-env-1>", "let K = 10;")
+        .expect("stage K=10");
+    let v_k = chirp::ir::ValId(0);
+    let load_k_tid = store.add_template(chirp::ir::Template {
+        id: chirp::ir::TemplateId(0),
+        name: "load_k".to_string(),
+        origin: None,
+        capture_names: Vec::new(),
+        param_names: Vec::new(),
+        param_order: Vec::new(),
+        lexical_finals: Default::default(),
+        declared_param_constraints: Default::default(),
+        declared_result_constraint: None,
+        blocks: vec![chirp::ir::BasicBlock {
+            id: chirp::ir::BlockId(0),
+            params: Vec::new(),
+            insts: vec![chirp::ir::Inst {
+                result: Some(v_k),
+                span: None,
+                op: chirp::ir::Op::LoadGlobal("K".to_string()),
+            }],
+            term: chirp::ir::Terminator::Return(Some(v_k)),
+            is_loop_header: false,
+        }],
+        next_val: 1,
+    });
+    let mode1 = RegistryMode::FrozenSnapshot {
+        revision: engine.evaluator.registry.revision(),
+        env_revision: engine.evaluator.env.env_revision(),
+    };
+    let k_iid1 = chirp::ir::get_or_specialize(
+        &mut store,
+        &mut engine.evaluator,
+        load_k_tid,
+        Vec::new(),
+        Vec::new(),
+        mode1,
+    );
+    let mut vm1 = IrVm::new(&store, &mut engine.evaluator);
+    let v1 = match vm1.exec_instance(k_iid1, &[], &[]).unwrap() {
+        Completion::Value(v) => v,
+        Completion::NoValue => panic!("expected value 10"),
+    };
+    assert!(chirp::model::same(
+        &v1,
+        &Value::Int(chirp::model::ChirpInt::Small(10))
+    ));
+
+    engine
+        .eval_source("<snap-env-2>", "let K = 20;")
+        .expect("shadow K=20");
+    let mode2 = RegistryMode::FrozenSnapshot {
+        revision: engine.evaluator.registry.revision(),
+        env_revision: engine.evaluator.env.env_revision(),
+    };
+    let k_iid2 = chirp::ir::get_or_specialize(
+        &mut store,
+        &mut engine.evaluator,
+        load_k_tid,
+        Vec::new(),
+        Vec::new(),
+        mode2,
+    );
+    assert_ne!(k_iid1, k_iid2, "shadowing K must invalidate frozen snapshot cache");
+    let mut vm2 = IrVm::new(&store, &mut engine.evaluator);
+    let v2 = match vm2.exec_instance(k_iid2, &[], &[]).unwrap() {
+        Completion::Value(v) => v,
+        Completion::NoValue => panic!("expected value 20"),
+    };
+    assert!(chirp::model::same(
+        &v2,
+        &Value::Int(chirp::model::ChirpInt::Small(20))
+    ));
+}
+
+#[test]
+fn premerge_open_registry_barrier_and_negative_subsumption_and_top_level_immut() {
+    // 1. Open-mode RegistryBarrier must invalidate negative open-trait facts (~T) across an
+    // effectful call within the same function body.
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<open-barrier>",
+            r#"
+            let T = trait(Self) { m: (pos self: Self) -> int };
+            let register_t() {
+                impl T for int { m(pos self: int): int => self }
+            }
+            let need_not_t(pos a: ~T): int => 1;
+            let f(pos x: int): int {
+                if (x ∈ ~T) {
+                    register_t();
+                    need_not_t(x)
+                } else {
+                    0
+                }
+            }
+            "#,
+        )
+        .expect("stage");
+    let f_val = engine.evaluator.env.get("f").unwrap().value.clone();
+    let mut store = IrStore::new();
+    let iid = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "f", &f_val, None)
+        .expect("refine_open f");
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let err = vm
+        .exec_instance(iid, &[], &[Value::Int(chirp::model::ChirpInt::Small(7))])
+        .expect_err("after register_t(), x ∈ T so need_not_t(x) must trap!");
+    assert!(matches!(err, chirp::eval::Signal::Trap(t) if t.kind == TrapKind::Error));
+
+    // 2. Negative subsumption: wider instance with an undischarged guard (div-by-zero on `int`)
+    // must NOT be reused when a narrower call (`>0`) can be proved error-free.
+    let mut engine2 = make_engine();
+    engine2
+        .eval_source(
+            "<neg-sub>",
+            r#"
+            let inv(pos x: int): int => 10 / x;
+            let call_int(pos a: int): int => inv(a);
+            let call_pos(pos b: int ∩ (>0)): int => inv(b);
+            "#,
+        )
+        .expect("stage");
+    let mut store2 = IrStore::new();
+    let call_int = engine2.evaluator.env.get("call_int").unwrap().value.clone();
+    let call_pos = engine2.evaluator.env.get("call_pos").unwrap().value.clone();
+    let r_int =
+        chirp::ir::compile_snapshot(&mut store2, &mut engine2.evaluator, "call_int", &call_int, None)
+            .expect("compile call_int");
+    assert!(!r_int.is_error_free(), "inv(int) has div-by-zero guard");
+    let r_pos =
+        chirp::ir::compile_snapshot(&mut store2, &mut engine2.evaluator, "call_pos", &call_pos, None)
+            .expect("compile call_pos");
+    assert!(
+        r_pos.is_error_free(),
+        "inv(>0) must materialize a fresh error-free instance instead of reusing unclean inv(int): {:?}",
+        r_pos.violations
+    );
+
+    // 3. Top-level immutable assignment must trap Error BEFORE evaluating RHS (so `_panic` does not run).
+    let mut engine3 = make_engine();
+    let err = engine3
+        .eval_source(
+            "<top-immut>",
+            r#"
+            let x = 1;
+            x = _panic("should not evaluate rhs");
+            "#,
+        )
+        .expect_err("assigning to immutable top-level binding must trap");
+    assert_eq!(
+        err.kind,
+        TrapKind::Error,
+        "expected Error before RHS panic, got {:?}",
+        err
+    );
 }

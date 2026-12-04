@@ -984,35 +984,3 @@ fn expr_has_targeted_value_break(expr: &Expr, label: &str) -> bool {
         }
     }
 }
-
-#[allow(dead_code)]
-fn can_start_expr(kind: &TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Ident(_)
-            | TokenKind::Dot
-            | TokenKind::Integer(_)
-            | TokenKind::Char(_)
-            | TokenKind::String(_)
-            | TokenKind::LParen
-            | TokenKind::LBrace
-            | TokenKind::Struct
-            | TokenKind::Enum
-            | TokenKind::Has
-            | TokenKind::Fn
-            | TokenKind::Mutual
-            | TokenKind::Do
-            | TokenKind::If
-            | TokenKind::Match
-            | TokenKind::Tilde
-            | TokenKind::Bang
-            | TokenKind::Minus
-            | TokenKind::ThinArrow
-            | TokenKind::EqEq
-            | TokenKind::BangEq
-            | TokenKind::Lt
-            | TokenKind::Le
-            | TokenKind::Gt
-            | TokenKind::Ge
-    )
-}

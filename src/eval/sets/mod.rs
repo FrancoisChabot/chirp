@@ -12,7 +12,7 @@ pub use subset::try_subset;
 pub(in crate::eval) use subset::{is_set_belongs_terminating, sort_if_uniform_orderable};
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::diag::Span;
@@ -815,10 +815,4 @@ pub fn check_is_bool(eval: &mut Evaluator, v: &Value, span: Option<Span>) -> Res
             span,
         )),
     }
-}
-
-/// Helper for tests / diagnostics to display a set of natures cleanly.
-#[allow(dead_code)]
-pub fn collect_enum_names(syms: &BTreeSet<String>) -> String {
-    syms.iter().cloned().collect::<Vec<_>>().join(", ")
 }

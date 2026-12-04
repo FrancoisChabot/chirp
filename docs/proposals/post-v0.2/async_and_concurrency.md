@@ -190,7 +190,7 @@ For a deeper analysis of why mandatory `_Closable` *traits* conflict with Chirp'
 
 ## Open Questions
 
-1. **Worker **panic** semantics:** When a spawned thread (or future async task) **panics**, should it abort the enclosing `Scope` and propagate the **panic** (structured-concurrency default), or resolve the `Task` to a union arm (`R ∪ Panicked`) matching Chirp's set-union error style?
+1. **Worker panic semantics:** When a spawned thread (or future async task) **panics**, should it abort the enclosing `Scope` and propagate the **panic** (structured-concurrency default), or resolve the `Task` to a union arm (`R ∪ Panicked`) matching Chirp's set-union error style?
 2. **Callback scopes vs. `defer` / `using`:** Should `std/async` start with `with_scope` callbacks (zero syntax changes) and treat `defer` / `using` as a separate core-language proposal, or should binding-tied cleanup be designed first?
 3. **Defining `_Sendable`:** Should `_Sendable` be a built-in *trait* (with automatic or explicit `impl`s) or a structural built-in *set* computed recursively over a *value*'s *nature* and fields?
 4. **Dynamic `wait_any` vs. `Scope` completion queue:** Is `wait_any(tasks)` returning `{ index, value }` ergonomic enough, or should `Scope` / `TaskGroup` directly support tagged tasks and `wait_next()` so callers don't manually maintain parallel `_seq` arrays?

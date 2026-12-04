@@ -117,6 +117,7 @@ pub fn compile_snapshot(
     // Snapshot-freeze: clone the live registry, freeze the working copy, and always restore
     // the live open registry before returning!
     let revision = eval.registry.revision();
+    let env_revision = eval.env.env_revision();
     let saved_registry = eval.registry.clone();
     eval.registry.freeze();
 
@@ -126,7 +127,10 @@ pub fn compile_snapshot(
         tid,
         cap_constraints,
         eff_args,
-        RegistryMode::FrozenSnapshot { revision },
+        RegistryMode::FrozenSnapshot {
+            revision,
+            env_revision,
+        },
     );
 
     // Restore live staging registry so further staging / `impl`s remain allowed.
@@ -241,12 +245,176 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                             kind: StaticViolationKind::UnresolvedDynamicCall,
                         });
                     }
-                    Op::TraitDispatch { .. } => {
+                    Op::EnumStart { .. }
+                    | Op::EnumLive { .. }
+                    | Op::EnumRead { .. }
+                    | Op::EnumNext { .. } => {
                         violations.push(StaticViolation {
                             instance: iid,
                             instance_name: inst.name.clone(),
                             span: instruction.span,
                             kind: StaticViolationKind::UnresolvedTraitDispatch,
+                        });
+                    }
+                    Op::Unary {
+                        op: crate::syntax::ast::UnaryOp::Deref,
+                        ..
+                    } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UnresolvedTraitDispatch,
+                        });
+                    }
+                    Op::Binary {
+                        op:
+                            crate::syntax::ast::BinaryOp::Lt
+                            | crate::syntax::ast::BinaryOp::Le
+                            | crate::syntax::ast::BinaryOp::Gt
+                            | crate::syntax::ast::BinaryOp::Ge,
+                        left,
+                        right,
+                    } if !matches!(
+                        (
+                            crate::ir::refine::single_nature_of(inst.constraint_of(*left)),
+                            crate::ir::refine::single_nature_of(inst.constraint_of(*right)),
+                        ),
+                        (Some(crate::model::Nature::Int), Some(crate::model::Nature::Int))
+                            | (Some(crate::model::Nature::Char), Some(crate::model::Nature::Char))
+                            | (
+                                Some(crate::model::Nature::String),
+                                Some(crate::model::Nature::String)
+                            )
+                    ) =>
+                    {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UnresolvedTraitDispatch,
+                        });
+                    }
+                    Op::Binary {
+                        op: crate::syntax::ast::BinaryOp::In | crate::syntax::ast::BinaryOp::NotIn,
+                        right,
+                        ..
+                    } if !is_pure_builtin_set_val(inst.constraint_of(*right)) => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UnresolvedTraitDispatch,
+                        });
+                    }
+                    Op::LoadGlobal(_) => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("LoadGlobal"),
+                        });
+                    }
+                    Op::CheckDecl { .. } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("CheckDecl"),
+                        });
+                    }
+                    Op::CheckLabel { .. } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("CheckLabel"),
+                        });
+                    }
+                    Op::MakeEnum { .. }
+                    | Op::MakeShape { .. }
+                    | Op::MakeStruct { .. }
+                    | Op::MakeParamSpace { .. }
+                    | Op::MakeSignature { .. }
+                    | Op::MakePredicateSet { .. }
+                    | Op::MakeTrait { .. }
+                    | Op::MakeMutual { .. } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("DynamicDefinition"),
+                        });
+                    }
+                    Op::ImplTrait { .. } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::ProvableTrapError(
+                                "cannot implement trait on frozen registry".to_string(),
+                            ),
+                        });
+                    }
+                    Op::Unary {
+                        op: crate::syntax::ast::UnaryOp::Neg,
+                        operand,
+                    } if !matches!(
+                        crate::ir::refine::single_nature_of(inst.constraint_of(*operand)),
+                        Some(crate::model::Nature::Int)
+                    ) =>
+                    {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UnresolvedTraitDispatch,
+                        });
+                    }
+                    Op::UpdateRecord { base, overrides } => {
+                        let mut seen = HashSet::with_capacity(overrides.len());
+                        let has_dup = overrides.iter().any(|(k, _)| !seen.insert(k.as_str()));
+                        let is_valid_base =
+                            is_record_or_struct_constraint(inst.constraint_of(*base));
+                        if has_dup {
+                            violations.push(StaticViolation {
+                                instance: iid,
+                                instance_name: inst.name.clone(),
+                                span: instruction.span,
+                                kind: StaticViolationKind::ProvableTrapError(
+                                    "duplicate field in record update".to_string(),
+                                ),
+                            });
+                        } else if !is_valid_base {
+                            violations.push(StaticViolation {
+                                instance: iid,
+                                instance_name: inst.name.clone(),
+                                span: instruction.span,
+                                kind: StaticViolationKind::UndischargedGuard("UpdateRecord"),
+                            });
+                        }
+                    }
+                    Op::SetField { base, .. }
+                        if !matches!(
+                            crate::ir::refine::single_nature_of(inst.constraint_of(*base)),
+                            Some(crate::model::Nature::Record)
+                        ) =>
+                    {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("SetField"),
+                        });
+                    }
+                    Op::DefineGlobal { .. }
+                    | Op::StoreGlobal { .. }
+                    | Op::CheckGlobalMut { .. } => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard("GlobalMutation"),
                         });
                     }
                     Op::DirectCall {
@@ -265,5 +433,60 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
         entry,
         reachable_instances,
         violations,
+    }
+}
+
+fn is_pure_builtin_set_val(constraint: &Value) -> bool {
+    let Some(set_val) = crate::ir::refine::as_singleton(constraint) else {
+        return false;
+    };
+    is_pure_builtin_set_value(set_val)
+}
+
+fn is_pure_builtin_set_value(v: &Value) -> bool {
+    match v {
+        Value::Nature(_)
+        | Value::UniversalSet
+        | Value::EnumeratedSet(_)
+        | Value::RangeSet(_)
+        | Value::LabelSet(_)
+        | Value::Trait(_) => true,
+        Value::SeqOfSet(ss) => is_pure_builtin_set_value(&ss.0),
+        Value::TupleShape(ts) => ts.0.iter().all(is_pure_builtin_set_value),
+        Value::Shape(sh) => {
+            sh.predicate.is_none() && sh.fields.values().all(is_pure_builtin_set_value)
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            crate::model::ComposedSet::Union(a, b)
+            | crate::model::ComposedSet::Intersection(a, b) => {
+                is_pure_builtin_set_value(a) && is_pure_builtin_set_value(b)
+            }
+            crate::model::ComposedSet::Complement(s) => is_pure_builtin_set_value(s),
+        },
+        _ => false,
+    }
+}
+
+fn is_record_or_struct_constraint(set: &Value) -> bool {
+    match set {
+        Value::Nature(crate::model::Nature::Record | crate::model::Nature::Struct(_))
+        | Value::Shape(_) => true,
+        Value::EnumeratedSet(es) => {
+            !es.0.is_empty()
+                && es
+                    .0
+                    .iter()
+                    .all(|v| matches!(v, Value::Record(_) | Value::StructValue(_)))
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            crate::model::ComposedSet::Intersection(a, b) => {
+                is_record_or_struct_constraint(a) || is_record_or_struct_constraint(b)
+            }
+            crate::model::ComposedSet::Union(a, b) => {
+                is_record_or_struct_constraint(a) && is_record_or_struct_constraint(b)
+            }
+            crate::model::ComposedSet::Complement(_) => false,
+        },
+        _ => false,
     }
 }

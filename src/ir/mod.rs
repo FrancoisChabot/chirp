@@ -6,7 +6,7 @@ pub mod specialize;
 pub mod types;
 pub mod vm;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::syntax::OriginId;
@@ -25,6 +25,13 @@ pub use types::{
 };
 pub use vm::{IrVm, VmStats};
 
+type StagedOriginTemplateEntry = (
+    OriginId,
+    BTreeMap<String, crate::model::Value>,
+    Option<crate::model::ResultConstraint>,
+    TemplateId,
+);
+
 /// Central arena owning canonically lowered [`Template`]s and refinable [`Instance`]s.
 ///
 /// Templates are lowered once per lexical lambda or module body; multiple [`Instance`]s
@@ -35,8 +42,8 @@ pub struct IrStore {
     pub instances: Vec<Rc<Instance>>,
     /// Maps lexical `OriginId` of a lowered lambda to its `TemplateId`.
     pub origin_to_template: HashMap<OriginId, TemplateId>,
-    /// Staged `UserLambda` templates keyed by `(OriginId, Option<fixed_result_constraint>)`.
-    pub staged_origin_templates: Vec<(OriginId, Option<crate::model::Value>, TemplateId)>,
+    /// Staged `UserLambda` templates keyed by `(OriginId, param_constraints, Option<ResultConstraint>)`.
+    staged_origin_templates: Vec<StagedOriginTemplateEntry>,
     /// Per-template list of materialized `InstanceId`s for specialization lookup & reconciliation.
     pub template_instances: HashMap<TemplateId, Vec<InstanceId>>,
     /// Heuristic maximum distinct materializations per template before widening.
@@ -84,29 +91,54 @@ impl IrStore {
     pub fn staged_template_for_origin(
         &self,
         origin: OriginId,
-        fixed_result: Option<&crate::model::Value>,
+        param_constraints: &BTreeMap<String, crate::model::Value>,
+        result_constraint: Option<&crate::model::ResultConstraint>,
     ) -> Option<TemplateId> {
         self.staged_origin_templates
             .iter()
-            .find(|(o, fr, _)| {
+            .find(|(o, pc, rc, _)| {
                 *o == origin
-                    && match (fr.as_ref(), fixed_result) {
+                    && pc.len() == param_constraints.len()
+                    && pc.iter().all(|(k, v)| {
+                        param_constraints
+                            .get(k)
+                            .is_some_and(|pv| crate::model::same(v, pv))
+                    })
+                    && match (rc.as_ref(), result_constraint) {
                         (None, None) => true,
-                        (Some(a), Some(b)) => crate::model::same(a, b),
+                        (
+                            Some(crate::model::ResultConstraint::Fixed(a)),
+                            Some(crate::model::ResultConstraint::Fixed(b)),
+                        ) => crate::model::same(a, b),
+                        (
+                            Some(crate::model::ResultConstraint::Dependent(a)),
+                            Some(crate::model::ResultConstraint::Dependent(b)),
+                        ) => crate::model::same(
+                            &crate::model::Value::Computation(a.computation.clone()),
+                            &crate::model::Value::Computation(b.computation.clone()),
+                        ),
                         _ => false,
                     }
             })
-            .map(|(_, _, tid)| *tid)
+            .map(|(_, _, _, tid)| *tid)
     }
 
     pub fn register_staged_template(
         &mut self,
         origin: OriginId,
-        fixed_result: Option<crate::model::Value>,
+        param_constraints: BTreeMap<String, crate::model::Value>,
+        result_constraint: Option<crate::model::ResultConstraint>,
         tid: TemplateId,
     ) {
         self.staged_origin_templates
-            .push((origin, fixed_result, tid));
+            .push((origin, param_constraints, result_constraint, tid));
+    }
+
+    pub fn staged_template_by_origin(&self, origin: OriginId) -> Option<TemplateId> {
+        self.staged_origin_templates
+            .iter()
+            .find(|(o, _, _, _)| *o == origin)
+            .map(|(_, _, _, tid)| *tid)
     }
 
     pub fn template(&self, id: TemplateId) -> &Template {

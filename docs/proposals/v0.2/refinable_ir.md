@@ -44,7 +44,7 @@ Initially, Dynamic Chirp can materialize a single default `InstanceId` per `Temp
 
 In Chirp, closure *sameness* (`_same`) is defined by definition-site *origin* and captured *values* ([01_data_model.md](../../spec/01_data_model.md)), never by compiled representation:
 
-- A first-class closure *value* retains its semantic identity (`origin`, captured *values*, `TemplateId`, plus a default indirect-call entry `InstanceId`).
+- A first-class closure *value* retains its semantic identity (`origin` and captured *values*; its lowered `TemplateId` and materializations are tracked in `IrStore`).
 - Call sites in the IR may resolve directly to any specialized `InstanceId`.
 - Creating, deduplicating, merging, or discarding `InstanceId`s is strictly unobservable to `_same` and indirect calls.
 
@@ -55,12 +55,11 @@ In Chirp, closure *sameness* (`_same`) is defined by definition-site *origin* an
 Every runtime check that can raise an **error** is lowered to an explicit guard op rather than hidden inside a monolithic AST evaluator:
 
 - `GuardBelongs(val, set, stable_required)` — binding initialization, reassignment, parameter admission, result check.
-- `GuardInvariant(record, predicate)` — whole-record invariant check on struct construction or call admission.
 - `GuardValue(val)` — ensures normal completion supplies a *value* in a value context.
 - `GuardCanDeref(val)` / `GuardCanIndex(base, idx)` — protocol preconditions for `*expr` and `base[idx]`.
 - `GuardHasField(val, label)` — record/struct field existence.
-- `GuardTraitImpl(trait, nature)` — value-dispatched trait lookup.
-- `GuardPromise(cond)` — `_promise(cond)` (**panic** on `false`, **error** if `cond ∉ bool` or provably false in Static Chirp).
+- `GuardRequireSet(val)` / `GuardRequireBool(val)` / `GuardArithDomain(op, left, right)` / `GuardOrderable(left, right)` / `GuardSeqIndex(base, idx)` / `GuardEnumSetItem(source, item, loop_id)` — domain and protocol preconditions.
+- `GuardPromise(cond)` / `GuardPromiseBelongs(val, set)` — `_promise(...)` (**panic** on `false`, **error** if `cond ∉ bool` or provably false in Static Chirp).
 
 ### Refinement passes
 
@@ -68,7 +67,7 @@ An in-place refinement pass walks an `Instance`'s CFG in dominance/dataflow orde
 
 1. **Guard elimination**: If a guard is proved to always succeed—*and* eliding it preserves observable behavior (no *side-effects*, divergence, or **panic** per [Establishing facts](../../spec/02_exec_model.md#establishing-facts))—remove the guard.
 2. **Early error detection**: If a reachable guard is proved to always fail (e.g., disjoint *natures*, impossible range), fold it to an explicit `TrapError` (warning/early error in Dynamic Chirp; compilation **error** in Static Chirp).
-3. **Branch pruning & devirtualization**: Fold constant/provable branch tests, eliminate unreachable blocks, and rewrite `TraitDispatch` or `DynamicCall` into `DirectCall(InstanceId)` (or inline trivial callees) when the target is uniquely resolved.
+3. **Branch pruning & devirtualization**: Fold constant/provable branch tests, eliminate unreachable blocks, and rewrite `DynamicCall` (including value-dispatched trait calls) into `DirectCall(InstanceId)` (or inline trivial callees) when the target is uniquely resolved.
 4. **Static Chirp acceptance criterion**: Under a frozen *trait registry*, an `Instance` is proved error-free if and only if no reachable `Guard*` (other than retained `_promise` checks whose condition is proved `∈ bool` and not provably `false`) can raise an **error**.
 
 ### Loop-header widening (proof floor)
@@ -147,4 +146,4 @@ To prevent unbounded specialization (e.g., calling a function with `{0}`, `{1}`,
 
 1. **Refinement and snapshot-freeze API surface**: Define the exact semantics and API shape for snapshot-based Static Chirp compilation (e.g., `compile(entry)`) and explicit Dynamic Chirp deep refinement (e.g., `refine(entry)`), including how snapshot freezing interacts with [Sealing and freezing](../../spec/02_exec_model.md#sealing-and-freezing), what values/resources are permitted in a frozen snapshot, and when cheap automatic refinement triggers during staging.
 2. **Materialization budget and reconciliation heuristics**: What triggers widening/merging (per-template cap, call-site depth, singleton-literal threshold), and how should Static Chirp distinguish "widened for code-size deduplication" from "narrow specialization required for error-freedom proof"?
-3. **FFI metadata uniformity**: Ensure `format="ffi"` symbols ([FFI proposal](../v0.2/ffi.md)) expose the exact same purity, termination, and result-constraint descriptors to the IR call ops as built-in `NativeId`s, including `dynamic_only` / `static_only` mode checks in frozen snapshots.
+3. **FFI metadata uniformity**: Ensure `format="ffi"` symbols ([FFI proposal](./ffi.md)) expose the exact same purity, termination, and result-constraint descriptors to the IR call ops as built-in `NativeId`s, including `dynamic_only` / `static_only` mode checks in frozen snapshots.

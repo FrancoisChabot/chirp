@@ -48,7 +48,18 @@ impl<'a> IrStoreRef<'a> {
         match self {
             IrStoreRef::Borrowed(s) => {
                 let tid = s.template_for_origin(origin)?;
-                s.instances_of(tid).first().copied()
+                s.instances_of(tid).iter().copied().find(|&iid| {
+                    let key = &s.instance(iid).key;
+                    !key.registry_mode.is_frozen()
+                        && key
+                            .capture_constraints
+                            .iter()
+                            .all(|c| matches!(c, Value::UniversalSet))
+                        && key
+                            .arg_constraints
+                            .iter()
+                            .all(|c| matches!(c, Value::UniversalSet))
+                })
             }
             IrStoreRef::Shared(_) => None,
         }
@@ -332,6 +343,19 @@ impl<'a> IrVm<'a> {
                             ));
                         }
                         self.eval.env.update_mut_value(name, new_val, span)?;
+                    }
+
+                    Op::CheckGlobalMut { name } => {
+                        let b = self.eval.env.get(name).ok_or_else(|| {
+                            self.eval
+                                .trap_error(format!("undefined binding `{name}`"), span)
+                        })?;
+                        if !b.is_mut {
+                            return Err(self.eval.trap_error(
+                                format!("cannot assign to immutable binding `{name}`"),
+                                span,
+                            ));
+                        }
                     }
 
                     Op::Copy(src) => {
@@ -809,8 +833,14 @@ impl<'a> IrVm<'a> {
                         let comp = comp_res?;
                         if let Some(res) = instruction.result {
                             match comp {
-                                Completion::Value(v) => regs[res.0 as usize] = v,
-                                Completion::NoValue => regs[res.0 as usize] = Value::Bool(false),
+                                Completion::Value(v) => {
+                                    regs[res.0 as usize] = v;
+                                    is_no_value[res.0 as usize] = false;
+                                }
+                                Completion::NoValue => {
+                                    regs[res.0 as usize] = Value::Bool(false);
+                                    is_no_value[res.0 as usize] = true;
+                                }
                             }
                         }
                     }
@@ -1082,41 +1112,6 @@ impl<'a> IrVm<'a> {
                         self.eval.stability.merge_absences(frame_r.open_absences);
                     }
 
-                    Op::TraitDispatch {
-                        trait_val,
-                        field,
-                        unnamed,
-                        named,
-                    } => {
-                        self.stats.dynamic_calls += 1;
-                        let tv = regs[trait_val.0 as usize].clone();
-                        let Value::Trait(tr) = tv else {
-                            return Err(self.eval.trap_error(
-                                format!(
-                                    "trait dispatch target must be a trait, got {}",
-                                    tv.nature()
-                                ),
-                                span,
-                            ));
-                        };
-                        let dispatcher = Value::TraitDispatcher(tr, Rc::from(field.as_str()));
-                        let call_args =
-                            self.build_resolved_args(&regs, unnamed, named, span)?;
-                        let comp = self.exec_dynamic_call(&dispatcher, call_args, span)?;
-                        if let Some(res) = instruction.result {
-                            match comp {
-                                Completion::Value(v) => {
-                                    regs[res.0 as usize] = v;
-                                    is_no_value[res.0 as usize] = false;
-                                }
-                                Completion::NoValue => {
-                                    regs[res.0 as usize] = Value::Bool(false);
-                                    is_no_value[res.0 as usize] = true;
-                                }
-                            }
-                        }
-                    }
-
                     Op::DirectCall {
                         instance: target_inst,
                         captures: cap_ids,
@@ -1136,12 +1131,16 @@ impl<'a> IrVm<'a> {
                             cap_ids.iter().map(|v| regs[v.0 as usize].clone()).collect();
                         let call_args: Vec<Value> =
                             arg_ids.iter().map(|v| regs[v.0 as usize].clone()).collect();
-                        let frame_name = self.store.instance_rc(*target_inst).name.clone();
+                        let target_rc = self.store.instance_rc(*target_inst);
+                        let frame_name = target_rc.name.clone();
+                        let lexical_finals = target_rc.lexical_finals.clone();
                         self.eval.call_stack.push(StackFrame {
                             name: frame_name,
                             span,
                         });
+                        self.eval.env.push_lexical_frame(lexical_finals);
                         let comp_res = self.exec_instance(*target_inst, &caps, &call_args);
+                        self.eval.env.pop_frame();
                         self.eval.call_stack.pop();
                         let comp = comp_res?;
                         if let Some(res) = instruction.result {
@@ -1683,25 +1682,6 @@ impl<'a> IrVm<'a> {
                 }
             }
 
-            GuardOp::TraitImpl {
-                trait_val,
-                receiver,
-            } => {
-                let tv = &regs[trait_val.0 as usize];
-                let rv = &regs[receiver.0 as usize];
-                let Value::Trait(tr) = tv else {
-                    return Err(self.eval.trap_error("expected trait in GuardTraitImpl", span));
-                };
-                if self.eval.registry.implements(tr, &rv.nature()) {
-                    Ok(())
-                } else {
-                    Err(self.eval.trap_error(
-                        format!("nature {} does not implement trait", rv.nature()),
-                        span,
-                    ))
-                }
-            }
-
             GuardOp::ArithDomain { op, left, right } => {
                 let lv = &regs[left.0 as usize];
                 let rv = &regs[right.0 as usize];
@@ -1737,16 +1717,6 @@ impl<'a> IrVm<'a> {
                     ));
                 }
                 Ok(())
-            }
-
-            GuardOp::Invariant { val, predicate } => {
-                let v = regs[val.0 as usize].clone();
-                let p = regs[predicate.0 as usize].clone();
-                let res = call::invoke_value_direct(self.eval, &p, v, span)?;
-                match res {
-                    Completion::Value(Value::Bool(true)) => Ok(()),
-                    _ => Err(self.eval.trap_error("invariant check failed", span)),
-                }
             }
 
             GuardOp::SeqIndex { base, index } => {
@@ -1805,7 +1775,7 @@ impl<'a> IrVm<'a> {
                     seen_opt,
                     span,
                 )?;
-                self.eval.env.remember(fact);
+                self.eval.env.remember_loop_fact(loop_id.0, fact);
                 Ok(())
             }
 

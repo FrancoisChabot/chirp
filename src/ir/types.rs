@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::diag::Span;
@@ -35,6 +35,7 @@ pub enum RegistryMode {
     /// within the snapshot while leaving the live staging environment open.
     FrozenSnapshot {
         revision: (usize, usize, usize, bool),
+        env_revision: u64,
     },
 }
 
@@ -135,8 +136,6 @@ pub enum GuardOp {
     CanDeref { val: ValId },
     /// Protocol precondition for `base[index]` (`_Indexable.can_index`).
     CanIndex { base: ValId, index: ValId },
-    /// Checks receiver's nature implements `trait_val`.
-    TraitImpl { trait_val: ValId, receiver: ValId },
     /// Checks arithmetic domain preconditions (same/valid nature, non-zero divisor for `/` and `%`).
     ArithDomain {
         op: BinaryOp,
@@ -145,8 +144,6 @@ pub enum GuardOp {
     },
     /// Checks ordering precondition (same nature implementing `_Orderable`).
     Orderable { left: ValId, right: ValId },
-    /// Whole-record invariant check on struct construction or call admission.
-    Invariant { val: ValId, predicate: ValId },
     /// Checks `base` is `_seq` and `index` is an in-bounds `int` (for indexed path assignment).
     SeqIndex { base: ValId, index: ValId },
     /// Checks `item ∈ source` and no duplicate value in `for (x ∈ source)`.
@@ -180,10 +177,8 @@ impl GuardOp {
             GuardOp::HasField { .. } => "GuardHasField",
             GuardOp::CanDeref { .. } => "GuardCanDeref",
             GuardOp::CanIndex { .. } => "GuardCanIndex",
-            GuardOp::TraitImpl { .. } => "GuardTraitImpl",
             GuardOp::ArithDomain { .. } => "GuardArithDomain",
             GuardOp::Orderable { .. } => "GuardOrderable",
-            GuardOp::Invariant { .. } => "GuardInvariant",
             GuardOp::SeqIndex { .. } => "GuardSeqIndex",
             GuardOp::EnumSetItem { .. } => "GuardEnumSetItem",
             GuardOp::PromiseBelongs { .. } => "GuardPromiseBelongs",
@@ -249,6 +244,8 @@ pub enum Op {
     },
     /// Assign to a mutable top-level module binding in `Evaluator::env.globals`.
     StoreGlobal { name: String, value: ValId },
+    /// Check that a top-level binding exists and is `mut` before evaluating an assignment RHS.
+    CheckGlobalMut { name: String },
     /// Copy an SSA value (eliminated by copy propagation during refinement).
     Copy(ValId),
     /// Binary operation (arithmetic, comparison, set ops, belonging).
@@ -335,9 +332,8 @@ pub enum Op {
         captures: Vec<(String, ValId)>,
         local_finals: Vec<String>,
     },
-    /// Construct a first-class closure backed by a lowered [`TemplateId`].
+    /// Construct a first-class closure.
     MakeClosure {
-        template: TemplateId,
         origin: OriginId,
         captures: Vec<(String, ValId)>,
         local_finals: Vec<String>,
@@ -387,15 +383,8 @@ pub enum Op {
     /// Pop right and left stability frames for short-circuit `&&`/`||`, merging left's
     /// absences iff `rhs == keep_left_when` and always merging right's absences.
     StabilityMergeShortCircuit { rhs: ValId, keep_left_when: bool },
-    /// Value-dispatched trait call `Trait.field(unnamed..., named...)`.
-    TraitDispatch {
-        trait_val: ValId,
-        field: String,
-        unnamed: Vec<ValId>,
-        named: Vec<(String, ValId)>,
-    },
     /// Specialized direct call to a materialized [`InstanceId`].
-    /// Produced by refinement from `DynamicCall` or `TraitDispatch`.
+    /// Produced by refinement from `DynamicCall`.
     DirectCall {
         instance: InstanceId,
         captures: Vec<ValId>,
@@ -447,22 +436,14 @@ pub struct Template {
     pub param_names: Vec<String>,
     /// Positional parameter order (`pos` parameters).
     pub param_order: Vec<String>,
+    /// Inherited local `final` binding names in lexical scope at the lambda's definition site.
+    pub lexical_finals: Rc<BTreeSet<String>>,
     /// Declared parameter constraints if statically known at lowering/registration time.
     pub declared_param_constraints: BTreeMap<String, Value>,
     /// Declared fixed result constraint, if any.
     pub declared_result_constraint: Option<Value>,
     pub blocks: Vec<BasicBlock>,
     pub next_val: u32,
-}
-
-impl Template {
-    pub fn entry_capture_val(&self, idx: usize) -> ValId {
-        self.blocks[0].params[idx].val
-    }
-
-    pub fn entry_param_val(&self, idx: usize) -> ValId {
-        self.blocks[0].params[self.capture_names.len() + idx].val
-    }
 }
 
 /// Compact summary of a refined [`Instance`], consumed by callers via `DirectCall`.
@@ -488,15 +469,13 @@ pub struct InstanceSummary {
     pub relies_on_open_registry: bool,
     /// Registry revision at the time of refinement (for `Open` mode invalidation checks).
     pub refined_at_revision: Option<(usize, usize, usize, bool)>,
-    /// Direct callees referenced by `DirectCall` in this instance.
-    pub direct_callees: Vec<InstanceId>,
 }
 
 impl Default for InstanceSummary {
     fn default() -> Self {
         Self {
             result_constraint: Value::UniversalSet,
-            produces_value: true,
+            produces_value: false,
             is_pure: false,
             is_terminating: false,
             remaining_error_guards: 0,
@@ -504,7 +483,6 @@ impl Default for InstanceSummary {
             remaining_promises: 0,
             relies_on_open_registry: false,
             refined_at_revision: None,
-            direct_callees: Vec::new(),
         }
     }
 }
@@ -531,6 +509,7 @@ pub struct Instance {
     pub capture_names: Vec<String>,
     pub param_names: Vec<String>,
     pub param_order: Vec<String>,
+    pub lexical_finals: Rc<BTreeSet<String>>,
     pub blocks: Vec<BasicBlock>,
     pub next_val: u32,
     /// Per-`ValId` inferred constraint (indexed by `ValId.0`).
@@ -550,6 +529,7 @@ impl Instance {
             capture_names: template.capture_names.clone(),
             param_names: template.param_names.clone(),
             param_order: template.param_order.clone(),
+            lexical_finals: template.lexical_finals.clone(),
             blocks: template.blocks.clone(),
             next_val: template.next_val,
             val_constraints,
@@ -559,39 +539,9 @@ impl Instance {
         }
     }
 
-    pub fn alloc_val(&mut self) -> ValId {
-        let id = ValId(self.next_val);
-        self.next_val += 1;
-        if self.val_constraints.len() <= id.0 as usize {
-            self.val_constraints
-                .resize(id.0 as usize + 1, Value::UniversalSet);
-        }
-        id
-    }
-
     pub fn constraint_of(&self, v: ValId) -> &Value {
         self.val_constraints
             .get(v.0 as usize)
             .unwrap_or(&Value::UniversalSet)
-    }
-
-    pub fn set_constraint(&mut self, v: ValId, c: Value) {
-        let idx = v.0 as usize;
-        if self.val_constraints.len() <= idx {
-            self.val_constraints.resize(idx + 1, Value::UniversalSet);
-        }
-        self.val_constraints[idx] = c;
-    }
-
-    pub fn block(&self, id: BlockId) -> &BasicBlock {
-        &self.blocks[id.0 as usize]
-    }
-
-    pub fn block_mut(&mut self, id: BlockId) -> &mut BasicBlock {
-        &mut self.blocks[id.0 as usize]
-    }
-
-    pub fn inst_count(&self) -> usize {
-        self.blocks.iter().map(|b| b.insts.len()).sum()
     }
 }

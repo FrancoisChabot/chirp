@@ -1399,16 +1399,105 @@ pub(crate) fn callable_value_result_space(
 }
 
 pub(crate) fn constraint_depends_on_open_trait(eval: &Evaluator, v: &Value) -> bool {
+    let mut visited_recursive = Vec::new();
+    constraint_depends_on_open_trait_inner(eval, v, &mut visited_recursive)
+}
+
+fn computation_captures_open_trait(
+    eval: &Evaluator,
+    comp: &crate::model::Computation,
+    visited_recursive: &mut Vec<*const crate::model::RecursiveSet>,
+) -> bool {
+    match comp {
+        crate::model::Computation::UserLambda { captures, .. }
+        | crate::model::Computation::PredicateLambda { captures, .. } => captures
+            .iter()
+            .any(|(_, v)| constraint_depends_on_open_trait_inner(eval, v, visited_recursive)),
+        crate::model::Computation::Native { captures, .. } => captures
+            .iter()
+            .any(|v| constraint_depends_on_open_trait_inner(eval, v, visited_recursive)),
+        crate::model::Computation::RecursiveKnot { .. } => comp
+            .try_target()
+            .is_some_and(|t| computation_captures_open_trait(eval, &t, visited_recursive)),
+        crate::model::Computation::Ffi(_) => false,
+    }
+}
+
+fn constraint_depends_on_open_trait_inner(
+    eval: &Evaluator,
+    v: &Value,
+    visited_recursive: &mut Vec<*const crate::model::RecursiveSet>,
+) -> bool {
     match v {
         Value::Trait(t) => !eval.registry.is_trait_sealed(t),
-        Value::DerefSet(ds) => constraint_depends_on_open_trait(eval, &ds.0),
+        Value::DerefSet(ds) => {
+            constraint_depends_on_open_trait_inner(eval, &ds.0, visited_recursive)
+        }
+        Value::SeqOfSet(ss) => {
+            constraint_depends_on_open_trait_inner(eval, &ss.0, visited_recursive)
+        }
+        Value::TupleShape(ts) => ts
+            .0
+            .iter()
+            .any(|c| constraint_depends_on_open_trait_inner(eval, c, visited_recursive)),
+        Value::Shape(sh) => {
+            sh.fields
+                .values()
+                .any(|c| constraint_depends_on_open_trait_inner(eval, c, visited_recursive))
+                || sh
+                    .predicate
+                    .as_ref()
+                    .is_some_and(|p| computation_captures_open_trait(eval, p, visited_recursive))
+        }
+        Value::PredicateSet(ps) => {
+            constraint_depends_on_open_trait_inner(eval, ps.domain(), visited_recursive)
+                || ps
+                    .shape
+                    .predicate
+                    .as_ref()
+                    .is_some_and(|p| computation_captures_open_trait(eval, p, visited_recursive))
+        }
+        Value::Signature(sig) => {
+            sig.input
+                .fields
+                .values()
+                .any(|c| constraint_depends_on_open_trait_inner(eval, c, visited_recursive))
+                || sig
+                    .input
+                    .predicate
+                    .as_ref()
+                    .is_some_and(|p| computation_captures_open_trait(eval, p, visited_recursive))
+                || match &sig.result {
+                    Some(crate::model::ResultConstraint::Fixed(r)) => {
+                        constraint_depends_on_open_trait_inner(eval, r, visited_recursive)
+                    }
+                    Some(crate::model::ResultConstraint::Dependent(dep)) => {
+                        computation_captures_open_trait(eval, &dep.computation, visited_recursive)
+                    }
+                    None => false,
+                }
+        }
+        Value::RecursiveSet(rs) => {
+            let ptr = Rc::as_ptr(rs);
+            if visited_recursive.contains(&ptr) {
+                return false;
+            }
+            visited_recursive.push(ptr);
+            let res = rs.try_target().is_some_and(|inner| {
+                constraint_depends_on_open_trait_inner(eval, &inner, visited_recursive)
+            });
+            visited_recursive.pop();
+            res
+        }
         Value::ComposedSet(cs) => match cs.as_ref() {
             crate::model::ComposedSet::Union(a, b)
             | crate::model::ComposedSet::Intersection(a, b) => {
-                constraint_depends_on_open_trait(eval, a)
-                    || constraint_depends_on_open_trait(eval, b)
+                constraint_depends_on_open_trait_inner(eval, a, visited_recursive)
+                    || constraint_depends_on_open_trait_inner(eval, b, visited_recursive)
             }
-            crate::model::ComposedSet::Complement(s) => constraint_depends_on_open_trait(eval, s),
+            crate::model::ComposedSet::Complement(s) => {
+                constraint_depends_on_open_trait_inner(eval, s, visited_recursive)
+            }
         },
         _ => false,
     }

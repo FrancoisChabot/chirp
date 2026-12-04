@@ -198,7 +198,7 @@ let util = _import("./util");        // relative to calling file (`.chirp` optio
 - No floating-point / real numbers (`3.14` is invalid).
 - No string interpolation / f-strings (use repeated `io.write` / `io.print`).
 - No public set-comparison operators (`⊆`, `⊂`, `_coextensive`).
-- No pointers, memory management, FFI, or ahead-of-time compilation (Dynamic Chirp interpreter only).
+- No pointers, memory management, user-facing FFI, or ahead-of-time compilation (Dynamic Chirp interpreter only).
 - No methods attached to structs (use standalone functions + `|>` or traits).
 - No integer base prefixes (`0x10`, `0b10`) or digit separators (`1_000`).
 

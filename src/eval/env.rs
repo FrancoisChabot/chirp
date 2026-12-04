@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::diag::{Span, Trap};
@@ -26,6 +26,7 @@ pub struct BelongingFact {
 struct Scope {
     bindings: HashMap<String, Binding>,
     facts: Vec<BelongingFact>,
+    loop_facts: BTreeMap<u32, BelongingFact>,
     inherited_finals: Rc<BTreeSet<String>>,
 }
 
@@ -39,6 +40,8 @@ pub struct Env {
     pub globals: HashMap<String, Binding>,
     /// Stack of invocation frames; each frame is a stack of lexical block scopes.
     frames: Vec<Vec<Scope>>,
+    /// Monotonic revision bumped whenever top-level or global bindings change.
+    env_revision: u64,
 }
 
 impl Env {
@@ -48,7 +51,13 @@ impl Env {
 
             // Start with one top-level frame containing one module scope.
             frames: vec![vec![Scope::default()]],
+            env_revision: 0,
         }
+    }
+
+    /// Monotonic revision of environment bindings (used to invalidate frozen snapshot caches).
+    pub fn env_revision(&self) -> u64 {
+        self.env_revision
     }
 
     pub fn push_frame(&mut self) {
@@ -107,13 +116,19 @@ impl Env {
         }
     }
 
+    pub fn remember_loop_fact(&mut self, loop_id: u32, fact: BelongingFact) {
+        let scope = self.frames.last_mut().unwrap().last_mut().unwrap();
+        scope.loop_facts.retain(|_, f| f.revision == fact.revision);
+        scope.loop_facts.insert(loop_id, fact);
+    }
+
     pub fn facts(&self) -> impl Iterator<Item = &BelongingFact> {
         self.frames
             .last()
             .into_iter()
             .flatten()
             .rev()
-            .flat_map(|scope| &scope.facts)
+            .flat_map(|scope| scope.facts.iter().chain(scope.loop_facts.values()))
     }
 
     pub fn get(&self, name: &str) -> Option<&Binding> {
@@ -128,7 +143,7 @@ impl Env {
     }
 
     /// Checks whether `name` is currently `final` in the active frame or globals.
-    pub fn is_final_in_scope(&self, name: &str) -> bool {
+    fn is_final_in_scope(&self, name: &str) -> bool {
         self.frames.last().is_some_and(|frame| {
             frame.iter().any(|scope| {
                 scope.inherited_finals.contains(name)
@@ -178,6 +193,7 @@ impl Env {
             .expect("Env always has an active frame");
         let scope = frame.last_mut().expect("frame always has a block scope");
         scope.bindings.insert(name, binding);
+        self.env_revision = self.env_revision.wrapping_add(1);
     }
 
     pub fn update_mut_value(
@@ -196,6 +212,7 @@ impl Env {
                         ));
                     }
                     b.value = new_value;
+                    self.env_revision = self.env_revision.wrapping_add(1);
                     return Ok(());
                 }
             }
@@ -226,5 +243,6 @@ impl Env {
         for (k, v) in pubs {
             self.globals.insert(k, v);
         }
+        self.env_revision = self.env_revision.wrapping_add(1);
     }
 }

@@ -53,14 +53,6 @@ impl Shape {
             predicate: None,
         }
     }
-
-    /// Shape without its whole-record predicate (used as parameter space of the predicate itself).
-    pub fn without_predicate(&self) -> Self {
-        Self {
-            fields: self.fields.clone(),
-            predicate: None,
-        }
-    }
 }
 
 /// Positional sequence constraint `has [C0, C1, ...]`.

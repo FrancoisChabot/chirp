@@ -18,7 +18,6 @@ pub enum OriginId {
 }
 
 impl OriginId {
-    pub const MAKE_TRAIT: OriginId = OriginId::Builtin(1);
     pub const MINT_FINITE_RESULT: OriginId = OriginId::Builtin(2);
     pub const INTRINSIC_SET_FACTORY: OriginId = OriginId::Builtin(3);
     pub const INTRINSIC_SET_INTERFACE: OriginId = OriginId::Builtin(4);
