@@ -19,9 +19,9 @@ This applies, non-exhaustively, to:
 
 Using LLMs as a brainstorming tool to populate a pool of design ideas can happen, but the *decision* has to be made by a human. And that human must be ready to defend the idea by themselves with the same level of confidence as if they came up with it.
 
-### LLMs are (sometimes) used to *realize* designs
+### LLMs can be used to *realize* designs
 
-The rule: For any block of code, the human author associated to it MUST be able to explain that code as if they had written it. If you want to contribute to this project but are intimidated by that, reduce the scope of your contribution until you can.
+The rule: For any block of permanent code, the human author associated to it MUST be able to explain that code as if they had written it. If you want to contribute to this project but are intimidated by that, reduce the scope of your contribution until you can.
 
 > [!NOTE]
 > Counterintuitively, this means that in-code comments pointing out that a block of code was AI-generated are **explicitly** disallowed from the codebase.
@@ -38,6 +38,8 @@ In practice, I use the following set of constraints to achieve that, and would e
   - However, using LLMs to **identify** missed edge-cases and deficiencies in test suites is highly encouraged.
 
 Limiting the scope of a given prompt is *encouraged* as a way to make following these rules easier, but that's left to the dev's discretion.
+
+Scaffolding/staging code make much looser use of Agentic Coding. For example, the rust interpreter is ultimately meant to be replaced with a self-hosted chirp implementation, so reviewing it indirectly via the conformance suite is acceptable.
 
 ### LLMs are (sometimes) used as a review tool
 

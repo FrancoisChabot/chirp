@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::diag::{Span, StackFrame};
-use crate::eval::env::Binding;
 use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
@@ -399,7 +398,7 @@ pub fn resolve_callable_param_order(
 }
 
 /// Calls `callee` with `args` (empty, named, or positional + named arguments).
-pub(super) fn call_from_syntax(
+pub(crate) fn call_from_syntax(
     eval: &mut Evaluator,
     callee: &Value,
     args: ResolvedCallArgs,
@@ -677,7 +676,7 @@ fn invoke_value_with_admission(
 fn invoke_user_lambda(
     eval: &mut Evaluator,
     origin: crate::syntax::OriginId,
-    param_space: &Shape,
+    param_names: &[String],
     captures: &[(String, Value)],
     lexical_finals: &Rc<std::collections::BTreeSet<String>>,
     result_constraint: Option<&ResultConstraint>,
@@ -693,44 +692,43 @@ fn invoke_user_lambda(
         span,
     });
     eval.env.push_lexical_frame(lexical_finals.clone());
+
+    let mut cap_names = Vec::with_capacity(captures.len());
+    let mut cap_vals = Vec::with_capacity(captures.len());
     for (cname, cval) in captures {
         let upgraded = crate::model::upgrade_value_knots(cval);
-        let constraint = eval
-            .env
-            .globals
-            .get(cname)
-            .map(|b| b.constraint.clone())
-            .unwrap_or_else(|| Value::Nature(upgraded.nature()));
-        eval.env.declare_internal(
-            cname.clone(),
-            Binding {
-                value: upgraded,
-                constraint,
-                is_mut: false,
-                is_final: false,
-                is_pub: false,
-            },
-        );
+        cap_names.push(cname.clone());
+        cap_vals.push(upgraded);
     }
-    for (pname, pconstraint) in &param_space.fields {
+    let mut arg_vals = Vec::with_capacity(param_names.len());
+    for pname in param_names {
         let pval = rec
             .0
             .get(pname)
             .ok_or_else(|| eval.trap_error(format!("missing parameter `{pname}`"), span))?
             .clone();
-        eval.env.declare_internal(
-            pname.clone(),
-            Binding {
-                value: pval,
-                constraint: pconstraint.clone(),
-                is_mut: false,
-                is_final: false,
-                is_pub: false,
-            },
-        );
+        arg_vals.push(pval);
     }
 
-    let res = eval.eval_lambda_body_stmt(body);
+    let inst_res = {
+        let mut store = eval.ir_store.borrow_mut();
+        crate::ir::Lowerer::lower_user_lambda_runtime(
+            &mut store,
+            origin,
+            &cap_names,
+            param_names,
+            &[],
+            result_constraint.is_some(),
+            body,
+        )
+    };
+    let res = match inst_res {
+        Ok(iid) => {
+            let mut vm = crate::ir::IrVm::for_evaluator(eval);
+            vm.exec_instance(iid, &cap_vals, &arg_vals)
+        }
+        Err(err) => Err(eval.trap_error(err.message, err.span.or(span))),
+    };
     eval.env.pop_frame();
     let normalized = match res {
         Ok(c) => Ok(c),
@@ -811,7 +809,7 @@ pub fn invoke_computation_raw(
     match comp.as_ref() {
         Computation::UserLambda {
             origin,
-            param_space,
+            param_names,
             captures,
             lexical_finals,
             result_constraint,
@@ -820,7 +818,7 @@ pub fn invoke_computation_raw(
         } => invoke_user_lambda(
             eval,
             *origin,
-            param_space,
+            param_names,
             captures,
             lexical_finals,
             result_constraint.as_ref(),
@@ -1008,38 +1006,42 @@ fn invoke_predicate_lambda(
         span,
     });
     eval.env.push_lexical_frame(lexical_finals.clone());
+    let mut cap_names = Vec::with_capacity(captures.len());
+    let mut cap_vals = Vec::with_capacity(captures.len());
     for (cname, cval) in captures {
         let upgraded = crate::model::upgrade_value_knots(cval);
-        eval.env.declare_internal(
-            cname.clone(),
-            Binding {
-                constraint: Value::Nature(upgraded.nature()),
-                value: upgraded,
-                is_mut: false,
-                is_final: false,
-                is_pub: false,
-            },
-        );
+        cap_names.push(cname.clone());
+        cap_vals.push(upgraded);
     }
-    for (pname, pconstraint) in &param_space.fields {
+    let mut param_names = Vec::with_capacity(param_space.fields.len());
+    let mut arg_vals = Vec::with_capacity(param_space.fields.len());
+    for pname in param_space.fields.keys() {
         let pval = rec
             .0
             .get(pname)
             .ok_or_else(|| eval.trap_error(format!("missing field `{pname}`"), span))?
             .clone();
-        eval.env.declare_internal(
-            pname.clone(),
-            Binding {
-                value: pval,
-                constraint: pconstraint.clone(),
-                is_mut: false,
-                is_final: false,
-                is_pub: false,
-            },
-        );
+        param_names.push(pname.clone());
+        arg_vals.push(pval);
     }
 
-    let res = eval.eval_value(expr).map(Completion::Value);
+    let inst_res = {
+        let mut store = eval.ir_store.borrow_mut();
+        crate::ir::Lowerer::lower_predicate_lambda(
+            &mut store,
+            origin,
+            &cap_names,
+            &param_names,
+            expr,
+        )
+    };
+    let res = match inst_res {
+        Ok(iid) => {
+            let mut vm = crate::ir::IrVm::for_evaluator(eval);
+            vm.exec_instance(iid, &cap_vals, &arg_vals)
+        }
+        Err(err) => Err(eval.trap_error(err.message, err.span.or(span))),
+    };
     eval.env.pop_frame();
     eval.call_stack.pop();
     match res {

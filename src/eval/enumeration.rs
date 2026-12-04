@@ -105,7 +105,7 @@ pub(super) fn is_finite(
     guard(eval, &imp, "is_finite", source, span)
 }
 
-pub(super) fn tracks_set_duplicates(source: &Value) -> bool {
+pub(crate) fn tracks_set_duplicates(source: &Value) -> bool {
     match source {
         Value::EnumeratedSet(_)
         | Value::Nature(_)
@@ -117,7 +117,7 @@ pub(super) fn tracks_set_duplicates(source: &Value) -> bool {
     }
 }
 
-pub(super) fn check_set_item(
+pub(crate) fn check_set_item(
     eval: &mut Evaluator,
     source: &Value,
     item: &Value,
@@ -145,7 +145,7 @@ pub(super) fn check_set_item(
     })
 }
 
-pub(super) fn start(
+pub(crate) fn start(
     eval: &mut Evaluator,
     source: &Value,
     span: Option<Span>,
@@ -171,7 +171,7 @@ pub(super) fn start(
     Ok(cursor)
 }
 
-pub(super) fn live(
+pub(crate) fn live(
     eval: &mut Evaluator,
     cursor: &Value,
     span: Option<Span>,
@@ -192,7 +192,7 @@ pub(super) fn live(
     guard(eval, &imp, "can_deref", cursor, span)
 }
 
-pub(super) fn read(
+pub(crate) fn read(
     eval: &mut Evaluator,
     cursor: &Value,
     span: Option<Span>,
@@ -207,7 +207,7 @@ pub(super) fn read(
     operation(eval, &imp, "deref", cursor, span)
 }
 
-pub(super) fn advance(
+pub(crate) fn advance(
     eval: &mut Evaluator,
     cursor: &Value,
     span: Option<Span>,

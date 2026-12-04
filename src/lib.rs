@@ -2,6 +2,7 @@ pub mod boot;
 pub mod diag;
 pub mod eval;
 pub mod ffi;
+pub mod ir;
 pub mod model;
 pub mod syntax;
 

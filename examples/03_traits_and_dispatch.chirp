@@ -13,7 +13,7 @@ impl _Add for Vec2 {
         Vec2(x=self.x + rhs.x, y=self.y + rhs.y),
 }
 
-// Hook into `<`, `<=`, `>`, `>=`, and ordered ranges by implementing `_Orderable`.
+// Hook into `<`, `<=`, etc...
 impl _Orderable for Vec2 {
     le(pos left: Vec2, pos right: Vec2): bool =>
         left.x * left.x + left.y * left.y <= right.x * right.x + right.y * right.y,

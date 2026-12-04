@@ -1,4 +1,18 @@
-use super::*;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use crate::diag::Span;
+use crate::eval::env::Binding;
+use crate::eval::stability::StabilityMode;
+use crate::eval::{sets, Completion, EvalResult, Evaluator, Signal};
+use crate::model::{
+    same, ComposedSet, Nature, Record, ResultConstraint, Shape, Signature, StructDef, Value,
+};
+use crate::syntax::ast::{self, ExprKind};
+
+/// A struct descriptor's parts before validation: slot shape, slot defaults, and
+/// positional parameter order.
+type StructDescriptorParts = (Rc<Shape>, Rc<Record>, Vec<String>);
 
 impl Evaluator {
     fn is_behavioral_callable_constraint(&self, c: &Value) -> bool {
@@ -73,12 +87,73 @@ impl Evaluator {
         Value::ComposedSet(Rc::new(ComposedSet::Intersection(base_sig, req_sig)))
     }
 
+    fn eval_struct_descriptor_unvalidated_ir(
+        &mut self,
+        slots: &[ast::StructSlot],
+        predicate: Option<&ast::PredicateClause>,
+    ) -> Result<StructDescriptorParts, Signal> {
+        let mut field_map = BTreeMap::new();
+        let mut param_order = Vec::new();
+        for s in slots {
+            if field_map.contains_key(&s.name) {
+                return Err(self.trap_error(
+                    format!("duplicate slot `{}` in struct", s.name),
+                    Some(s.span),
+                ));
+            }
+            let c = self.eval_expr_ir(&s.constraint)?;
+            sets::require_set(self, &c, Some(s.constraint.span))?;
+            field_map.insert(s.name.clone(), c);
+            if s.is_pos {
+                param_order.push(s.name.clone());
+            }
+        }
+        let mut defaults_map = BTreeMap::new();
+        for s in slots {
+            if let Some(d_expr) = &s.default {
+                let d_val = self.eval_expr_ir(d_expr)?;
+                defaults_map.insert(s.name.clone(), d_val);
+            }
+        }
+        let pred_comp = match predicate {
+            Some(p) => {
+                let mut captures = Vec::with_capacity(p.free_vars.len());
+                for name in &p.free_vars {
+                    let b = self.env.get(name).ok_or_else(|| {
+                        self.trap_error(
+                            format!("cannot capture undefined outer binding `{name}`"),
+                            Some(p.span),
+                        )
+                    })?;
+                    captures.push((name.clone(), b.value.clone()));
+                }
+                let param_space = Rc::new(Shape {
+                    fields: field_map.clone(),
+                    predicate: None,
+                });
+                Some(Rc::new(crate::model::Computation::PredicateLambda {
+                    origin: p.origin,
+                    param_space,
+                    captures,
+                    lexical_finals: self.env.lexical_finals(),
+                    expr: Rc::new((*p.expr).clone()),
+                }))
+            }
+            None => None,
+        };
+        let shape = Rc::new(Shape {
+            fields: field_map,
+            predicate: pred_comp,
+        });
+        Ok((shape, Rc::new(Record(defaults_map)), param_order))
+    }
+
     #[inline(never)]
-    pub(super) fn eval_mutual_expr(
+    pub(crate) fn eval_mutual_with_captures(
         &mut self,
         origin: crate::syntax::OriginId,
         entries: &[ast::MutualEntry],
-        free_vars: &[String],
+        captures: Vec<(String, Value)>,
         span: Span,
     ) -> EvalResult {
         #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,7 +207,7 @@ impl Evaluator {
         //    `MutualGroup`. Internal knots in the `mutual` frame hold `GroupRef::Weak` so
         //    captured back-references do not form strong reference cycles; external handles
         //    yielded in Step 5 are upgraded to `GroupRef::Strong`.
-        let captures = Rc::new(self.capture_vars(free_vars, span)?);
+        let captures = Rc::new(captures);
         let group = Rc::new(crate::model::MutualGroup::default());
         let mut knots = Vec::with_capacity(entries.len());
         let mut knot_values = Vec::with_capacity(entries.len());
@@ -235,22 +310,22 @@ impl Evaluator {
                             else {
                                 unreachable!()
                             };
-                            let (shape, defaults, param_order) =
-                                self.eval_struct_descriptor_unvalidated(slots, predicate.as_ref())?;
+                            let (shape, defaults, param_order) = self
+                                .eval_struct_descriptor_unvalidated_ir(slots, predicate.as_ref())?;
                             descs.push(Phase1Desc::Struct(shape, defaults, param_order));
                         }
 
                         EntryKind::Set => {
                             let c_val = match &entry.constraint {
                                 Some(ce) => {
-                                    let v = self.eval_value(ce)?;
+                                    let v = self.eval_expr_ir(ce)?;
                                     sets::require_set(self, &v, Some(ce.span))?;
                                     Some(v)
                                 }
 
                                 None => None,
                             };
-                            let rhs_val = self.eval_value(&entry.value)?;
+                            let rhs_val = self.eval_expr_ir(&entry.value)?;
                             sets::require_set(self, &rhs_val, Some(entry.value.span))?;
                             descs.push(Phase1Desc::Set(c_val, rhs_val));
                         }
@@ -258,7 +333,7 @@ impl Evaluator {
                         EntryKind::Lambda => {
                             let c_val = match &entry.constraint {
                                 Some(ce) => {
-                                    let v = self.eval_value(ce)?;
+                                    let v = self.eval_expr_ir(ce)?;
                                     sets::require_set(self, &v, Some(ce.span))?;
                                     if !self.is_behavioral_callable_constraint(&v) {
                                         return Err(self.trap_error(
@@ -274,7 +349,7 @@ impl Evaluator {
 
                                 None => None,
                             };
-                            let rhs_val = self.eval_value(&entry.value)?;
+                            let rhs_val = self.eval_expr_ir(&entry.value)?;
                             let Value::Computation(target_comp) = rhs_val else {
                                 return Err(self.trap_error(
                                     format!(

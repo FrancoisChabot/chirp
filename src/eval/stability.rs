@@ -34,6 +34,14 @@ impl StabilityTracker {
         Self::default()
     }
 
+    pub fn depth(&self) -> usize {
+        self.stack.len()
+    }
+
+    pub fn truncate(&mut self, depth: usize) {
+        self.stack.truncate(depth);
+    }
+
     pub fn mode(&self) -> StabilityMode {
         self.stack
             .last()

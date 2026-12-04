@@ -2,8 +2,8 @@ pub mod analysis;
 pub mod call;
 pub(crate) mod enumeration;
 pub mod env;
-pub mod exec;
 pub(crate) mod modules;
+pub(crate) mod mutual;
 pub mod sets;
 pub mod stability;
 pub mod warnings;
@@ -88,8 +88,8 @@ pub struct Evaluator {
     pub belongs_depth: usize,
     /// Depth of active pure-only evaluation (e.g., `mutual` Phase 1 formation).
     pub pure_eval_depth: usize,
-    result_formation_depth: usize,
-    pending_result_purity: Vec<(Rc<Computation>, Span)>,
+    pub(crate) result_formation_depth: usize,
+    pub(crate) pending_result_purity: Vec<(Rc<Computation>, Span)>,
     /// Active `(recursive_set, candidates)` queries in `belongs_range` for cycle detection.
     pub active_belongs_range: Vec<(Value, Value)>,
     /// Active `(a, b)` queries in `try_subset` involving a `RecursiveSet` for cycle detection.
@@ -103,6 +103,8 @@ pub struct Evaluator {
     /// Non-fatal diagnostic warnings collected during execution, deduplicated by `(code, span)`.
     pub warnings: Vec<crate::diag::Warning>,
     seen_warnings: HashSet<(String, Option<Span>)>,
+    /// Shared IR store owning lowered templates and materialized instances for this evaluator.
+    pub ir_store: Rc<RefCell<crate::ir::IrStore>>,
 }
 
 impl Evaluator {
@@ -133,6 +135,7 @@ impl Evaluator {
             expectations: Expectations::default(),
             warnings: Vec::new(),
             seen_warnings: HashSet::new(),
+            ir_store: Rc::new(RefCell::new(crate::ir::IrStore::new())),
         }
     }
 
@@ -559,11 +562,37 @@ impl Evaluator {
         analysis::validate_module_control_flow(module, self.modules.is_boot_module(module.id))
             .map_err(Signal::Trap)?;
         let mut last = Completion::NoValue;
-        for stmt in &module.entries {
+        for (idx, stmt) in module.entries.iter().enumerate() {
             warnings::check_stmt_warnings(self, stmt);
-            last = self.eval_stmt(stmt)?;
+            let iid = {
+                let mut store = self.ir_store.borrow_mut();
+                crate::ir::Lowerer::lower_top_level_stmt(
+                    &mut store,
+                    format!("mod{}_stmt{idx}", module.id.0),
+                    stmt,
+                )
+            }
+            .map_err(|err| self.trap_error(err.message, err.span.or(Some(stmt.span))))?;
+            let mut vm = crate::ir::IrVm::for_evaluator(self);
+            last = vm.exec_instance(iid, &[], &[])?;
         }
         Ok(last)
+    }
+
+    pub(crate) fn eval_expr_ir(&mut self, expr: &ast::Expr) -> Result<Value, Signal> {
+        let iid = {
+            let mut store = self.ir_store.borrow_mut();
+            crate::ir::Lowerer::lower_expr_standalone(&mut store, "expr_ir", expr)
+        }
+        .map_err(|err| self.trap_error(err.message, err.span.or(Some(expr.span))))?;
+        let mut vm = crate::ir::IrVm::for_evaluator(self);
+        match vm.exec_instance(iid, &[], &[])? {
+            Completion::Value(v) => Ok(v),
+            Completion::NoValue => Err(self.trap_error(
+                "expression in value context completed normally without yielding a value",
+                Some(expr.span),
+            )),
+        }
     }
 
     pub fn mint_origin(&mut self, span: Option<Span>) -> OriginId {

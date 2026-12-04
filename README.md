@@ -1,42 +1,41 @@
 # Chirp
 
-Chirp is a set-theoretic programming language built on two ideas.
+Chirp is a set-theoretic programming language built on two ideas:
 
-- A value has one immutable *nature*. A *constraint* is a set of values that a binding or parameter can accept, or that an expression can yield.
-- Being a set is a trait.
+- A value's *nature* and a variable's *constraints* are two fundamentally different things. A `1` is always a value of *nature* `int`, no matter where it sits.
+- Being a set is a trait, not an identity.
 
-Constraints on variables and arguments are ordinary expressions that yield sets. A function parameter can use `int`, the range `-128..=127`, or a set of values that have a `position` member of nature `vec3` and no `private` member. And since they are ordinary expressions, those are also all tests you can do in an `if()` or a `match()`.
+Chirp is also allergic to special cases. For example: constraints on variables are sets of allowable values, so *anything* that represents a set is fair game, including calling a function that returns one. A set is a set, regardless of whether it's used for checking the validity of a program or as a runtime value.
 
-I will now attempt to demonstrate why I think that's pretty cool.
-
-```chirp
-let colors = enum {red, green, blue};
-let color_name(v: colors) => match (v) {
-  .red   => "red",
-  .green => "green",
-  .blue  => "blue",
-};
-```
-That might not look like much but here's the thing: There's nothing special about `.red`, `.green` or `.blue`. They aren't magic contextual things that work when you match on an enum. They are just "The set of values with that label". So you can use them as a set *anywhere*.
+In practice, that makes Chirp both really powerful and easy to reason about. For example, since constraints don't introduce new kinds of values, a function returning either a value or an error is straightforward:
 
 ```chirp
-let not_green = colors \ .green; 
-if (get_color() ∈ not_green) { io.print("it might as well be brown"); }
+// data could contain any value that's part of the `int` set or the `DataError` set.
+let data: int ∪ DataError = get_data(from="some_file.txt");
+
+// matching is literally just checking which set the value belongs to.
+match (data) {
+  >12 => process(data), // the set of numbers greater than 12
+  int => process(12),   // any other number
+  DataError => io.print("oh no!")
+}
 ```
 
-How does that make sense in a language that is meant to be compiled? The trick is that the compiler will first and foremost be an interpreter. It reads and *runs* the code provided to it much like a Python interpreter. After this the environment is frozen and a subset of it can be emitted to machine code. Staging and runtime code use the same language.
+And the kicker is that Chirp is meant to (eventually, we aren't there yet) be used as a compiled systems-level language. That sample can be compiled to C-equivalent code, and the compiler gets to use basic set operations to optimize error-handling branches away when it can.
+
+How does that make sense? The trick is that the compiler is first and foremost an interpreter. It reads and *runs* the code provided to it much like a Python interpreter. After this the environment is frozen and a subset of it can be emitted to machine code. Staging and runtime code use the same language.
 
 ## Current State
 
 - The fundamental data model is looking good for the most part.
-  - Messing with memory and FFI are not part of it yet.
+  - Initial manifest-driven FFI is in place (backing host stdlib modules); low-level memory, pointers and direct C support are still pending.
 - The baseline syntax is pretty solid.
   - The [proposals](docs/proposals/) can give you an idea of what's next.
-- The Rust interpreter *works* for the current spec of Dynamic Chirp (effectively the staging environment). We'll try to keep them 1-to-1 aligned from now on.
-- Absolutely 0 work has been done on performance yet beyond not being *completely* stupid while writing the proof of concept interpreter.
-- The stdlib is bare-bones and is currently being gradually populated by what we need next.
+- The Rust reference interpreter *works* for the current spec of Dynamic Chirp (the staging environment) and is kept 1-to-1 aligned with the spec.
+- The stdlib has grown from bare-bones to a usable baseline.
   - A proper API pass will happen once the language settles a bit.
-- Work on Static Chirp (the subset of Dynamic Chirp that is eligible for machine code emission) is intentionally delayed until we are happy with Dynamic Chirp.
+- The main interpreter is still an unoptimized AST tree walker, and full Static Chirp native compilation is still ahead.
+  - On the experimental side, a proof-of-concept for a unified refinable CFG/SSA IR (`src/ir/`, [refinable_ir](docs/proposals/experimental/refinable_ir.md)) is working. It already does *some* static analysis, which allows us to run Dynamic Chirp up to 38x faster.
 
 ## Examples
 
@@ -83,5 +82,5 @@ If you want to learn chirp, the [guide](docs/guide/README.md) is short and to th
 
 ## Note for coding agents
 
-`chirp --llm-man` will give you a condensed guide to load in a context window and hit the ground running. This will always be in-sync with the version of the interpreter it is compiled into.
+`chirp --llm-man` will spit out the contents of docs/llm_guide.md as it was when that interpreter was compiled. It's a condensed guide to load in a context window and hit the ground running.
  

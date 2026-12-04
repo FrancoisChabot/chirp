@@ -110,7 +110,7 @@ impl From<PhaseError> for ModuleInitError {
 }
 
 impl Evaluator {
-    pub(super) fn check_registry_authority(
+    pub(crate) fn check_registry_authority(
         &self,
         tr: &Trait,
         nat: &Nature,

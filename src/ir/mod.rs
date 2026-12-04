@@ -1,0 +1,104 @@
+pub mod check;
+pub mod display;
+pub mod lower;
+pub mod refine;
+pub mod specialize;
+pub mod types;
+pub mod vm;
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::syntax::OriginId;
+pub use check::{
+    compile_snapshot, refine_open, verify_reachable_instances, StaticCheckReport, StaticViolation,
+    StaticViolationKind,
+};
+pub use display::{dump_instance, dump_template};
+pub use lower::{LowerError, Lowerer};
+pub use refine::refine_instance;
+pub use specialize::get_or_specialize;
+pub use types::{
+    BasicBlock, BlockId, BlockParam, GuardOp, Inst, Instance, InstanceId, InstanceSummary,
+    IrParamSpec, IrPredicate, IrResultClause, IrStructSlot, Op, RefineStats, RegistryMode,
+    SpecializationKey, Template, TemplateId, Terminator, ValId,
+};
+pub use vm::{IrVm, VmStats};
+
+/// Central arena owning canonically lowered [`Template`]s and refinable [`Instance`]s.
+///
+/// Templates are lowered once per lexical lambda or module body; multiple [`Instance`]s
+/// may be materialized from the same [`TemplateId`] under distinct [`SpecializationKey`]s.
+#[derive(Debug, Default)]
+pub struct IrStore {
+    pub templates: Vec<Template>,
+    pub instances: Vec<Rc<Instance>>,
+    /// Maps lexical `OriginId` of a lowered lambda to its `TemplateId`.
+    pub origin_to_template: HashMap<OriginId, TemplateId>,
+    /// Per-template list of materialized `InstanceId`s for specialization lookup & reconciliation.
+    pub template_instances: HashMap<TemplateId, Vec<InstanceId>>,
+    /// Heuristic maximum distinct materializations per template before widening.
+    pub max_instances_per_template: usize,
+    /// Active `(TemplateId, InstanceId)` stack to detect recursive specialization cycles.
+    pub active_specializations: Vec<(TemplateId, InstanceId)>,
+}
+
+impl IrStore {
+    pub fn new() -> Self {
+        Self {
+            templates: Vec::new(),
+            instances: Vec::new(),
+            origin_to_template: HashMap::new(),
+            template_instances: HashMap::new(),
+            max_instances_per_template: 4,
+            active_specializations: Vec::new(),
+        }
+    }
+
+    pub fn add_template(&mut self, mut template: Template) -> TemplateId {
+        let id = TemplateId(self.templates.len() as u32);
+        template.id = id;
+        if let Some(origin) = template.origin {
+            self.origin_to_template.insert(origin, id);
+        }
+        self.templates.push(template);
+        id
+    }
+
+    pub fn template(&self, id: TemplateId) -> &Template {
+        &self.templates[id.0 as usize]
+    }
+
+    pub fn template_for_origin(&self, origin: OriginId) -> Option<TemplateId> {
+        self.origin_to_template.get(&origin).copied()
+    }
+
+    pub fn materialize(&mut self, key: SpecializationKey) -> InstanceId {
+        let tid = key.template;
+        let id = InstanceId(self.instances.len() as u32);
+        let template = &self.templates[tid.0 as usize];
+        let instance = Rc::new(Instance::from_template(id, template, key));
+        self.instances.push(instance);
+        self.template_instances.entry(tid).or_default().push(id);
+        id
+    }
+
+    pub fn instance(&self, id: InstanceId) -> &Instance {
+        &self.instances[id.0 as usize]
+    }
+
+    pub fn instance_rc(&self, id: InstanceId) -> Rc<Instance> {
+        self.instances[id.0 as usize].clone()
+    }
+
+    pub fn instance_mut(&mut self, id: InstanceId) -> &mut Instance {
+        Rc::make_mut(&mut self.instances[id.0 as usize])
+    }
+
+    pub fn instances_of(&self, tid: TemplateId) -> &[InstanceId] {
+        self.template_instances
+            .get(&tid)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+}
