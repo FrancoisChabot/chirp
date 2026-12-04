@@ -47,6 +47,7 @@ let io = _import("std/io");
 let fizz = { x: int | x % 3 == 0 };
 let buzz = { x: int | x % 5 == 0 };
 
+// N.B. don't worry about the unicode ∈ and ∩. You can type _in and _union and the autoformater takes care of it. 
 for (v ∈ 1..=100) {
     let out = match (v) {
         fizz ∩ buzz => "fizzbuzz",
