@@ -103,6 +103,8 @@ pub struct Lowerer<'a> {
     terminated: bool,
     /// Current nesting depth of `Op::StabilityPush` frames within the active block/path.
     stability_depth: usize,
+    /// Inherited `final` binding names from enclosing lexical scopes.
+    inherited_finals: BTreeSet<String>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -260,6 +262,7 @@ impl<'a> Lowerer<'a> {
         let capture_names: Vec<String> = captures.iter().map(|(k, _)| k.clone()).collect();
 
         let mut l = Self::new(store);
+        l.inherited_finals = lexical_finals.as_ref().clone();
         l.scopes.push(HashMap::new());
 
         // Entry block parameters: [captures..., params...]
@@ -562,6 +565,7 @@ impl<'a> Lowerer<'a> {
             top_level_globals: false,
             terminated: false,
             stability_depth: 0,
+            inherited_finals: BTreeSet::new(),
         }
     }
 
@@ -590,9 +594,11 @@ impl<'a> Lowerer<'a> {
                     unnamed: Vec::new(),
                     named: dep.args,
                     belongs_range_receiver: None,
+                    pure_eval: true,
                 },
                 span,
             );
+            self.emit_void(Op::Guard(GuardOp::Value { val: rc_id }), span);
             self.emit_void(Op::Guard(GuardOp::RequireSet { val: rc_id }), span);
             self.emit_void(
                 Op::Guard(GuardOp::Belongs {
@@ -734,7 +740,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn current_local_finals(&self) -> Vec<String> {
-        let mut finals = BTreeSet::new();
+        let mut finals = self.inherited_finals.clone();
         for scope in &self.scopes {
             for (name, info) in scope {
                 if info.is_final {
@@ -808,7 +814,9 @@ impl<'a> Lowerer<'a> {
     }
 
     fn check_local_decl(&mut self, name: &str, span: Span) -> bool {
-        if self.lookup_var(name).is_some_and(|info| info.is_final) {
+        if self.inherited_finals.contains(name)
+            || self.lookup_var(name).is_some_and(|info| info.is_final)
+        {
             self.emit_void(
                 Op::TrapError {
                     message: format!("cannot shadow `final` binding `{name}`"),
@@ -839,7 +847,7 @@ impl<'a> Lowerer<'a> {
                 init,
             } => {
                 let is_top_global = self.top_level_globals && self.scopes.len() == 1;
-                if !is_top_global && !self.check_local_decl(name, stmt.span) {
+                if !self.check_local_decl(name, stmt.span) {
                     return Ok(None);
                 }
                 let c_val = match constraint {
@@ -919,11 +927,9 @@ impl<'a> Lowerer<'a> {
                     }
                 }
                 let is_top_global = self.top_level_globals && self.scopes.len() == 1;
-                if !is_top_global {
-                    for item in items {
-                        if !self.check_local_decl(&item.local, item.span) {
-                            return Ok(None);
-                        }
+                for item in items {
+                    if !self.check_local_decl(&item.local, item.span) {
+                        return Ok(None);
                     }
                 }
                 let mut constraints = Vec::with_capacity(items.len());
@@ -955,6 +961,7 @@ impl<'a> Lowerer<'a> {
                             obj: init_val,
                             field: item.src.clone(),
                             allow_trait: false,
+                            allow_enum: true,
                         }),
                         Some(item.span),
                     );
@@ -1062,19 +1069,27 @@ impl<'a> Lowerer<'a> {
                         },
                         Some(stmt.span),
                     );
-                    let cur_val = self.emit(Op::LoadGlobal(target.clone()), Some(stmt.span));
                     let new_val = if path.is_empty() {
-                        let rhs = self.lower_value_expr(value)?;
-                        if self.terminated {
-                            return Ok(None);
-                        }
                         match op {
-                            None => rhs,
+                            None => {
+                                let rhs = self.lower_value_expr(value)?;
+                                if self.terminated {
+                                    return Ok(None);
+                                }
+                                rhs
+                            }
                             Some(bin_op) => {
+                                let cur_val =
+                                    self.emit(Op::LoadGlobal(target.clone()), Some(stmt.span));
+                                let rhs = self.lower_value_expr(value)?;
+                                if self.terminated {
+                                    return Ok(None);
+                                }
                                 self.emit_binary_op(*bin_op, cur_val, rhs, stmt.span)?
                             }
                         }
                     } else {
+                        let cur_val = self.emit(Op::LoadGlobal(target.clone()), Some(stmt.span));
                         self.lower_path_update(cur_val, path, *op, value, stmt.span)?
                     };
                     if self.terminated {
@@ -1623,6 +1638,7 @@ impl<'a> Lowerer<'a> {
                             obj: cur,
                             field: field.clone(),
                             allow_trait: false,
+                            allow_enum: false,
                         }),
                         Some(span),
                     );
@@ -2000,6 +2016,7 @@ impl<'a> Lowerer<'a> {
                         obj,
                         field: field.clone(),
                         allow_trait: true,
+                        allow_enum: true,
                     }),
                     Some(expr.span),
                 );
@@ -2195,6 +2212,7 @@ impl<'a> Lowerer<'a> {
                                     obj: obj_val,
                                     field: field.clone(),
                                     allow_trait: true,
+                                    allow_enum: true,
                                 }),
                                 Some(callee.span),
                             );
@@ -2251,6 +2269,7 @@ impl<'a> Lowerer<'a> {
                                 unnamed,
                                 named,
                                 belongs_range_receiver,
+                                pure_eval: false,
                             },
                             Some(expr.span),
                         );
@@ -2283,6 +2302,7 @@ impl<'a> Lowerer<'a> {
                                     obj: obj_val,
                                     field: field.clone(),
                                     allow_trait: true,
+                                    allow_enum: true,
                                 }),
                                 Some(callee.span),
                             );
@@ -2326,6 +2346,7 @@ impl<'a> Lowerer<'a> {
                         unnamed: all_unnamed,
                         named: all_named,
                         belongs_range_receiver,
+                        pure_eval: false,
                     },
                     Some(expr.span),
                 );
@@ -2345,16 +2366,11 @@ impl<'a> Lowerer<'a> {
                 let mut param_order = Vec::new();
                 let mut param_names = Vec::with_capacity(params.len());
                 for p in params {
-                    if self.lookup_var(&p.name).is_some_and(|info| info.is_final) {
-                        self.emit_void(
-                            Op::TrapError {
-                                message: format!("cannot shadow `final` binding `{}`", p.name),
-                            },
-                            Some(expr.span),
-                        );
-                        self.terminate(Terminator::Unreachable);
+                    if !self.check_local_decl(&p.name, expr.span) {
                         return Ok(None);
                     }
+                }
+                for p in params {
                     param_names.push(p.name.clone());
                     if p.is_pos {
                         param_order.push(p.name.clone());
@@ -2362,6 +2378,9 @@ impl<'a> Lowerer<'a> {
                     let c_val = match &p.constraint {
                         Some(ce) => {
                             let cv = self.lower_value_expr(ce)?;
+                            if self.terminated {
+                                return Ok(None);
+                            }
                             self.emit_void(
                                 Op::Guard(GuardOp::RequireSet { val: cv }),
                                 Some(ce.span),
@@ -2370,9 +2389,15 @@ impl<'a> Lowerer<'a> {
                         }
                         None => None,
                     };
+                    param_constraints.push((p.name.clone(), c_val));
+                }
+                for (p, (_, c_val)) in params.iter().zip(&param_constraints) {
                     if let Some(de) = &p.default {
                         let dv = self.lower_value_expr(de)?;
-                        if let Some(cv) = c_val {
+                        if self.terminated {
+                            return Ok(None);
+                        }
+                        if let Some(cv) = *c_val {
                             self.emit_void(
                                 Op::Guard(GuardOp::Belongs {
                                     val: dv,
@@ -2385,7 +2410,6 @@ impl<'a> Lowerer<'a> {
                         }
                         param_defaults.push((p.name.clone(), dv));
                     }
-                    param_constraints.push((p.name.clone(), c_val));
                 }
 
                 let lowered_pred = param_predicate
@@ -2404,6 +2428,7 @@ impl<'a> Lowerer<'a> {
                 // Lower the lambda body into its own Template (if not already lowered for this origin).
                 if self.store.template_for_origin(*origin).is_none() {
                     let mut child = Lowerer::new(self.store);
+                    child.inherited_finals = local_finals.iter().cloned().collect();
                     child.scopes.push(HashMap::new());
                     child.has_result_constraint = result_constraint.is_some();
                     for cn in &cap_names {
@@ -2539,14 +2564,7 @@ impl<'a> Lowerer<'a> {
                 domain,
                 predicate,
             } => {
-                if self.lookup_var(var).is_some_and(|info| info.is_final) {
-                    self.emit_void(
-                        Op::TrapError {
-                            message: format!("cannot shadow `final` binding `{var}`"),
-                        },
-                        Some(expr.span),
-                    );
-                    self.terminate(Terminator::Unreachable);
+                if !self.check_local_decl(var, expr.span) {
                     return Ok(None);
                 }
                 let dom_val = match domain {
@@ -3097,40 +3115,66 @@ impl<'a> Lowerer<'a> {
             }
 
             ExprKind::Continue { label } => {
-                let Some((continue_bb, carried_vars, target_stab_depth)) =
-                    self.targets.iter().rev().find_map(|t| match (t, label) {
-                        (
-                            ControlTarget::Loop {
-                                label: tl,
-                                continue_bb,
-                                carried_vars,
-                                stability_depth,
-                                ..
-                            },
-                            Some(l),
-                        ) if tl.as_deref() == Some(l.as_str()) => {
-                            Some((*continue_bb, carried_vars.clone(), *stability_depth))
-                        }
-                        (
-                            ControlTarget::Loop {
-                                continue_bb,
-                                carried_vars,
-                                stability_depth,
-                                ..
-                            },
-                            None,
-                        ) => Some((*continue_bb, carried_vars.clone(), *stability_depth)),
-                        _ => None,
-                    })
-                else {
-                    self.emit_void(
-                        Op::TrapError {
-                            message: "`continue` target not found".to_string(),
+                enum ContinueLookup {
+                    Loop(BlockId, Vec<(usize, String)>, usize),
+                    DoBlock,
+                }
+                let lookup = self.targets.iter().rev().find_map(|t| match (t, label) {
+                    (
+                        ControlTarget::Loop {
+                            label: tl,
+                            continue_bb,
+                            carried_vars,
+                            stability_depth,
+                            ..
                         },
-                        Some(expr.span),
-                    );
-                    self.terminate(Terminator::Unreachable);
-                    return Ok(None);
+                        Some(l),
+                    ) if tl.as_deref() == Some(l.as_str()) => Some(ContinueLookup::Loop(
+                        *continue_bb,
+                        carried_vars.clone(),
+                        *stability_depth,
+                    )),
+                    (
+                        ControlTarget::DoBlock { label: tl, .. },
+                        Some(l),
+                    ) if tl.as_deref() == Some(l.as_str()) => Some(ContinueLookup::DoBlock),
+                    (
+                        ControlTarget::Loop {
+                            continue_bb,
+                            carried_vars,
+                            stability_depth,
+                            ..
+                        },
+                        None,
+                    ) => Some(ContinueLookup::Loop(
+                        *continue_bb,
+                        carried_vars.clone(),
+                        *stability_depth,
+                    )),
+                    _ => None,
+                });
+                let (continue_bb, carried_vars, target_stab_depth) = match lookup {
+                    Some(ContinueLookup::Loop(bb, cv, sd)) => (bb, cv, sd),
+                    Some(ContinueLookup::DoBlock) => {
+                        self.emit_void(
+                            Op::TrapError {
+                                message: "`continue` cannot target a `do` block".to_string(),
+                            },
+                            Some(expr.span),
+                        );
+                        self.terminate(Terminator::Unreachable);
+                        return Ok(None);
+                    }
+                    None => {
+                        self.emit_void(
+                            Op::TrapError {
+                                message: "`continue` target not found".to_string(),
+                            },
+                            Some(expr.span),
+                        );
+                        self.terminate(Terminator::Unreachable);
+                        return Ok(None);
+                    }
                 };
                 if self.stability_depth > target_stab_depth {
                     self.emit_stability_merges(

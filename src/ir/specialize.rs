@@ -42,13 +42,24 @@ pub fn get_or_specialize(
         .map(|(_, iid)| *iid)
         .collect();
     if !active_for_template.is_empty() {
-        for active_id in active_for_template {
+        for &active_id in &active_for_template {
             let active_key = store.instance(active_id).key.clone();
             if key_subsumes(eval, &active_key, &key) {
                 return active_id;
             }
         }
-        let widened = widen_key(store, eval, &key, true);
+        // Only widen singleton captures when recursive calls actually vary captures;
+        // preserving identical singleton captures allows DirectCall devirtualization.
+        let captures_differ = active_for_template.iter().any(|&active_id| {
+            let ak = &store.instance(active_id).key;
+            ak.capture_constraints.len() != key.capture_constraints.len()
+                || ak
+                    .capture_constraints
+                    .iter()
+                    .zip(&key.capture_constraints)
+                    .any(|(a, b)| !crate::model::same(a, b))
+        });
+        let widened = widen_key(store, eval, &key, captures_differ);
         if let Some(existing) = find_exact_match(store, &widened) {
             return existing;
         }

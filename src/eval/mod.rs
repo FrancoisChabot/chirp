@@ -60,7 +60,7 @@ pub struct Evaluator {
     pub next_module_id: u32,
     pub(crate) modules: modules::Modules,
 
-    /// Cached struct-definition returned by `_mint_finite(n)` (`{ nature: _nature, values: _list }`).
+    /// Cached struct-definition returned by `_mint_finite(n)` (`{ nature: _nature, values: _seq }`).
     pub mint_finite_result_def: Option<Rc<StructDef>>,
     /// Active recursion guard for set belonging / belongs_range (paradox protection).
     pub belongs_depth: usize,
@@ -641,7 +641,7 @@ impl Evaluator {
         shape_val: Value,
         defaults_val: Value,
         order_val: Option<Value>,
-        origin: Option<OriginId>,
+        origin: OriginId,
         span: Option<Span>,
     ) -> Result<Rc<StructDef>, Signal> {
         let Value::Shape(shape) = shape_val else {
@@ -682,18 +682,6 @@ impl Evaluator {
             }
             stab?;
         }
-        let origin = match origin {
-            Some(oid) => oid,
-            None => {
-                if self.pure_eval_depth > 0 {
-                    return Err(self.trap_error(
-                        "cannot mint a fresh origin during pure `mutual` Phase 1 formation",
-                        span,
-                    ));
-                }
-                self.mint_origin(span)
-            }
-        };
         let param_order = match order_val {
             Some(ov) => call::parse_and_validate_param_order(
                 self,
@@ -715,7 +703,7 @@ impl Evaluator {
     pub fn make_enum(
         &mut self,
         symbols_val: Value,
-        origin: Option<OriginId>,
+        origin: OriginId,
         span: Option<Span>,
     ) -> Result<Rc<EnumDef>, Signal> {
         sets::require_set(self, &symbols_val, span)?;
@@ -759,18 +747,6 @@ impl Evaluator {
         let stab = self.stability.finish_strict(span);
         let symbols = enum_res?;
         stab?;
-        let origin = match origin {
-            Some(oid) => oid,
-            None => {
-                if self.pure_eval_depth > 0 {
-                    return Err(self.trap_error(
-                        "cannot mint a fresh origin during pure `mutual` Phase 1 formation",
-                        span,
-                    ));
-                }
-                self.mint_origin(span)
-            }
-        };
         Ok(Rc::new(EnumDef { origin, symbols }))
     }
 

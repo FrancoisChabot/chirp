@@ -8,7 +8,7 @@ Introduce a conservative memory and pointer model in which memory reads, writes,
 
 Chirp's core execution model keeps *bindings* non-aliasable and *values* immutable ([Bindings and constraints](../../spec/02_exec_model.md#bindings-and-constraints)). That keeps high-level Chirp simple and sound, but several planned capabilities need direct access to linear memory:
 
-- **C FFI Phase 2 (`abi: "c"`)**: Passing and receiving raw pointers, opaque handles, out-parameters, and C buffers ([FFI proposal](../v0.2/ffi.md#phase-2-sketch-normalized-c-abi-abi-c-and-chirp-bindgen)).
+- **C FFI Phase 2 (`abi: "c"`)**: Passing and receiving raw pointers, opaque handles, out-parameters, and C buffers ([FFI proposal](../v0.2/ffi.md#phase-2-normalized-c-abi-abi-c-and-chirp-bindgen)).
 - **Systems and I/O buffers**: Reading and writing fixed-width binary formats, OS syscalls, and memory-mapped regions without copying through high-level abstractions on every byte.
 - **Custom allocators and low-level data structures**: Building arenas, slabs, and zero-copy spans in Chirp itself.
 

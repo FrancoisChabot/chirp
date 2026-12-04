@@ -27,14 +27,6 @@ impl CodePoint {
     pub fn as_char(self) -> Option<char> {
         char::from_u32(self.0)
     }
-
-    pub fn next(self) -> Option<Self> {
-        if self.0 < Self::MAX {
-            Some(Self(self.0 + 1))
-        } else {
-            None
-        }
-    }
 }
 
 impl fmt::Display for CodePoint {

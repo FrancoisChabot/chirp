@@ -50,8 +50,6 @@ pub enum NativeId {
     ComputeIsTerminating,
     ComputeIsPredicate,
     ComputeIsRangeProducer,
-    ComputePredicates,
-    ComputeRangeProducers,
     ComputeLambdaParamSpace,
     ComputeLambdaParamDefaults,
     ComputeLambdaParamOrder,
@@ -201,8 +199,6 @@ impl NativeId {
             | NativeId::ComputeIsTerminating
             | NativeId::ComputeIsPredicate
             | NativeId::ComputeIsRangeProducer
-            | NativeId::ComputePredicates
-            | NativeId::ComputeRangeProducers
             | NativeId::ComputeLambdaParamSpace
             | NativeId::ComputeLambdaParamDefaults
             | NativeId::ComputeLambdaParamOrder
@@ -352,8 +348,6 @@ impl NativeId {
             NativeId::ComputeIsTerminating => "_is_terminating",
             NativeId::ComputeIsPredicate => "compute.is_predicate",
             NativeId::ComputeIsRangeProducer => "compute.is_range_producer",
-            NativeId::ComputePredicates => "compute.predicates",
-            NativeId::ComputeRangeProducers => "compute.range_producers",
             NativeId::ComputeLambdaParamSpace => "compute.lambda_param_space",
             NativeId::ComputeLambdaParamDefaults => "compute.lambda_param_defaults",
             NativeId::ComputeLambdaParamOrder => "compute.lambda_param_order",

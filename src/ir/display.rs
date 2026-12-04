@@ -75,9 +75,10 @@ fn fmt_guard(g: &GuardOp) -> String {
             obj,
             field,
             allow_trait,
+            allow_enum,
         } => {
             format!(
-                "guard_has_field({}, .{field}, allow_trait={allow_trait})",
+                "guard_has_field({}, .{field}, allow_trait={allow_trait}, allow_enum={allow_enum})",
                 fmt_val(*obj)
             )
         }
@@ -286,25 +287,37 @@ fn fmt_op(op: &Op) -> String {
             callee,
             unnamed,
             named,
-            ..
+            belongs_range_receiver,
+            pure_eval,
         } => {
             let mut parts: Vec<String> = unnamed.iter().map(|v| fmt_val(*v)).collect();
             for (k, v) in named {
                 parts.push(format!("{k}={}", fmt_val(*v)));
             }
-            format!("dyn_call {}({})", fmt_val(*callee), parts.join(", "))
+            let mut suffix = String::new();
+            if let Some(recv) = belongs_range_receiver {
+                suffix.push_str(&format!(" [belongs_range={}]", fmt_val(*recv)));
+            }
+            if *pure_eval {
+                suffix.push_str(" [pure]");
+            }
+            format!("dyn_call {}({}){suffix}", fmt_val(*callee), parts.join(", "))
         }
         Op::SpreadCall {
             callee,
             base,
             overrides,
-            ..
+            belongs_range_receiver,
         } => {
             let mut parts = vec![format!("...{}", fmt_val(*base))];
             for (k, v) in overrides {
                 parts.push(format!("{k}={}", fmt_val(*v)));
             }
-            format!("spread_call {}({})", fmt_val(*callee), parts.join(", "))
+            let suffix = match belongs_range_receiver {
+                Some(recv) => format!(" [belongs_range={}]", fmt_val(*recv)),
+                None => String::new(),
+            };
+            format!("spread_call {}({}){suffix}", fmt_val(*callee), parts.join(", "))
         }
         Op::EnumStart { source, check_set } => {
             format!("enum_start({}, check_set={check_set})", fmt_val(*source))

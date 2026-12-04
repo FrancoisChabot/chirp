@@ -19,7 +19,7 @@ pub enum StaticViolationKind {
     ProvableTrapError(String),
     /// A reachable `DynamicCall` could not be statically resolved and verified.
     UnresolvedDynamicCall,
-    /// A reachable `TraitDispatch` could not be statically resolved and verified.
+    /// A reachable protocol/trait operation could not be statically resolved and verified.
     UnresolvedTraitDispatch,
 }
 
@@ -219,7 +219,8 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
 
         for bb_id in rpo {
             let bb = &inst.blocks[bb_id.0 as usize];
-            for instruction in &bb.insts {
+            for (inst_idx, instruction) in bb.insts.iter().enumerate() {
+                let flow_ok = inst.flow_verified_insts.contains(&(bb_id, inst_idx));
                 match &instruction.op {
                     Op::Guard(g) if g.can_raise_error() => {
                         violations.push(StaticViolation {
@@ -275,18 +276,19 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                             | crate::syntax::ast::BinaryOp::Ge,
                         left,
                         right,
-                    } if !matches!(
-                        (
-                            crate::ir::refine::single_nature_of(inst.constraint_of(*left)),
-                            crate::ir::refine::single_nature_of(inst.constraint_of(*right)),
-                        ),
-                        (Some(crate::model::Nature::Int), Some(crate::model::Nature::Int))
-                            | (Some(crate::model::Nature::Char), Some(crate::model::Nature::Char))
-                            | (
-                                Some(crate::model::Nature::String),
-                                Some(crate::model::Nature::String)
-                            )
-                    ) =>
+                    } if !flow_ok
+                        && !matches!(
+                            (
+                                crate::ir::refine::single_nature_of(inst.constraint_of(*left)),
+                                crate::ir::refine::single_nature_of(inst.constraint_of(*right)),
+                            ),
+                            (Some(crate::model::Nature::Int), Some(crate::model::Nature::Int))
+                                | (Some(crate::model::Nature::Char), Some(crate::model::Nature::Char))
+                                | (
+                                    Some(crate::model::Nature::String),
+                                    Some(crate::model::Nature::String)
+                                )
+                        ) =>
                     {
                         violations.push(StaticViolation {
                             instance: iid,
@@ -299,7 +301,7 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                         op: crate::syntax::ast::BinaryOp::In | crate::syntax::ast::BinaryOp::NotIn,
                         right,
                         ..
-                    } if !is_pure_builtin_set_val(inst.constraint_of(*right)) => {
+                    } if !flow_ok && !is_pure_builtin_set_val(inst.constraint_of(*right)) => {
                         violations.push(StaticViolation {
                             instance: iid,
                             instance_name: inst.name.clone(),
@@ -359,10 +361,11 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                     Op::Unary {
                         op: crate::syntax::ast::UnaryOp::Neg,
                         operand,
-                    } if !matches!(
-                        crate::ir::refine::single_nature_of(inst.constraint_of(*operand)),
-                        Some(crate::model::Nature::Int)
-                    ) =>
+                    } if !flow_ok
+                        && !matches!(
+                            crate::ir::refine::single_nature_of(inst.constraint_of(*operand)),
+                            Some(crate::model::Nature::Int)
+                        ) =>
                     {
                         violations.push(StaticViolation {
                             instance: iid,
@@ -374,8 +377,8 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                     Op::UpdateRecord { base, overrides } => {
                         let mut seen = HashSet::with_capacity(overrides.len());
                         let has_dup = overrides.iter().any(|(k, _)| !seen.insert(k.as_str()));
-                        let is_valid_base =
-                            is_record_or_struct_constraint(inst.constraint_of(*base));
+                        let is_valid_base = flow_ok
+                            || is_record_or_struct_constraint(inst.constraint_of(*base));
                         if has_dup {
                             violations.push(StaticViolation {
                                 instance: iid,
@@ -395,16 +398,25 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                         }
                     }
                     Op::SetField { base, .. }
-                        if !matches!(
-                            crate::ir::refine::single_nature_of(inst.constraint_of(*base)),
-                            Some(crate::model::Nature::Record)
-                        ) =>
+                        if !flow_ok
+                            && !matches!(
+                                crate::ir::refine::single_nature_of(inst.constraint_of(*base)),
+                                Some(crate::model::Nature::Record)
+                            ) =>
                     {
                         violations.push(StaticViolation {
                             instance: iid,
                             instance_name: inst.name.clone(),
                             span: instruction.span,
                             kind: StaticViolationKind::UndischargedGuard("SetField"),
+                        });
+                    }
+                    Op::NativeCall { id, .. } if !is_error_free_native(*id) => {
+                        violations.push(StaticViolation {
+                            instance: iid,
+                            instance_name: inst.name.clone(),
+                            span: instruction.span,
+                            kind: StaticViolationKind::UndischargedGuard(id.name()),
                         });
                     }
                     Op::DefineGlobal { .. }
@@ -436,7 +448,7 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
     }
 }
 
-fn is_pure_builtin_set_val(constraint: &Value) -> bool {
+pub(crate) fn is_pure_builtin_set_val(constraint: &Value) -> bool {
     let Some(set_val) = crate::ir::refine::as_singleton(constraint) else {
         return false;
     };
@@ -448,9 +460,12 @@ fn is_pure_builtin_set_value(v: &Value) -> bool {
         Value::Nature(_)
         | Value::UniversalSet
         | Value::EnumeratedSet(_)
-        | Value::RangeSet(_)
         | Value::LabelSet(_)
         | Value::Trait(_) => true,
+        Value::RangeSet(rs) => matches!(
+            rs.bound_nature(),
+            crate::model::Nature::Int | crate::model::Nature::Char | crate::model::Nature::String
+        ),
         Value::SeqOfSet(ss) => is_pure_builtin_set_value(&ss.0),
         Value::TupleShape(ts) => ts.0.iter().all(is_pure_builtin_set_value),
         Value::Shape(sh) => {
@@ -467,10 +482,11 @@ fn is_pure_builtin_set_value(v: &Value) -> bool {
     }
 }
 
-fn is_record_or_struct_constraint(set: &Value) -> bool {
+pub(crate) fn is_record_or_struct_constraint(set: &Value) -> bool {
     match set {
         Value::Nature(crate::model::Nature::Record | crate::model::Nature::Struct(_))
         | Value::Shape(_) => true,
+        Value::PredicateSet(ps) => is_record_or_struct_constraint(ps.domain()),
         Value::EnumeratedSet(es) => {
             !es.0.is_empty()
                 && es
@@ -489,4 +505,65 @@ fn is_record_or_struct_constraint(set: &Value) -> bool {
         },
         _ => false,
     }
+}
+
+/// Returns true iff the native intrinsic is guaranteed not to raise a Chirp **error**
+/// (and not to mutate a frozen trait registry) once its parameter constraints are satisfied.
+fn is_error_free_native(id: crate::model::NativeId) -> bool {
+    use crate::model::NativeId;
+    matches!(
+        id,
+        NativeId::ValuesSame
+            | NativeId::NaturesNatureOf
+            | NativeId::NaturesNatureKind
+            | NativeId::TraitsImplements
+            | NativeId::ComputeIsPure
+            | NativeId::ComputeIsTerminating
+            | NativeId::ComputeIsPredicate
+            | NativeId::ComputeIsRangeProducer
+            | NativeId::SetsIsSet
+            | NativeId::MathIntLe
+            | NativeId::MathCharLe
+            | NativeId::MathStringLe
+            | NativeId::MathIntAdd
+            | NativeId::MathIntSub
+            | NativeId::MathIntMul
+            | NativeId::MathIntNeg
+            | NativeId::StrLen
+            | NativeId::StrCanIndex
+            | NativeId::StrConcat
+            | NativeId::StrFromChars
+            | NativeId::StrDisplay
+            | NativeId::SeqCanIndex
+            | NativeId::SeqLen
+            | NativeId::SeqOf
+            | NativeId::SeqPush
+            | NativeId::SeqConcat
+            | NativeId::UnicodeIsXidStart
+            | NativeId::UnicodeIsXidContinue
+            | NativeId::UnicodeIsWhitespace
+            | NativeId::UnicodeIsAlphabetic
+            | NativeId::UnicodeIsNumeric
+            | NativeId::UnicodeIsLowercase
+            | NativeId::UnicodeIsUppercase
+            | NativeId::UnicodeIsControl
+            | NativeId::CharCodePoint
+            | NativeId::CharFromCodePoint
+            | NativeId::LabelsName
+            | NativeId::RecordsLabels
+            | NativeId::RecordsHas
+            | NativeId::RecordsWith
+            | NativeId::ShapesFields
+            | NativeId::ParamsStripDefaults
+            | NativeId::TraitCanIndex
+            | NativeId::IoPrint
+            | NativeId::IoWrite
+            | NativeId::IoEprint
+            | NativeId::IoEwrite
+            | NativeId::IoInput
+            | NativeId::IoReadStdin
+            | NativeId::SysArgs
+            | NativeId::SysExit
+            | NativeId::SysProgramFile
+    )
 }

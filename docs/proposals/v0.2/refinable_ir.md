@@ -28,14 +28,14 @@ In Chirp, polymorphism is expressed through first-class *sets*, `_nature` parame
 
 To support this intrinsically without prematurely building complex heuristics, the IR separates **canonical lowering** from **materialization**:
 
-- **Template (`TemplateId`)**: Lowered *once* per syntactic lambda or module body (a module body is simply a zero-parameter template that runs once on load, so no AST execution walker needs to remain).
+- **Template (`TemplateId`)**: Lowered *once* per syntactic lambda (and per top-level module statement as a zero-parameter template that runs once on load, so no AST execution walker needs to remain).
   - Immutable and unspecialized.
   - Explicit CFG/SSA with dense parameter slots, capture slots, and local slots.
   - All surface sugar desugared: `|>` pipes, compound assignment (`+=`, etc.), path assignment (`a.b[i] = v`), labeled `break`/`continue`/`return`, and `match` arm dispatch.
   - Every potential **error** represented as an explicit guard instruction.
   - No concrete capture *values* or call-site *constraints* baked in.
 - **Materialization (`InstanceId`)**: A mutable/refinable IR body cloned from a `TemplateId` under a `SpecializationKey`:
-  - `SpecializationKey` captures the assumed entry state: `(capture_constraints, arg_constraints, registry_mode)`.
+  - `SpecializationKey` captures the assumed entry state: `(capture_constraints, arg_constraints, registry_mode)` (where `FrozenSnapshot` also tracks `env_revision` alongside the trait registry revision).
   - Each `InstanceId` owns its own refined CFG/SSA, per-value inferred *constraints*, and a compact summary (refined result *constraint*, *purity*, termination, and whether any fallible guards remain).
 
 Initially, Dynamic Chirp can materialize a single default `InstanceId` per `TemplateId` (using declared parameter *constraints* / `_any`). Adding per-call-site specialization later requires zero changes to the template IR.
@@ -102,9 +102,8 @@ The IR separates **live open-registry refinement** from **snapshot-frozen compil
 A call instruction starts in its general form and progressively specializes during refinement:
 
 ```text
-DynamicCall / TraitDispatch
-    ──(callee/receiver narrowed)──▶ DirectCall(TemplateId, ...)
-    ──(lookup/materialize key)────▶ DirectCall(InstanceId)
+DynamicCall (including value-dispatched trait calls)
+    ──(callee/receiver narrowed)──▶ DirectCall(InstanceId) / NativeCall
     ──(small / trivial callee)────▶ Inlined CFG
 ```
 
@@ -115,7 +114,7 @@ Each `DirectCall(InstanceId)` reads the callee instance's summary (refined resul
 To prevent unbounded specialization (e.g., calling a function with `{0}`, `{1}`, `{2}`, or recursive calls with shifting ranges), materialization lookup supports a reconciliation layer:
 
 - **Exact & subsumption reuse**: Given a call site with argument *constraints* `C_call`, if an existing `InstanceId` for the same `TemplateId` has `C_call ⊆ C_existing` (and its result summary is sufficient for the caller, or passes Static Chirp's proof), reuse that `InstanceId` directly.
-- **Widening & merging**: When a `TemplateId` exceeds a heuristic materialization budget (or recurses with non-identical keys), widen the `SpecializationKey` (for example, collapsing singleton literals to their intrinsic *natures* or declared parameter *constraints*, or joining integer ranges), materialize the widened `InstanceId`, and redirect subsumed `DirectCall` sites to it.
+- **Widening & merging**: When a `TemplateId` exceeds a heuristic materialization budget (or recurses with non-identical keys), widen the `SpecializationKey` (for example, collapsing singleton literals to their intrinsic *natures* or declared parameter *constraints*, or joining integer ranges), materialize or reuse the widened `InstanceId` for new calls (with retroactive redirection of existing `DirectCall` sites as a future enhancement).
 - **Recursive groups (`mutual`) and self-recursion**: Track active `(TemplateId, SpecializationKey)` pairs on a specialization stack. Re-entering an active template widens the key or applies the inductive assumption from [Establishing facts for recursive definitions](../../spec/02_exec_model.md#establishing-facts-for-recursive-definitions), preventing infinite specialization loops.
 
 ## Phased Migration Plan
@@ -139,7 +138,7 @@ To prevent unbounded specialization (e.g., calling a function with `{0}`, `{1}`,
 
 ### Phase 4 — Freeze boundary, Static Chirp checker, and compiled backend [Partially Landed]
 
-- Implemented snapshot-frozen Static Chirp checking (`compile_snapshot` / `verify_reachable_instances`) over reachable post-freeze `InstanceId`s in `src/ir/check.rs` ([05_static_analysis.md](../../spec/05_static_analysis.md)).
+- Implemented live open-mode refinement (`refine_open`) and snapshot-frozen Static Chirp checking (`compile_snapshot` / `verify_reachable_instances`) over reachable post-freeze `InstanceId`s in `src/ir/check.rs` ([05_static_analysis.md](../../spec/05_static_analysis.md)).
 - Remaining: user-facing `compile`/`refine` API surface, unboxed representations (fixed-width integers, compact `str.Iter`, fixed-layout structs), and native JIT/AOT lowering ([06_compiled_runtime.md](../../spec/06_compiled_runtime.md)).
 
 ## Open Questions and Prerequisites

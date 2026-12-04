@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use crate::diag::Span;
@@ -126,11 +126,13 @@ pub enum GuardOp {
     RequireBool { val: ValId },
     /// Ensures normal completion supplies a value in a value context.
     Value { val: ValId },
-    /// Checks `obj` has field/member/symbol `field` (or is a trait when `allow_trait`).
+    /// Checks `obj` has field/member/symbol `field` (or is a trait when `allow_trait`,
+    /// or an enum nature when `allow_enum`).
     HasField {
         obj: ValId,
         field: String,
         allow_trait: bool,
+        allow_enum: bool,
     },
     /// Protocol precondition for `*val` (`_Dereferenceable.can_deref`).
     CanDeref { val: ValId },
@@ -350,6 +352,7 @@ pub enum Op {
         unnamed: Vec<ValId>,
         named: Vec<(String, ValId)>,
         belongs_range_receiver: Option<ValId>,
+        pure_eval: bool,
     },
     /// Spread call `callee(...base, k=v, ...)`.
     SpreadCall {
@@ -514,6 +517,8 @@ pub struct Instance {
     pub next_val: u32,
     /// Per-`ValId` inferred constraint (indexed by `ValId.0`).
     pub val_constraints: Vec<Value>,
+    /// Instructions verified safe by flow-sensitive refinement on the final converged CFG.
+    pub flow_verified_insts: HashSet<(BlockId, usize)>,
     pub summary: InstanceSummary,
     pub refine_stats: RefineStats,
     pub refined: bool,
@@ -533,6 +538,7 @@ impl Instance {
             blocks: template.blocks.clone(),
             next_val: template.next_val,
             val_constraints,
+            flow_verified_insts: HashSet::new(),
             summary: InstanceSummary::default(),
             refine_stats: RefineStats::default(),
             refined: false,

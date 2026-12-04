@@ -921,13 +921,21 @@ impl<'a> IrVm<'a> {
                         unnamed,
                         named,
                         belongs_range_receiver,
+                        pure_eval,
                     } => {
                         self.stats.dynamic_calls += 1;
                         let callee_val = regs[callee.0 as usize].clone();
                         let call_args =
                             self.build_resolved_args(&regs, unnamed, named, span)?;
                         let br_args = belongs_range_receiver.map(|_| call_args.clone());
-                        let comp = self.exec_dynamic_call(&callee_val, call_args, span)?;
+                        if *pure_eval {
+                            self.eval.pure_eval_depth += 1;
+                        }
+                        let comp_res = self.exec_dynamic_call(&callee_val, call_args, span);
+                        if *pure_eval {
+                            self.eval.pure_eval_depth -= 1;
+                        }
+                        let comp = comp_res?;
                         if let (Some(recv_id), Some(br_args)) = (belongs_range_receiver, br_args) {
                             let recv_val = regs[recv_id.0 as usize].clone();
                             self.verify_belongs_range_call(&recv_val, &br_args, &comp, span)?;
@@ -1234,6 +1242,12 @@ impl<'a> IrVm<'a> {
                     for a in args {
                         edge_vals.push((regs[a.0 as usize].clone(), is_no_value[a.0 as usize]));
                     }
+                    debug_assert_eq!(
+                        target_bb.params.len(),
+                        edge_vals.len(),
+                        "Jump edge-arg arity mismatch targeting bb{}",
+                        target.0
+                    );
                     for (p, (v, nv)) in target_bb.params.iter().zip(edge_vals.drain(..)) {
                         regs[p.val.0 as usize] = v;
                         is_no_value[p.val.0 as usize] = nv;
@@ -1271,6 +1285,12 @@ impl<'a> IrVm<'a> {
                     for a in args {
                         edge_vals.push((regs[a.0 as usize].clone(), is_no_value[a.0 as usize]));
                     }
+                    debug_assert_eq!(
+                        target_bb.params.len(),
+                        edge_vals.len(),
+                        "Jump edge-arg arity mismatch targeting bb{}",
+                        target.0
+                    );
                     for (p, (v, nv)) in target_bb.params.iter().zip(edge_vals.drain(..)) {
                         regs[p.val.0 as usize] = v;
                         is_no_value[p.val.0 as usize] = nv;
@@ -1569,12 +1589,17 @@ impl<'a> IrVm<'a> {
                 obj,
                 field,
                 allow_trait,
+                allow_enum,
             } => {
                 let o = &regs[obj.0 as usize];
                 match o {
                     Value::Record(r) if r.0.contains_key(field) => Ok(()),
                     Value::StructValue(sv) if sv.members.contains_key(field) => Ok(()),
-                    Value::Nature(Nature::Enum(edef)) if edef.symbols.contains(field) => Ok(()),
+                    Value::Nature(Nature::Enum(edef))
+                        if *allow_enum && edef.symbols.contains(field) =>
+                    {
+                        Ok(())
+                    }
                     Value::Trait(_) if *allow_trait => Ok(()),
                     _ => Err(self.eval.trap_error(
                         format!("value of nature {} has no field `{field}`", o.nature()),

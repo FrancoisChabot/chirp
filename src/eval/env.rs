@@ -142,6 +142,16 @@ impl Env {
         self.globals.get(name)
     }
 
+    /// Looks up a module-root or global binding, ignoring any inner block scopes.
+    pub fn get_module_or_global(&self, name: &str) -> Option<&Binding> {
+        if let Some(root) = self.frames.last().and_then(|frame| frame.first()) {
+            if let Some(b) = root.bindings.get(name) {
+                return Some(b);
+            }
+        }
+        self.globals.get(name)
+    }
+
     /// Checks whether `name` is currently `final` in the active frame or globals.
     fn is_final_in_scope(&self, name: &str) -> bool {
         self.frames.last().is_some_and(|frame| {

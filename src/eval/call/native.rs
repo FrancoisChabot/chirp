@@ -707,7 +707,7 @@ pub(super) fn invoke_native(
             let order_val = rec.0.get("order").cloned();
             let origin_val = rec.0.get("origin").unwrap();
             let origin = eval.resolve_origin_arg(origin_val, "_make_struct", span)?;
-            let def = eval.make_struct(shape, defaults, order_val, Some(origin), span)?;
+            let def = eval.make_struct(shape, defaults, order_val, origin, span)?;
             Ok(Completion::Value(Value::Nature(Nature::Struct(def))))
         }
 
@@ -715,7 +715,7 @@ pub(super) fn invoke_native(
             let symbols = rec.0.get("symbols").unwrap().clone();
             let origin_val = rec.0.get("origin").unwrap();
             let origin = eval.resolve_origin_arg(origin_val, "_make_enum", span)?;
-            let def = eval.make_enum(symbols, Some(origin), span)?;
+            let def = eval.make_enum(symbols, origin, span)?;
             Ok(Completion::Value(Value::Nature(Nature::Enum(def))))
         }
 
@@ -1206,16 +1206,6 @@ pub(super) fn invoke_native(
         }
         NativeId::BuiltinSetBelongsRange => {
             crate::boot::intrinsics::exec_builtin_set_belongs_range(eval, rec, span)
-        }
-        NativeId::ComputePredicates | NativeId::ComputeRangeProducers => {
-            let _ = same_nature;
-            Err(eval.trap_error(
-                format!(
-                    "native intrinsic `{}` is a set value, not a callable",
-                    id.name()
-                ),
-                span,
-            ))
         }
     }
 }

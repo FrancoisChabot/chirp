@@ -2766,3 +2766,259 @@ fn premerge_open_registry_barrier_and_negative_subsumption_and_top_level_immut()
         err
     );
 }
+
+#[test]
+fn audit_fix_native_call_checking_and_custom_range_deref_sets() {
+    // 1. compile_snapshot must reject fallible Op::NativeCall (e.g. _seq_slice, _record_get)
+    // and accept guaranteed-total natives (e.g. _seq_len).
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<native-check>",
+            r#"
+            let bad_slice(pos xs: _seq): _seq => _seq_slice(xs, start=5, end=2);
+            let bad_rec_get(pos r: _record): _any => _record_get(r, .missing);
+            let good_len(pos xs: _seq): int => _seq_len(xs);
+            "#,
+        )
+        .expect("stage");
+    let mut store = IrStore::new();
+    let bad_slice = engine.evaluator.env.get("bad_slice").unwrap().value.clone();
+    let r1 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "bad_slice",
+        &bad_slice,
+        None,
+    )
+    .expect("compile bad_slice");
+    assert!(
+        !r1.is_error_free(),
+        "_seq_slice can raise an error and must not be reported error-free"
+    );
+
+    let bad_rec_get = engine.evaluator.env.get("bad_rec_get").unwrap().value.clone();
+    let r2 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "bad_rec_get",
+        &bad_rec_get,
+        None,
+    )
+    .expect("compile bad_rec_get");
+    assert!(
+        !r2.is_error_free(),
+        "_record_get can raise an error and must not be reported error-free"
+    );
+
+    let good_len = engine.evaluator.env.get("good_len").unwrap().value.clone();
+    let r3 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "good_len",
+        &good_len,
+        None,
+    )
+    .expect("compile good_len");
+    assert!(
+        r3.is_error_free(),
+        "_seq_len on _seq should be error-free: {:?}",
+        r3.violations
+    );
+
+    // 2. Custom _Orderable RangeSet and custom _Dereferenceable DerefSet must NOT be
+    // constant-folded as pure built-in sets or accepted as error-free in compile_snapshot.
+    let mut engine2 = make_engine();
+    engine2
+        .eval_source(
+            "<custom-sets>",
+            r#"
+            let Box = struct { pos v: int };
+            impl _Orderable for Box {
+                le(pos left: Box, pos right: Box): bool => left.v <= right.v,
+            }
+            impl _Dereferenceable for Box {
+                can_deref(pos self: Box): bool => true,
+                deref(pos self: Box): int => self.v,
+            }
+            let r = Box(1)..=Box(5);
+            let check_range(pos b: Box): bool => b ∈ r;
+            let check_deref(pos b: Box): bool => b ∈ @int;
+            "#,
+        )
+        .expect("stage custom sets");
+    let mut store2 = IrStore::new();
+    let check_range = engine2.evaluator.env.get("check_range").unwrap().value.clone();
+    let rr = chirp::ir::compile_snapshot(
+        &mut store2,
+        &mut engine2.evaluator,
+        "check_range",
+        &check_range,
+        None,
+    )
+    .expect("compile check_range");
+    assert!(
+        !rr.is_error_free(),
+        "custom _Orderable RangeSet membership invokes user le and must not be marked error-free"
+    );
+    let check_deref = engine2.evaluator.env.get("check_deref").unwrap().value.clone();
+    let rd = chirp::ir::compile_snapshot(
+        &mut store2,
+        &mut engine2.evaluator,
+        "check_deref",
+        &check_deref,
+        None,
+    )
+    .expect("compile check_deref");
+    assert!(
+        !rd.is_error_free(),
+        "DerefSet membership invokes user _Dereferenceable and must not be marked error-free"
+    );
+}
+
+#[test]
+fn audit_fix_flow_sensitive_check_and_predicate_set_and_open_loop_barrier() {
+    // 1. Flow-sensitive branch narrowing + PredicateSet in compile_snapshot & summary.
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<flow-check>",
+            r#"
+            let Pos = { n: int | n > 0 };
+            let narrow_cmp(pos x: int ∪ string): bool {
+                if (x ∈ int) { x < 10 } else { false }
+            }
+            let narrow_ret(pos x: int ∪ string): int {
+                if (x ∈ int) { return x; }
+                0
+            }
+            let narrow_rec(pos x: _record ∪ int): _record {
+                if (x ∈ _record) { { ...x, a = 1 } } else { { a = 1 } }
+            }
+            let pred_cmp(pos p: Pos): bool => p < 100 && -p < 0;
+            "#,
+        )
+        .expect("stage");
+    let mut store = IrStore::new();
+    for name in ["narrow_cmp", "narrow_ret", "narrow_rec", "pred_cmp"] {
+        let f_val = engine.evaluator.env.get(name).unwrap().value.clone();
+        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, name, &f_val, None)
+            .expect("compile");
+        assert!(
+            rep.is_error_free(),
+            "{name} should be error-free, got violations: {:?}",
+            rep.violations
+        );
+    }
+
+    // 2. Open-mode loop back-edge must invalidate pre-loop open-trait negative facts
+    // when a RegistryBarrier occurs later in the loop body.
+    let mut engine2 = make_engine();
+    engine2
+        .eval_source(
+            "<open-loop-barrier>",
+            r#"
+            let T = trait(Self) { m: (pos self: Self) -> int };
+            let reg() {
+                impl T for int { m(pos self: int): int => self }
+            }
+            let f(pos x: int): int {
+                if (x ∈ ~T) {
+                    let mut i: int = 0;
+                    while (i < 2) {
+                        let y: ~T = x;
+                        reg();
+                        i += 1;
+                    }
+                }
+                0
+            }
+            "#,
+        )
+        .expect("stage open loop");
+    let f_val = engine2.evaluator.env.get("f").unwrap().value.clone();
+    let mut store2 = IrStore::new();
+    let iid = chirp::ir::refine_open(&mut store2, &mut engine2.evaluator, "f", &f_val, None)
+        .expect("refine_open");
+    let mut vm = IrVm::new(&store2, &mut engine2.evaluator);
+    let err = vm
+        .exec_instance(iid, &[], &[Value::Int(chirp::model::ChirpInt::Small(1))])
+        .expect_err("iteration 2 must trap Error after reg() implemented T for int");
+    assert!(matches!(err, chirp::eval::Signal::Trap(t) if t.kind == TrapKind::Error));
+}
+
+#[test]
+fn audit_fix_lowering_edge_cases_enum_path_assign_decls_and_continue() {
+    // 1. Path-assigning an enum nature must trap Error BEFORE evaluating RHS.
+    let mut engine2 = make_engine();
+    let err = engine2
+        .eval_source(
+            "<enum-path-assign>",
+            r#"
+            let E = enum { a };
+            let mut e: _any = E;
+            e.a = _panic("should not evaluate rhs");
+            "#,
+        )
+        .expect_err("path-assigning enum nature must trap Error before RHS panic");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // 3. Top-level final shadowing & `_`-prefix check must run BEFORE RHS evaluation,
+    // and top-level destructuring must not commit partial bindings on error.
+    let mut engine3 = make_engine();
+    let err = engine3
+        .eval_source(
+            "<top-final-before-rhs>",
+            r#"
+            let final x = 1;
+            let x = _panic("should not evaluate rhs");
+            "#,
+        )
+        .expect_err("top-level final shadowing must trap Error before RHS");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    let mut engine4 = make_engine();
+    let err = engine4
+        .eval_source(
+            "<top-destr-atomic>",
+            r#"
+            let final b = 0;
+            let { a, b } = { a = 1, b = 2 };
+            "#,
+        )
+        .expect_err("destructuring shadowing final b must trap");
+    assert_eq!(err.kind, TrapKind::Error);
+    assert!(
+        engine4.evaluator.env.get("a").is_none(),
+        "partial binding `a` must not be committed when `b` fails declaration check"
+    );
+
+    // 4. Lambda and PredicateSet `_`-prefix check must run before subexpressions.
+    let mut engine5 = make_engine();
+    let err = engine5
+        .eval_source("<lambda-underscore>", r#"let f = fn(_x: _panic("boom")) => 1;"#)
+        .expect_err("lambda param _x must trap Error before constraint panic");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    let mut engine6 = make_engine();
+    let err = engine6
+        .eval_source("<pred-underscore>", r#"let s = { _x: _panic("boom") | true };"#)
+        .expect_err("predicate set var _x must trap Error before domain panic");
+    assert_eq!(err.kind, TrapKind::Error);
+
+    // 5. `continue #a` inside shadowing `do #a` must trap instead of continuing outer `for #a`.
+    let mut engine7 = make_engine();
+    let err = engine7
+        .eval_source(
+            "<continue-shadow-do>",
+            r#"
+            for #a (i in [1, 2]) {
+                do #a {
+                    continue #a;
+                };
+            }
+            "#,
+        )
+        .expect_err("continue #a targeting shadowing do #a must trap Error");
+    assert_eq!(err.kind, TrapKind::Error);
+}

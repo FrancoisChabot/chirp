@@ -9,8 +9,8 @@ use crate::diag::{Span, StackFrame};
 use crate::eval::stability::StabilityMode;
 use crate::eval::{analysis, sets, Completion, EvalResult, Evaluator, Signal};
 use crate::model::{
-    same, same_nature, Computation, EnumValue, NativeId, Nature, RangeBound, Record,
-    ResultConstraint, Shape, StructValue, Value,
+    same, Computation, EnumValue, NativeId, Nature, RangeBound, Record, ResultConstraint, Shape,
+    StructValue, Value,
 };
 
 #[derive(Debug, Clone)]
