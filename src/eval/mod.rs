@@ -31,31 +31,9 @@ pub enum Completion {
     NoValue,
 }
 
-/// Non-local control flow or runtime trap.
-#[derive(Debug, Clone)]
-pub struct ReturnSignal {
-    pub span: Span,
-    pub value: Option<Value>,
-}
-
-#[derive(Debug, Clone)]
-pub struct BreakSignal {
-    pub span: Span,
-    pub label: Option<String>,
-    pub value: Option<Value>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ContinueSignal {
-    pub span: Span,
-    pub label: Option<String>,
-}
-
+/// Non-local runtime trap or process exit.
 #[derive(Debug, Clone)]
 pub enum Signal {
-    Return(Box<ReturnSignal>),
-    Break(Box<BreakSignal>),
-    Continue(Box<ContinueSignal>),
     Exit(u8),
     Trap(Trap),
 }
@@ -180,19 +158,6 @@ impl Evaluator {
                 }
                 t
             }
-
-            Signal::Return(r) => Trap::error("`return` used outside lambda", Some(r.span)),
-            Signal::Break(b) => match b.label {
-                None => Trap::error("`break` used outside loop", Some(b.span)),
-                Some(l) => Trap::error(format!("undefined label `#{l}` in `break`"), Some(b.span)),
-            },
-            Signal::Continue(c) => match c.label {
-                None => Trap::error("`continue` used outside loop", Some(c.span)),
-                Some(l) => Trap::error(
-                    format!("undefined label `#{l}` in `continue`"),
-                    Some(c.span),
-                ),
-            },
             Signal::Exit(code) => Trap::error(
                 format!("unexpected process exit ({code}) in non-exitable context"),
                 None,
@@ -266,23 +231,6 @@ impl Evaluator {
                 predicate: None,
             })
         };
-        let make_sig_ps = {
-            let mut m = std::collections::BTreeMap::new();
-            m.insert("input".to_string(), Value::Nature(Nature::Shape));
-            m.insert("result".to_string(), Value::Trait(set_trait.clone()));
-            Rc::new(Shape {
-                fields: m,
-                predicate: None,
-            })
-        };
-        let make_proc_sig_ps = {
-            let mut m = std::collections::BTreeMap::new();
-            m.insert("input".to_string(), Value::Nature(Nature::Shape));
-            Rc::new(Shape {
-                fields: m,
-                predicate: None,
-            })
-        };
         let natives: Vec<(&str, crate::model::NativeId, Rc<Shape>, Vec<String>)> = vec![
             (
                 "_print",
@@ -351,7 +299,6 @@ impl Evaluator {
                 vec!["v".to_string()],
             ),
         ];
-        let _ = (make_sig_ps, make_proc_sig_ps);
         let label_seq_set = Value::SeqOfSet(Rc::new(crate::model::SeqOfSet(Value::Nature(
             Nature::LabelSet,
         ))));
@@ -827,7 +774,7 @@ impl Evaluator {
         Ok(Rc::new(EnumDef { origin, symbols }))
     }
 
-    /// Evaluates a predicate-lambda expression or statement body inside a fresh frame.
+    /// Validates and constructs a trait value from a pure interface factory computation.
     pub fn make_trait(
         &mut self,
         factory: Value,
@@ -909,7 +856,6 @@ impl Evaluator {
             ));
         }
 
-        let factory_val = Value::Computation(tr.factory.clone());
         let factory_ps = tr.factory.try_param_space().ok_or_else(|| {
             self.trap_error(
                 "cannot resolve trait interface with unresolved recursive factory",
@@ -945,7 +891,6 @@ impl Evaluator {
         };
         stab_res?;
 
-        let _ = factory_val;
         match val {
             Value::Nature(Nature::Struct(def)) => {
                 self.registry.cache_interface(tr, nat, def.clone());
@@ -1086,9 +1031,4 @@ impl Evaluator {
             globals,
         }
     }
-}
-
-/// Helper for `enum` / `struct` validation in callers.
-pub fn enum_has_symbol(def: &EnumDef, sym: &str) -> bool {
-    def.symbols.contains(sym)
 }

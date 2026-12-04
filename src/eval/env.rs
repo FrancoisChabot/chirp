@@ -180,30 +180,6 @@ impl Env {
         scope.bindings.insert(name, binding);
     }
 
-    /// Looks up a mutable binding in the current frame for reassignment and returns its current constraint.
-    pub fn find_mut_constraint(&self, name: &str, span: Option<Span>) -> Result<Value, Trap> {
-        if let Some(frame) = self.frames.last() {
-            for scope in frame.iter().rev() {
-                if let Some(b) = scope.bindings.get(name) {
-                    if !b.is_mut {
-                        return Err(Trap::error(
-                            format!("cannot reassign immutable binding `{name}`"),
-                            span,
-                        ));
-                    }
-                    return Ok(b.constraint.clone());
-                }
-            }
-        }
-        if self.globals.contains_key(name) {
-            return Err(Trap::error(
-                format!("cannot reassign global binding `{name}`"),
-                span,
-            ));
-        }
-        Err(Trap::error(format!("undefined binding `{name}`"), span))
-    }
-
     pub fn update_mut_value(
         &mut self,
         name: &str,

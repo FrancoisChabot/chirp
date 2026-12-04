@@ -731,22 +731,8 @@ fn invoke_user_lambda(
         Err(err) => Err(eval.trap_error(err.message, err.span.or(span))),
     };
     eval.env.pop_frame();
-    let normalized = match res {
-        Ok(c) => Ok(c),
-        Err(Signal::Return(r)) => Ok(match r.value {
-            Some(v) => Completion::Value(v),
-            None => Completion::NoValue,
-        }),
-        Err(sig @ (Signal::Break(_) | Signal::Continue(_))) => {
-            let trap = eval.finish_trap(sig);
-            eval.call_stack.pop();
-            return Err(Signal::Trap(trap));
-        }
-
-        Err(e @ (Signal::Trap(_) | Signal::Exit(_))) => Err(e),
-    };
     let checked = (|| {
-        let completion = normalized?;
+        let completion = res?;
         let Some(declaration) = result_constraint else {
             return Ok(completion);
         };
@@ -1046,12 +1032,7 @@ fn invoke_predicate_lambda(
     };
     eval.env.pop_frame();
     eval.call_stack.pop();
-    match res {
-        Err(sig @ (Signal::Return(_) | Signal::Break(_) | Signal::Continue(_))) => {
-            Err(Signal::Trap(eval.finish_trap(sig)))
-        }
-        other => other,
-    }
+    res
 }
 
 #[inline(never)]

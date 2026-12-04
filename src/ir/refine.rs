@@ -16,7 +16,7 @@ use crate::syntax::ast::{BinaryOp, UnaryOp};
 
 /// Integer interval abstraction for range propagation & branch narrowing.
 #[derive(Debug, Clone)]
-pub(crate) enum IntInterval {
+enum IntInterval {
     Empty,
     Range {
         lo: Option<ChirpInt>,
@@ -26,7 +26,7 @@ pub(crate) enum IntInterval {
 }
 
 impl IntInterval {
-    pub(crate) fn from_set(set: &Value) -> Self {
+    fn from_set(set: &Value) -> Self {
         match set {
             Value::Nature(Nature::Int) => IntInterval::Range { lo: None, hi: None },
             Value::EnumeratedSet(es) => {
@@ -145,7 +145,7 @@ impl IntInterval {
         None
     }
 
-    pub(crate) fn intersect(&self, other: &Self) -> Self {
+    fn intersect(&self, other: &Self) -> Self {
         match (self, other) {
             (IntInterval::Empty, _) | (_, IntInterval::Empty) => IntInterval::Empty,
             (
@@ -173,7 +173,7 @@ impl IntInterval {
         }
     }
 
-    pub(crate) fn join(&self, other: &Self) -> Self {
+    fn join(&self, other: &Self) -> Self {
         match (self, other) {
             (IntInterval::Empty, x) | (x, IntInterval::Empty) => x.clone(),
             (
@@ -194,7 +194,7 @@ impl IntInterval {
         }
     }
 
-    pub(crate) fn to_set(&self) -> Value {
+    fn to_set(&self) -> Value {
         match self {
             IntInterval::Empty => empty_set(),
             IntInterval::NotInt => Value::Nature(Nature::Int),
@@ -225,7 +225,7 @@ impl IntInterval {
         }
     }
 
-    pub(crate) fn excludes_zero(&self) -> bool {
+    fn excludes_zero(&self) -> bool {
         let zero = ChirpInt::from_i64(0);
         match self {
             IntInterval::Empty => true,
@@ -237,7 +237,7 @@ impl IntInterval {
     }
 }
 
-pub(crate) fn empty_set() -> Value {
+fn empty_set() -> Value {
     Value::EnumeratedSet(Rc::new(EnumeratedSet::empty()))
 }
 
@@ -252,7 +252,7 @@ pub(crate) fn as_singleton(set: &Value) -> Option<&Value> {
     }
 }
 
-pub(crate) fn is_empty_set(set: &Value) -> bool {
+fn is_empty_set(set: &Value) -> bool {
     if set.is_empty_enumerated_set() {
         return true;
     }
@@ -1447,7 +1447,6 @@ fn try_devirtualize_call(
         Computation::UserLambda {
             origin,
             param_space,
-            param_defaults,
             param_order,
             param_names,
             captures,
@@ -1478,12 +1477,6 @@ fn try_devirtualize_call(
                 arg_by_name.insert(pname, *u);
             }
             // Require all parameters supplied (defaults could be materialized, skipped if missing).
-            if !param_names
-                .iter()
-                .all(|p| arg_by_name.contains_key(p) || param_defaults.0.contains_key(p))
-            {
-                return None;
-            }
             if param_names.iter().any(|p| !arg_by_name.contains_key(p)) {
                 return None;
             }
@@ -2112,7 +2105,7 @@ fn compute_summary(
     } else {
         let mut acc = result_ranges[0].clone();
         for r in &result_ranges[1..] {
-            acc = union_sets(eval, acc, r.clone());
+            acc = union_sets(acc, r.clone());
         }
         acc
     };
@@ -2197,7 +2190,7 @@ fn merge_envs(envs: &[AbsEnv]) -> AbsEnv {
     }
 }
 
-pub(crate) fn quick_union(a: Value, b: Value) -> Value {
+fn quick_union(a: Value, b: Value) -> Value {
     if same(&a, &b) {
         return a;
     }
@@ -2234,7 +2227,7 @@ pub(crate) fn quick_union(a: Value, b: Value) -> Value {
     Value::ComposedSet(Rc::new(ComposedSet::Union(a, b)))
 }
 
-fn union_sets(_eval: &mut Evaluator, a: Value, b: Value) -> Value {
+fn union_sets(a: Value, b: Value) -> Value {
     let quick = quick_union(a.clone(), b.clone());
     if !matches!(quick, Value::ComposedSet(_)) {
         return quick;
@@ -2242,7 +2235,7 @@ fn union_sets(_eval: &mut Evaluator, a: Value, b: Value) -> Value {
     analysis::union_ranges(a, b)
 }
 
-pub(crate) fn intersect_sets(a: &Value, b: &Value) -> Value {
+fn intersect_sets(a: &Value, b: &Value) -> Value {
     if same(a, b) {
         return a.clone();
     }
@@ -2274,7 +2267,7 @@ pub(crate) fn intersect_sets(a: &Value, b: &Value) -> Value {
     analysis::intersect_constraints(a.clone(), b.clone())
 }
 
-pub(crate) fn subtract_sets(a: &Value, b: &Value) -> Value {
+fn subtract_sets(a: &Value, b: &Value) -> Value {
     if same(a, b) || matches!(b, Value::UniversalSet) {
         return empty_set();
     }

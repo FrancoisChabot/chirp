@@ -13,7 +13,7 @@ use crate::syntax::ast::{
 };
 use crate::syntax::OriginId;
 
-/// Errors produced when lowering an AST construct that is not yet supported by the IR PoC.
+/// Errors produced when lowering an AST construct into IR.
 #[derive(Debug, Clone)]
 pub struct LowerError {
     pub message: String,
@@ -60,8 +60,6 @@ enum ControlTarget {
         continue_bb: BlockId,
         break_bb: BlockId,
         carried_vars: Vec<(usize, String)>,
-        /// Collected outgoing `break` edges: `(source_bb, carried_vals)`.
-        break_edges_present: bool,
         stability_depth: usize,
     },
     DoBlock {
@@ -1089,16 +1087,13 @@ impl<'a> Lowerer<'a> {
                 let _ = self.lower_stmt(then_branch)?;
                 self.pop_scope();
                 let then_falls_through = !self.terminated;
-                let then_mut_vals = if then_falls_through {
+                if then_falls_through {
                     let vals = self.current_vals_for(&carried_vars);
                     self.terminate(Terminator::Jump {
                         target: join_bb,
-                        args: vals.clone(),
+                        args: vals,
                     });
-                    Some(vals)
-                } else {
-                    None
-                };
+                }
 
                 // Else branch
                 self.restore_mut_vars(&snap);
@@ -1122,7 +1117,6 @@ impl<'a> Lowerer<'a> {
                     self.terminated = true;
                     return Ok(None);
                 }
-                let _ = then_mut_vals;
                 self.switch_to(join_bb);
                 for cv in &snap {
                     let pv = self.alloc_val();
@@ -1199,7 +1193,6 @@ impl<'a> Lowerer<'a> {
                         continue_bb: header_bb,
                         break_bb: exit_bb,
                         carried_vars: carried_vars.clone(),
-                        break_edges_present: false,
                         stability_depth: self.stability_depth,
                     });
                     self.switch_to(body_bb);
@@ -1430,7 +1423,6 @@ impl<'a> Lowerer<'a> {
                     continue_bb: latch_bb,
                     break_bb: exit_bb,
                     carried_vars: carried_vars.clone(),
-                    break_edges_present: false,
                     stability_depth: self.stability_depth,
                 });
                 self.switch_to(body_bb);
@@ -2136,7 +2128,7 @@ impl<'a> Lowerer<'a> {
                         Ok(Some(res))
                     }
                     _ => {
-                        let (unnamed, named) = self.lower_call_args(args, expr.span)?;
+                        let (unnamed, named) = self.lower_call_args(args)?;
                         if self.terminated {
                             return Ok(None);
                         }
@@ -2898,13 +2890,6 @@ impl<'a> Lowerer<'a> {
                             );
                         }
                         let args = self.current_vals_for(&carried_vars);
-                        if let ControlTarget::Loop {
-                            break_edges_present,
-                            ..
-                        } = &mut self.targets[target_idx]
-                        {
-                            *break_edges_present = true;
-                        }
                         self.terminate(Terminator::Jump {
                             target: break_bb,
                             args,
@@ -3269,7 +3254,6 @@ impl<'a> Lowerer<'a> {
     fn lower_call_args(
         &mut self,
         args: &CallArgs,
-        _span: Span,
     ) -> Result<LoweredCallArgs, LowerError> {
         match args {
             CallArgs::Empty => Ok((Vec::new(), Vec::new())),
