@@ -1194,6 +1194,10 @@ impl<'a> IrVm<'a> {
                     Op::Guard(guard) => {
                         self.stats.guards_executed += 1;
                         self.exec_guard(guard, &regs, &is_no_value, &mut enum_seen, span)?;
+                        if let Some(res) = instruction.result {
+                            regs[res.0 as usize] = Value::Bool(false);
+                            is_no_value[res.0 as usize] = true;
+                        }
                     }
 
                     Op::TrapError { message } => {

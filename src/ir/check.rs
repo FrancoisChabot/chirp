@@ -116,6 +116,7 @@ pub fn compile_snapshot(
 
     // Snapshot-freeze: clone the live registry, freeze the working copy, and always restore
     // the live open registry before returning!
+    let revision = eval.registry.revision();
     let saved_registry = eval.registry.clone();
     eval.registry.freeze();
 
@@ -125,7 +126,7 @@ pub fn compile_snapshot(
         tid,
         cap_constraints,
         eff_args,
-        RegistryMode::FrozenSnapshot,
+        RegistryMode::FrozenSnapshot { revision },
     );
 
     // Restore live staging registry so further staging / `impl`s remain allowed.
@@ -168,7 +169,19 @@ fn prepare_entry(
     let tid = Lowerer::lower_user_lambda(store, name, &resolved)?;
     let cap_constraints: Vec<Value> = captures.iter().map(|(_, v)| singleton(v.clone())).collect();
     let eff_args = match arg_constraints {
-        Some(args) => args,
+        Some(args) => {
+            if args.len() != param_names.len() {
+                return Err(LowerError::new(
+                    format!(
+                        "entry argument constraint count mismatch: expected {}, got {}",
+                        param_names.len(),
+                        args.len()
+                    ),
+                    None,
+                ));
+            }
+            args
+        }
         None => param_names
             .iter()
             .map(|p| {

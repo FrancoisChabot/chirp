@@ -9,8 +9,8 @@ use crate::ir::types::{
 use crate::ir::IrStore;
 use crate::model::set::DerefSet;
 use crate::model::{
-    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, Nature,
-    RangeKind, RangeSet, Record, Shape, TupleShape, Value,
+    same, same_nature, ChirpInt, ComposedSet, Computation, EnumeratedSet, LabelSet, NativeId,
+    Nature, RangeKind, RangeSet, Record, ResultConstraint, Shape, TupleShape, Value,
 };
 use crate::syntax::ast::{BinaryOp, UnaryOp};
 
@@ -74,12 +74,16 @@ impl IntInterval {
                 ComposedSet::Intersection(a, b) => {
                     let ia = Self::from_set(a);
                     let ib = Self::from_set(b);
-                    let ia = if matches!(ia, IntInterval::NotInt) {
+                    let ia = if matches!(ia, IntInterval::NotInt)
+                        && matches!(ib, IntInterval::Range { .. })
+                    {
                         Self::from_complement_range(a).unwrap_or(ia)
                     } else {
                         ia
                     };
-                    let ib = if matches!(ib, IntInterval::NotInt) {
+                    let ib = if matches!(ib, IntInterval::NotInt)
+                        && matches!(ia, IntInterval::Range { .. })
+                    {
                         Self::from_complement_range(b).unwrap_or(ib)
                     } else {
                         ib
@@ -279,9 +283,11 @@ pub fn refine_instance(
     let mut total_stats = RefineStats::default();
     let max_iters = 6;
 
+    let mut last_may_be_no_value = Vec::new();
     for _ in 0..max_iters {
         total_stats.iterations += 1;
-        let (changed, iter_stats) = run_single_pass(store, eval, instance_id);
+        let (changed, iter_stats, may_be_nv) = run_single_pass(store, eval, instance_id);
+        last_may_be_no_value = may_be_nv;
         total_stats.guards_eliminated += iter_stats.guards_eliminated;
         total_stats.guards_folded_to_trap += iter_stats.guards_folded_to_trap;
         total_stats.branches_pruned += iter_stats.branches_pruned;
@@ -296,7 +302,7 @@ pub fn refine_instance(
 
     // Recompute final summary on the refined instance.
     let registry_mode = store.instance(instance_id).key.registry_mode;
-    let summary = compute_summary(store, eval, instance_id, registry_mode);
+    let summary = compute_summary(store, eval, instance_id, registry_mode, &last_may_be_no_value);
     let inst = store.instance_mut(instance_id);
     inst.summary = summary;
     inst.refine_stats = total_stats.clone();
@@ -305,11 +311,17 @@ pub fn refine_instance(
     total_stats
 }
 
+#[derive(Clone)]
+struct AbsEnv {
+    vals: Vec<Value>,
+    may_be_no_value: Vec<bool>,
+}
+
 fn run_single_pass(
     store: &mut IrStore,
     eval: &mut Evaluator,
     instance_id: InstanceId,
-) -> (bool, RefineStats) {
+) -> (bool, RefineStats, Vec<bool>) {
     let mut stats = RefineStats::default();
     let mut changed = false;
 
@@ -326,6 +338,7 @@ fn run_single_pass(
     if val_constraints.len() < next_val as usize {
         val_constraints.resize(next_val as usize, Value::UniversalSet);
     }
+    let mut val_may_be_no_value = vec![false; next_val as usize];
 
     // 1. Copy propagation map (`Copy(src)` -> `src`).
     let mut copy_map: HashMap<ValId, ValId> = HashMap::new();
@@ -337,20 +350,29 @@ fn run_single_pass(
         }
     }
     if !copy_map.is_empty() {
-        let resolve = |mut v: ValId| -> ValId {
+        let try_resolve = |mut v: ValId| -> (ValId, bool) {
             let mut hops = 0;
             while let Some(&next) = copy_map.get(&v) {
-                if next == v || hops > 16 {
-                    break;
+                if next == v || hops >= 16 {
+                    return (v, false);
                 }
                 v = next;
                 hops += 1;
             }
-            v
+            (v, true)
         };
+        let resolve = |v: ValId| -> ValId { try_resolve(v).0 };
         for bb in &mut blocks {
+            for p in &mut bb.params {
+                if let Some(dc) = &mut p.declared_constraint {
+                    *dc = resolve(*dc);
+                }
+            }
             let before = bb.insts.len();
-            bb.insts.retain(|i| !matches!(i.op, Op::Copy(_)));
+            bb.insts.retain(|i| match (i.result, &i.op) {
+                (Some(res), Op::Copy(_)) => !try_resolve(res).1,
+                _ => true,
+            });
             stats.copies_propagated += before - bb.insts.len();
             for inst in &mut bb.insts {
                 remap_op_vals(&mut inst.op, &resolve);
@@ -377,14 +399,17 @@ fn run_single_pass(
     let reachable_set: HashSet<BlockId> = rpo.iter().copied().collect();
 
     // Per-block entry environments accumulated from reachable incoming edges.
-    let mut block_in_envs: HashMap<BlockId, Vec<Vec<Value>>> = HashMap::new();
-    let mut entry_env = vec![Value::UniversalSet; next_val as usize];
+    let mut block_in_envs: HashMap<BlockId, Vec<AbsEnv>> = HashMap::new();
+    let mut entry_env = AbsEnv {
+        vals: vec![Value::UniversalSet; next_val as usize],
+        may_be_no_value: vec![false; next_val as usize],
+    };
     for (p, c) in blocks[0]
         .params
         .iter()
         .zip(key.capture_constraints.iter().chain(key.arg_constraints.iter()))
     {
-        entry_env[p.val.0 as usize] = c.clone();
+        entry_env.vals[p.val.0 as usize] = c.clone();
         val_constraints[p.val.0 as usize] = c.clone();
     }
     block_in_envs.insert(BlockId(0), vec![entry_env]);
@@ -406,16 +431,20 @@ fn run_single_pass(
         if blocks[bb_id.0 as usize].is_loop_header {
             for p in &blocks[bb_id.0 as usize].params {
                 if let Some(dc_val) = p.declared_constraint {
-                    if let Some(dc_set) = as_singleton(&env[dc_val.0 as usize]).cloned() {
-                        env[p.val.0 as usize] = dc_set;
+                    if let Some(dc_set) = as_singleton(&env.vals[dc_val.0 as usize]).cloned() {
+                        env.vals[p.val.0 as usize] = dc_set;
                     } else {
-                        env[p.val.0 as usize] = Value::UniversalSet;
+                        env.vals[p.val.0 as usize] = Value::UniversalSet;
                     }
+                } else {
+                    env.vals[p.val.0 as usize] = Value::UniversalSet;
                 }
+                env.may_be_no_value[p.val.0 as usize] = false;
             }
         }
         for p in &blocks[bb_id.0 as usize].params {
-            val_constraints[p.val.0 as usize] = env[p.val.0 as usize].clone();
+            val_constraints[p.val.0 as usize] = env.vals[p.val.0 as usize].clone();
+            val_may_be_no_value[p.val.0 as usize] = env.may_be_no_value[p.val.0 as usize];
         }
 
         let old_insts = std::mem::take(&mut blocks[bb_id.0 as usize].insts);
@@ -428,7 +457,7 @@ fn run_single_pass(
             }
             match &inst.op {
                 Op::Guard(guard) => {
-                    match eval_guard(eval, guard, &env, frozen_mode) {
+                    match eval_guard(eval, guard, &env, &def_ops, frozen_mode) {
                         GuardOutcome::Eliminate => {
                             stats.guards_eliminated += 1;
                             changed = true;
@@ -448,7 +477,13 @@ fn run_single_pass(
                         }
                         GuardOutcome::Keep => {
                             // Apply post-guard narrowing facts!
-                            apply_guard_post_refinement(guard, &def_ops, &mut env, eval, frozen_mode);
+                            apply_guard_post_refinement(
+                                guard,
+                                &def_ops,
+                                &mut env,
+                                eval,
+                                frozen_mode,
+                            );
                             new_insts.push(inst);
                             continue;
                         }
@@ -472,7 +507,7 @@ fn run_single_pass(
             }
 
             // Evaluate abstract constraint & optional constant folding / call devirtualization.
-            let (out_c, rewritten_op) =
+            let (out_c, out_nv, rewritten_op) =
                 abstract_eval_op(store, eval, &inst.op, &env, key.registry_mode, &mut stats);
             if let Some(new_op) = rewritten_op {
                 inst.op = new_op;
@@ -482,8 +517,10 @@ fn run_single_pass(
                 }
             }
             if let Some(res) = inst.result {
-                env[res.0 as usize] = out_c.clone();
+                env.vals[res.0 as usize] = out_c.clone();
+                env.may_be_no_value[res.0 as usize] = out_nv;
                 val_constraints[res.0 as usize] = out_c;
+                val_may_be_no_value[res.0 as usize] = out_nv;
             }
             new_insts.push(inst);
         }
@@ -509,7 +546,7 @@ fn run_single_pass(
                 else_bb,
                 else_args,
             } => {
-                let cond_c = &env[cond.0 as usize];
+                let cond_c = &env.vals[cond.0 as usize];
                 if let Some(Value::Bool(b)) = as_singleton(cond_c) {
                     stats.branches_pruned += 1;
                     changed = true;
@@ -528,12 +565,26 @@ fn run_single_pass(
                 } else {
                     // Narrow `then` edge with `cond == true`, `else` edge with `cond == false`.
                     let mut then_env = env.clone();
-                    refine_condition_in_env(cond, true, &def_ops, &mut then_env, eval, frozen_mode);
-                    let then_feasible = !env_has_contradiction(&then_env);
+                    refine_condition_in_env(
+                        cond,
+                        true,
+                        &def_ops,
+                        &mut then_env.vals,
+                        eval,
+                        frozen_mode,
+                    );
+                    let then_feasible = !env_has_contradiction(&then_env.vals);
 
                     let mut else_env = env;
-                    refine_condition_in_env(cond, false, &def_ops, &mut else_env, eval, frozen_mode);
-                    let else_feasible = !env_has_contradiction(&else_env);
+                    refine_condition_in_env(
+                        cond,
+                        false,
+                        &def_ops,
+                        &mut else_env.vals,
+                        eval,
+                        frozen_mode,
+                    );
+                    let else_feasible = !env_has_contradiction(&else_env.vals);
 
                     if then_feasible && !else_feasible {
                         stats.branches_pruned += 1;
@@ -589,7 +640,7 @@ fn run_single_pass(
         changed = true;
     }
 
-    (changed, stats)
+    (changed, stats, val_may_be_no_value)
 }
 
 #[derive(Debug)]
@@ -602,9 +653,11 @@ enum GuardOutcome {
 fn eval_guard(
     eval: &mut Evaluator,
     guard: &GuardOp,
-    env: &[Value],
+    abs_env: &AbsEnv,
+    def_ops: &HashMap<ValId, Op>,
     frozen_mode: bool,
 ) -> GuardOutcome {
+    let env = &abs_env.vals;
     match guard {
         GuardOp::Belongs {
             val, set, context, ..
@@ -661,9 +714,13 @@ fn eval_guard(
         }
 
         GuardOp::Value { val } => {
-            let c = &env[val.0 as usize];
-            if !is_empty_set(c) {
+            if !abs_env.may_be_no_value[val.0 as usize] {
                 GuardOutcome::Eliminate
+            } else if matches!(def_ops.get(val), Some(Op::NoValue)) {
+                GuardOutcome::FoldTrap(
+                    "expression in value context completed normally without yielding a value"
+                        .to_string(),
+                )
             } else {
                 GuardOutcome::Keep
             }
@@ -857,7 +914,7 @@ fn eval_guard(
 
         GuardOp::Promise { cond } => match as_singleton(&env[cond.0 as usize]) {
             Some(Value::Bool(true)) => GuardOutcome::Eliminate,
-            Some(Value::Bool(false)) => {
+            Some(Value::Bool(false)) if frozen_mode => {
                 GuardOutcome::FoldTrap("provably false `_promise(false)`".to_string())
             }
             _ => GuardOutcome::Keep,
@@ -868,10 +925,11 @@ fn eval_guard(
 fn apply_guard_post_refinement(
     guard: &GuardOp,
     def_ops: &HashMap<ValId, Op>,
-    env: &mut [Value],
+    abs_env: &mut AbsEnv,
     eval: &mut Evaluator,
     frozen_mode: bool,
 ) {
+    let env = &mut abs_env.vals;
     match guard {
         GuardOp::Belongs { val, set, .. } => {
             if let Some(target_set) = as_singleton(&env[set.0 as usize]).cloned() {
@@ -881,6 +939,9 @@ fn apply_guard_post_refinement(
         GuardOp::RequireBool { val } => {
             env[val.0 as usize] =
                 intersect_sets(&env[val.0 as usize], &Value::Nature(Nature::Bool));
+        }
+        GuardOp::Value { val } => {
+            abs_env.may_be_no_value[val.0 as usize] = false;
         }
         GuardOp::EnumSetItem { source, item, .. } => {
             if let Some(src_set) = as_singleton(&env[source.0 as usize]).cloned() {
@@ -903,70 +964,78 @@ fn abstract_eval_op(
     store: &mut IrStore,
     eval: &mut Evaluator,
     op: &Op,
-    env: &[Value],
+    abs_env: &AbsEnv,
     registry_mode: RegistryMode,
     stats: &mut RefineStats,
-) -> (Value, Option<Op>) {
+) -> (Value, bool, Option<Op>) {
+    let env = &abs_env.vals;
     let frozen_mode = registry_mode.is_frozen();
     match op {
-        Op::Const(v) => (singleton(v.clone()), None),
-        Op::NoValue => (empty_set(), None),
+        Op::Const(v) => (singleton(v.clone()), false, None),
+        Op::NoValue => (Value::UniversalSet, true, None),
 
         Op::LoadGlobal(name) => {
             if let Some(b) = eval.env.get(name) {
-                let c = if !b.is_mut {
-                    singleton(b.value.clone())
-                } else {
-                    b.constraint.clone()
-                };
-                // Fold `final` or frozen-snapshot immutable globals to constants.
                 let fold = if b.is_final || (frozen_mode && !b.is_mut) {
                     Some(Op::Const(b.value.clone()))
                 } else {
                     None
                 };
-                (c, fold)
+                let c = if fold.is_some() {
+                    singleton(b.value.clone())
+                } else {
+                    b.constraint.clone()
+                };
+                (c, false, fold)
             } else {
-                (Value::UniversalSet, None)
+                (Value::UniversalSet, false, None)
             }
         }
 
-        Op::Copy(src) => (env[src.0 as usize].clone(), None),
+        Op::Copy(src) => (
+            env[src.0 as usize].clone(),
+            abs_env.may_be_no_value[src.0 as usize],
+            None,
+        ),
 
         Op::Binary { op, left, right } => {
             let lc = &env[left.0 as usize];
             let rc = &env[right.0 as usize];
             // Constant fold if both operands are singletons.
             if let (Some(lv), Some(rv)) = (as_singleton(lc), as_singleton(rc)) {
-                if let Some(folded) = const_fold_binary(eval, *op, lv, rv) {
-                    return (singleton(folded.clone()), Some(Op::Const(folded)));
+                if let Some(folded) = const_fold_binary(eval, *op, lv, rv, frozen_mode) {
+                    return (singleton(folded.clone()), false, Some(Op::Const(folded)));
                 }
             }
-            match op {
+            let (c, rewrite) = match op {
                 BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
                     let li = IntInterval::from_set(lc);
                     let ri = IntInterval::from_set(rc);
                     if let Some(res_int) = eval_int_interval_arith(*op, &li, &ri) {
-                        return (res_int.to_set(), None);
+                        (res_int.to_set(), None)
+                    } else {
+                        (Value::UniversalSet, None)
                     }
-                    (Value::UniversalSet, None)
                 }
                 BinaryOp::Eq | BinaryOp::Ne => {
                     if sets_provably_disjoint(eval, lc, rc, frozen_mode) {
                         let b = *op == BinaryOp::Ne;
-                        return (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))));
+                        (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))))
+                    } else {
+                        (Value::Nature(Nature::Bool), None)
                     }
-                    (Value::Nature(Nature::Bool), None)
                 }
                 BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
                     let li = IntInterval::from_set(lc);
                     let ri = IntInterval::from_set(rc);
                     if let Some(b) = eval_int_interval_cmp(*op, &li, &ri) {
-                        return (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))));
+                        (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))))
+                    } else {
+                        (Value::Nature(Nature::Bool), None)
                     }
-                    (Value::Nature(Nature::Bool), None)
                 }
                 BinaryOp::In | BinaryOp::NotIn => {
+                    let mut out = (Value::Nature(Nature::Bool), None);
                     if let Some(target_set) = as_singleton(rc) {
                         let skip_open = !frozen_mode
                             && analysis::constraint_depends_on_open_trait(eval, target_set);
@@ -979,21 +1048,20 @@ fn abstract_eval_op(
                                 None,
                             ) {
                                 let b = *op == BinaryOp::In;
-                                return (
+                                out = (
                                     singleton(Value::Bool(b)),
                                     Some(Op::Const(Value::Bool(b))),
                                 );
-                            }
-                            if sets_provably_disjoint(eval, lc, target_set, frozen_mode) {
+                            } else if sets_provably_disjoint(eval, lc, target_set, frozen_mode) {
                                 let b = *op == BinaryOp::NotIn;
-                                return (
+                                out = (
                                     singleton(Value::Bool(b)),
                                     Some(Op::Const(Value::Bool(b))),
                                 );
                             }
                         }
                     }
-                    (Value::Nature(Nature::Bool), None)
+                    out
                 }
                 BinaryOp::Union | BinaryOp::Diff | BinaryOp::Intersect => {
                     (set_trait_constraint(eval), None)
@@ -1002,38 +1070,39 @@ fn abstract_eval_op(
                     (Value::Nature(Nature::RangeSet), None)
                 }
                 BinaryOp::And | BinaryOp::Or => (Value::Nature(Nature::Bool), None),
-            }
+            };
+            (c, false, rewrite)
         }
 
         Op::Unary { op, operand } => {
             let oc = &env[operand.0 as usize];
             if let Some(ov) = as_singleton(oc) {
                 if let Some(folded) = const_fold_unary(*op, ov) {
-                    return (singleton(folded.clone()), Some(Op::Const(folded)));
+                    return (singleton(folded.clone()), false, Some(Op::Const(folded)));
                 }
             }
             match op {
-                UnaryOp::Not => (Value::Nature(Nature::Bool), None),
+                UnaryOp::Not => (Value::Nature(Nature::Bool), false, None),
                 UnaryOp::Neg => {
                     if let IntInterval::Range { lo, hi } = IntInterval::from_set(oc) {
                         let res = IntInterval::Range {
                             lo: hi.map(|u| u.neg()),
                             hi: lo.map(|l| l.neg()),
                         };
-                        return (res.to_set(), None);
+                        return (res.to_set(), false, None);
                     }
-                    (Value::UniversalSet, None)
+                    (Value::UniversalSet, false, None)
                 }
-                UnaryOp::Complement => (set_trait_constraint(eval), None),
-                UnaryOp::DerefSet => (Value::Nature(Nature::DerefSet), None),
+                UnaryOp::Complement => (set_trait_constraint(eval), false, None),
+                UnaryOp::DerefSet => (Value::Nature(Nature::DerefSet), false, None),
                 UnaryOp::Deref => {
                     if let Some(target) = extract_deref_target(oc) {
-                        return (target, None);
+                        return (target, false, None);
                     }
-                    (Value::UniversalSet, None)
+                    (Value::UniversalSet, false, None)
                 }
                 UnaryOp::CmpEq | UnaryOp::CmpNe | UnaryOp::CmpLt | UnaryOp::CmpLe
-                | UnaryOp::CmpGt | UnaryOp::CmpGe => (set_trait_constraint(eval), None),
+                | UnaryOp::CmpGt | UnaryOp::CmpGe => (set_trait_constraint(eval), false, None),
             }
         }
 
@@ -1043,17 +1112,17 @@ fn abstract_eval_op(
                 match ov {
                     Value::Record(r) => {
                         if let Some(v) = r.0.get(field) {
-                            return (singleton(v.clone()), Some(Op::Const(v.clone())));
+                            return (singleton(v.clone()), false, Some(Op::Const(v.clone())));
                         }
                     }
                     Value::StructValue(sv) => {
                         if let Some(v) = sv.members.get(field) {
-                            return (singleton(v.clone()), Some(Op::Const(v.clone())));
+                            return (singleton(v.clone()), false, Some(Op::Const(v.clone())));
                         }
                     }
                     Value::Trait(tr) => {
                         let disp = Value::TraitDispatcher(tr.clone(), Rc::from(field.as_str()));
-                        return (singleton(disp.clone()), Some(Op::Const(disp)));
+                        return (singleton(disp.clone()), false, Some(Op::Const(disp)));
                     }
                     _ => {}
                 }
@@ -1061,19 +1130,19 @@ fn abstract_eval_op(
             match oc {
                 Value::Shape(sh) => {
                     if let Some(fc) = sh.fields.get(field) {
-                        return (fc.clone(), None);
+                        return (fc.clone(), false, None);
                     }
                 }
                 Value::Nature(Nature::Struct(def)) => {
                     if let Some(sh) = def.try_shape() {
                         if let Some(fc) = sh.fields.get(field) {
-                            return (fc.clone(), None);
+                            return (fc.clone(), false, None);
                         }
                     }
                 }
                 _ => {}
             }
-            (Value::UniversalSet, None)
+            (Value::UniversalSet, false, None)
         }
 
         Op::Index { base, index } => {
@@ -1084,25 +1153,30 @@ fn abstract_eval_op(
             {
                 if let Some(impl_sv) = eval.registry.get_implementation(tr, nat) {
                     let v = Value::StructValue(impl_sv);
-                    return (singleton(v.clone()), Some(Op::Const(v)));
+                    return (singleton(v.clone()), false, Some(Op::Const(v)));
                 }
             }
             if let Value::SeqOfSet(s) = bc {
-                return (s.0.clone(), None);
+                return (s.0.clone(), false, None);
             }
             if let Value::TupleShape(ts) = bc {
                 if let Some(Value::Int(i)) = as_singleton(ic) {
                     if let Some(idx) = i.to_usize_checked() {
                         if let Some(ec) = ts.0.get(idx) {
-                            return (ec.clone(), None);
+                            return (ec.clone(), false, None);
                         }
                     }
                 }
             }
-            (Value::UniversalSet, None)
+            (Value::UniversalSet, false, None)
         }
 
         Op::MakeRecord(fields) => {
+            let mut seen = HashSet::with_capacity(fields.len());
+            let has_dup = fields.iter().any(|(k, _)| !seen.insert(k.as_str()));
+            if has_dup {
+                return (Value::UniversalSet, false, None);
+            }
             if fields
                 .iter()
                 .all(|(_, v)| as_singleton(&env[v.0 as usize]).is_some())
@@ -1112,7 +1186,7 @@ fn abstract_eval_op(
                     m.insert(k.clone(), as_singleton(&env[v.0 as usize]).unwrap().clone());
                 }
                 let rec = Value::Record(Rc::new(Record(m)));
-                return (singleton(rec.clone()), Some(Op::Const(rec)));
+                return (singleton(rec.clone()), false, Some(Op::Const(rec)));
             }
             let mut shape_fields = BTreeMap::new();
             for (k, v) in fields {
@@ -1123,6 +1197,7 @@ fn abstract_eval_op(
                     fields: shape_fields,
                     predicate: None,
                 })),
+                false,
                 None,
             )
         }
@@ -1151,16 +1226,17 @@ fn abstract_eval_op(
                         fields: shape_fields,
                         predicate: None,
                     })),
+                    false,
                     None,
                 )
             } else {
-                (Value::Nature(Nature::Record), None)
+                (Value::Nature(Nature::Record), false, None)
             }
         }
 
         Op::MakeSeq(items) => {
             let cs: Vec<Value> = items.iter().map(|v| env[v.0 as usize].clone()).collect();
-            (Value::TupleShape(Rc::new(TupleShape(cs))), None)
+            (Value::TupleShape(Rc::new(TupleShape(cs))), false, None)
         }
 
         Op::MakeEnumeratedSet(items) => {
@@ -1176,24 +1252,24 @@ fn abstract_eval_op(
                     }
                 }
                 let es = Value::EnumeratedSet(Rc::new(EnumeratedSet(vals)));
-                return (singleton(es.clone()), Some(Op::Const(es)));
+                return (singleton(es.clone()), false, Some(Op::Const(es)));
             }
-            (Value::Nature(Nature::EnumeratedSet), None)
+            (Value::Nature(Nature::EnumeratedSet), false, None)
         }
 
         Op::MakeLabelSet(name) => {
             let ls = Value::LabelSet(Rc::new(LabelSet(name.clone())));
-            (singleton(ls.clone()), Some(Op::Const(ls)))
+            (singleton(ls.clone()), false, Some(Op::Const(ls)))
         }
 
         Op::SetField { base, .. } => {
             let nat = single_nature_of(&env[base.0 as usize])
                 .map(Value::Nature)
                 .unwrap_or(Value::UniversalSet);
-            (nat, None)
+            (nat, false, None)
         }
 
-        Op::SetIndex { .. } => (Value::Nature(Nature::Seq), None),
+        Op::SetIndex { .. } => (Value::Nature(Nature::Seq), false, None),
 
         Op::MakeEnum { origin, symbols } => {
             let mut set = std::collections::BTreeSet::new();
@@ -1202,34 +1278,34 @@ fn abstract_eval_op(
                     origin: *origin,
                     symbols: set,
                 })));
-                return (singleton(ev.clone()), Some(Op::Const(ev)));
+                return (singleton(ev.clone()), false, Some(Op::Const(ev)));
             }
-            (Value::Nature(Nature::Nature), None)
+            (Value::Nature(Nature::Nature), false, None)
         }
 
-        Op::MakeTupleShape(_) | Op::MakeShape { .. } => (Value::Nature(Nature::Shape), None),
+        Op::MakeTupleShape(_) | Op::MakeShape { .. } => (Value::Nature(Nature::Shape), false, None),
 
-        Op::MakePredicateSet { .. } => (Value::Nature(Nature::PredicateSet), None),
+        Op::MakePredicateSet { .. } => (Value::Nature(Nature::PredicateSet), false, None),
 
-        Op::MakeStruct { .. } => (Value::Nature(Nature::Nature), None),
+        Op::MakeStruct { .. } => (Value::Nature(Nature::Nature), false, None),
 
-        Op::MakeTrait { .. } => (Value::Nature(Nature::Trait), None),
+        Op::MakeTrait { .. } => (Value::Nature(Nature::Trait), false, None),
 
-        Op::MakeParamSpace { .. } => (Value::Nature(Nature::ParamSpace), None),
+        Op::MakeParamSpace { .. } => (Value::Nature(Nature::ParamSpace), false, None),
 
-        Op::MakeSignature { .. } => (Value::Nature(Nature::Signature), None),
+        Op::MakeSignature { .. } => (Value::Nature(Nature::Signature), false, None),
 
-        Op::MakeMutual { .. } => (Value::Nature(Nature::Record), None),
+        Op::MakeMutual { .. } => (Value::Nature(Nature::Record), false, None),
 
-        Op::MakeClosure { .. } => (Value::Nature(Nature::Computation), None),
+        Op::MakeClosure { .. } => (Value::Nature(Nature::Computation), false, None),
 
-        Op::SpreadCall { .. } => (Value::UniversalSet, None),
+        Op::SpreadCall { .. } => (Value::UniversalSet, true, None),
 
         Op::EnumStart { .. } | Op::EnumRead { .. } | Op::EnumNext { .. } => {
-            (Value::UniversalSet, None)
+            (Value::UniversalSet, false, None)
         }
 
-        Op::EnumLive { .. } => (Value::Nature(Nature::Bool), None),
+        Op::EnumLive { .. } => (Value::Nature(Nature::Bool), false, None),
 
         Op::ImplTrait { .. }
         | Op::DefineGlobal { .. }
@@ -1238,7 +1314,7 @@ fn abstract_eval_op(
         | Op::CheckLabel { .. }
         | Op::StabilityPush
         | Op::StabilityMergeTop
-        | Op::StabilityMergeShortCircuit { .. } => (Value::UniversalSet, None),
+        | Op::StabilityMergeShortCircuit { .. } => (Value::UniversalSet, true, None),
 
         Op::DynamicCall {
             callee,
@@ -1250,7 +1326,7 @@ fn abstract_eval_op(
                 // Try devirtualizing known callees (TraitDispatcher, UserLambda, NativeId).
                 let callee_c = &env[callee.0 as usize];
                 if let Some(callee_val) = as_singleton(callee_c).cloned() {
-                    if let Some((res_c, new_op)) = try_devirtualize_call(
+                    if let Some((res_c, res_nv, new_op)) = try_devirtualize_call(
                         store,
                         eval,
                         &callee_val,
@@ -1260,11 +1336,11 @@ fn abstract_eval_op(
                         registry_mode,
                         stats,
                     ) {
-                        return (res_c, Some(new_op));
+                        return (res_c, res_nv, Some(new_op));
                     }
                 }
             }
-            (Value::UniversalSet, None)
+            (Value::UniversalSet, true, None)
         }
 
         Op::TraitDispatch {
@@ -1275,7 +1351,7 @@ fn abstract_eval_op(
         } => {
             if let Some(Value::Trait(tr)) = as_singleton(&env[trait_val.0 as usize]).cloned() {
                 let disp = Value::TraitDispatcher(tr, Rc::from(field.as_str()));
-                if let Some((res_c, new_op)) = try_devirtualize_call(
+                if let Some((res_c, res_nv, new_op)) = try_devirtualize_call(
                     store,
                     eval,
                     &disp,
@@ -1285,26 +1361,46 @@ fn abstract_eval_op(
                     registry_mode,
                     stats,
                 ) {
-                    return (res_c, Some(new_op));
+                    return (res_c, res_nv, Some(new_op));
                 }
             }
-            (Value::UniversalSet, None)
+            (Value::UniversalSet, true, None)
         }
 
         Op::DirectCall { instance, .. } => {
             let summary = store.instance(*instance).summary.clone();
-            (summary.result_constraint, None)
+            (summary.result_constraint, !summary.produces_value, None)
         }
 
         Op::NativeCall { id, .. } => {
             let res_c = native_result_constraint(*id);
-            (res_c, None)
+            (res_c, native_may_be_no_value(*id), None)
         }
 
-        Op::Guard(_) | Op::TrapError { .. } | Op::RegistryBarrier => (Value::UniversalSet, None),
+        Op::Guard(_) | Op::TrapError { .. } | Op::RegistryBarrier => {
+            (Value::UniversalSet, true, None)
+        }
 
-        Op::Panic { .. } => (empty_set(), None),
+        Op::Panic { .. } => (empty_set(), true, None),
     }
+}
+
+fn native_may_be_no_value(id: NativeId) -> bool {
+    matches!(
+        id,
+        NativeId::ComputePromise
+            | NativeId::ComputePanic
+            | NativeId::IoPrint
+            | NativeId::IoWrite
+            | NativeId::SysExit
+            | NativeId::TestingExpect
+            | NativeId::TestingExpectStdout
+            | NativeId::TestingExpectStderr
+            | NativeId::TestingExpectExit
+            | NativeId::TestingExpectWarning
+            | NativeId::TestingInjectStdin
+            | NativeId::TestingReplaceArgs
+    )
 }
 
 /// Attempts to devirtualize a `DynamicCall` / `TraitDispatch` whose callee is a known singleton
@@ -1319,7 +1415,7 @@ fn try_devirtualize_call(
     env: &[Value],
     registry_mode: RegistryMode,
     stats: &mut RefineStats,
-) -> Option<(Value, Op)> {
+) -> Option<(Value, bool, Op)> {
     // 1. Value-dispatched trait call: `Trait.field(recv, ...)`
     if let Value::TraitDispatcher(tr, field) = callee_val {
         let recv_id = *unnamed.first()?;
@@ -1355,12 +1451,19 @@ fn try_devirtualize_call(
             param_order,
             param_names,
             captures,
+            result_constraint,
             ..
         } => {
+            if matches!(result_constraint, Some(ResultConstraint::Dependent(_))) {
+                return None;
+            }
             // Map unnamed + named args to `param_names` order (only if all params are supplied
             // without requiring runtime defaults not yet in SSA; simple & exact).
             let mut arg_by_name: HashMap<String, ValId> = HashMap::new();
             for (k, v) in named {
+                if !param_space.fields.contains_key(k) {
+                    return None;
+                }
                 arg_by_name.insert(k.clone(), *v);
             }
             let avail_pos: Vec<String> = param_order
@@ -1401,17 +1504,13 @@ fn try_devirtualize_call(
                 return None;
             }
 
-            // Ensure template exists for this lambda (lazily lower staged lambdas!).
-            let tid = if let Some(t) = store.template_for_origin(*origin) {
-                t
-            } else {
-                crate::ir::lower::Lowerer::lower_user_lambda(
-                    store,
-                    format!("fn@{origin}"),
-                    &resolved,
-                )
-                .ok()?
-            };
+            // Ensure template exists for this lambda (keyed by (origin, fixed_result)).
+            let tid = crate::ir::lower::Lowerer::lower_user_lambda(
+                store,
+                format!("fn@{origin}"),
+                &resolved,
+            )
+            .ok()?;
 
             let cap_constraints: Vec<Value> =
                 captures.iter().map(|(_, v)| singleton(v.clone())).collect();
@@ -1430,42 +1529,22 @@ fn try_devirtualize_call(
                 arg_constraints,
                 registry_mode,
             );
-            let res_c = store.instance(target_inst).summary.result_constraint.clone();
+            let summary = &store.instance(target_inst).summary;
+            let res_c = summary.result_constraint.clone();
+            let res_nv = !summary.produces_value;
 
-            // Only emit DirectCall when callee has no captures (captures are already baked as
-            // Const in the specialized instance or we can pass them if empty).
-            if captures.is_empty() {
+            if captures.is_empty()
+                || store
+                    .instance(target_inst)
+                    .key
+                    .capture_constraints
+                    .iter()
+                    .all(|c| as_singleton(c).is_some())
+            {
                 stats.calls_devirtualized += 1;
                 return Some((
                     res_c,
-                    Op::DirectCall {
-                        instance: target_inst,
-                        captures: Vec::new(),
-                        args: arg_vals,
-                    },
-                ));
-            }
-            // If captures are all constant values (which they always are for staged lambdas!),
-            // wait: DirectCall needs ValIds for captures. In our PoC we can pass them only if
-            // we have ValIds, OR we can keep `captures` as constants baked into the instance!
-            // Actually, look how clean: if `target_inst` has `capture_constraints` all singletons
-            // `{v_i}`, `DirectCall` can pass `captures: Vec::new()`? No, VM checks arity!
-            // Instead, let's let `DirectCall` carry `captures: Vec<ValId>` when empty, OR we can
-            // materialize capture constants in the caller! Even simpler: in `refine.rs`, if
-            // `captures` is non-empty, we can still devirtualize by storing them in `DirectCall`
-            // — let's check: we can't easily emit extra insts inside `abstract_eval_op` without
-            // passing `new_insts`, so let's handle constant captures right in `vm.rs` if
-            // `captures.is_empty()` and `key.capture_constraints` are all singletons!
-            let all_const_caps = store
-                .instance(target_inst)
-                .key
-                .capture_constraints
-                .iter()
-                .all(|c| as_singleton(c).is_some());
-            if all_const_caps {
-                stats.calls_devirtualized += 1;
-                return Some((
-                    res_c,
+                    res_nv,
                     Op::DirectCall {
                         instance: target_inst,
                         captures: Vec::new(),
@@ -1482,8 +1561,14 @@ fn try_devirtualize_call(
             param_order,
             ..
         } => {
+            if param_space.predicate.is_some() {
+                return None;
+            }
             let mut arg_by_name: HashMap<String, ValId> = HashMap::new();
             for (k, v) in named {
+                if !param_space.fields.contains_key(k) {
+                    return None;
+                }
                 arg_by_name.insert(k.clone(), *v);
             }
             let avail_pos: Vec<String> = param_order
@@ -1504,6 +1589,16 @@ fn try_devirtualize_call(
             {
                 return None;
             }
+            for (k, expected_c) in &param_space.fields {
+                let arg_id = arg_by_name[k];
+                let actual_c = &env[arg_id.0 as usize];
+                if sets::try_subset(eval, actual_c, expected_c, eval.config.proof_budget, None)
+                    .ok()
+                    != Some(Some(true))
+                {
+                    return None;
+                }
+            }
             let mut pairs = Vec::with_capacity(arg_by_name.len());
             for k in param_space.fields.keys() {
                 pairs.push((k.clone(), arg_by_name[k]));
@@ -1517,6 +1612,7 @@ fn try_devirtualize_call(
                         stats.calls_devirtualized += 1;
                         return Some((
                             Value::UniversalSet,
+                            true,
                             Op::Guard(GuardOp::Promise { cond: cond_v }),
                         ));
                     }
@@ -1524,13 +1620,26 @@ fn try_devirtualize_call(
             }
             if *id == crate::model::NativeId::ComputePanic {
                 if let Some(&(_, msg_v)) = pairs.first() {
-                    stats.calls_devirtualized += 1;
-                    return Some((empty_set(), Op::Panic { message: msg_v }));
+                    let msg_c = &env[msg_v.0 as usize];
+                    let is_str = sets::try_subset(
+                        eval,
+                        msg_c,
+                        &Value::Nature(Nature::String),
+                        eval.config.proof_budget,
+                        None,
+                    )
+                    .ok()
+                        == Some(Some(true));
+                    if is_str {
+                        stats.calls_devirtualized += 1;
+                        return Some((empty_set(), true, Op::Panic { message: msg_v }));
+                    }
                 }
             }
             stats.calls_devirtualized += 1;
             Some((
                 native_result_constraint(*id),
+                native_may_be_no_value(*id),
                 Op::NativeCall {
                     id: *id,
                     args: pairs,
@@ -1822,6 +1931,7 @@ fn compute_summary(
     eval: &mut Evaluator,
     instance_id: InstanceId,
     registry_mode: RegistryMode,
+    val_may_be_no_value: &[bool],
 ) -> InstanceSummary {
     let inst = store.instance(instance_id);
     let rpo = compute_rpo(&inst.blocks);
@@ -1829,10 +1939,12 @@ fn compute_summary(
     let mut produces_value = true;
     let mut is_pure = true;
     let mut has_loops = false;
+    let mut relies_on_open_registry = false;
     let mut remaining_error_guards = 0;
     let mut remaining_trap_errors = 0;
     let mut remaining_promises = 0;
     let mut direct_callees = Vec::new();
+    let open_mode = !registry_mode.is_frozen();
 
     for &bb_id in &rpo {
         let bb = &inst.blocks[bb_id.0 as usize];
@@ -1847,17 +1959,101 @@ fn compute_summary(
                     } else {
                         remaining_promises += 1;
                     }
+                    if open_mode {
+                        if let GuardOp::Belongs { set, .. } = g {
+                            if let Some(target_set) = as_singleton(inst.constraint_of(*set)) {
+                                if analysis::constraint_depends_on_open_trait(eval, target_set) {
+                                    relies_on_open_registry = true;
+                                }
+                            }
+                        }
+                    }
                 }
                 Op::TrapError { .. } => {
                     remaining_trap_errors += 1;
                 }
+                Op::LoadGlobal(name) => {
+                    if !eval.env.get(name).is_some_and(|b| !b.is_mut) {
+                        is_pure = false;
+                    }
+                }
+                Op::EnumStart { .. }
+                | Op::EnumLive { .. }
+                | Op::EnumRead { .. }
+                | Op::EnumNext { .. }
+                | Op::Unary {
+                    op: UnaryOp::Deref, ..
+                } => {
+                    is_pure = false;
+                }
+                Op::Unary {
+                    op: UnaryOp::Neg,
+                    operand,
+                } => {
+                    if !matches!(single_nature_of(inst.constraint_of(*operand)), Some(Nature::Int)) {
+                        is_pure = false;
+                    }
+                }
+                Op::Index { base, .. } => {
+                    if !matches!(
+                        single_nature_of(inst.constraint_of(*base)),
+                        Some(Nature::Seq | Nature::Trait)
+                    ) {
+                        is_pure = false;
+                    }
+                }
+                Op::Binary { op, left, right } => {
+                    match op {
+                        BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::Div
+                        | BinaryOp::Mod
+                        | BinaryOp::Lt
+                        | BinaryOp::Le
+                        | BinaryOp::Gt
+                        | BinaryOp::Ge
+                        | BinaryOp::RangeHalf
+                        | BinaryOp::RangeClosed => {
+                            let ln = single_nature_of(inst.constraint_of(*left));
+                            let rn = single_nature_of(inst.constraint_of(*right));
+                            if !matches!((ln, rn), (Some(Nature::Int), Some(Nature::Int))) {
+                                is_pure = false;
+                            }
+                        }
+                        BinaryOp::In | BinaryOp::NotIn => {
+                            if let Some(target_set) = as_singleton(inst.constraint_of(*right)) {
+                                if open_mode
+                                    && analysis::constraint_depends_on_open_trait(eval, target_set)
+                                {
+                                    relies_on_open_registry = true;
+                                }
+                                if !is_pure_builtin_set_for_fold(
+                                    target_set,
+                                    eval,
+                                    !open_mode,
+                                ) {
+                                    is_pure = false;
+                                }
+                            } else {
+                                is_pure = false;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 Op::DynamicCall { .. }
                 | Op::SpreadCall { .. }
                 | Op::TraitDispatch { .. }
-                | Op::ImplTrait { .. }
                 | Op::DefineGlobal { .. }
                 | Op::StoreGlobal { .. } => {
                     is_pure = false;
+                }
+                Op::ImplTrait { .. } => {
+                    is_pure = false;
+                    if open_mode {
+                        relies_on_open_registry = true;
+                    }
                 }
                 Op::DirectCall {
                     instance: callee_id,
@@ -1876,6 +2072,9 @@ fn compute_summary(
                         if !cs.is_terminating {
                             has_loops = true;
                         }
+                        if open_mode && cs.relies_on_open_registry {
+                            relies_on_open_registry = true;
+                        }
                     }
                 }
                 Op::NativeCall { id, .. } => {
@@ -1888,13 +2087,21 @@ fn compute_summary(
                 }
                 Op::RegistryBarrier => {
                     is_pure = false;
+                    if open_mode {
+                        relies_on_open_registry = true;
+                    }
                 }
                 _ => {}
             }
         }
         if let Terminator::Return(opt_v) = &bb.term {
             match opt_v {
-                Some(v) => result_ranges.push(inst.constraint_of(*v).clone()),
+                Some(v) => {
+                    if val_may_be_no_value.get(v.0 as usize).copied().unwrap_or(false) {
+                        produces_value = false;
+                    }
+                    result_ranges.push(inst.constraint_of(*v).clone());
+                }
                 None => produces_value = false,
             }
         }
@@ -1912,7 +2119,7 @@ fn compute_summary(
 
     let refined_at_revision = match registry_mode {
         RegistryMode::Open { revision } => Some(revision),
-        RegistryMode::FrozenSnapshot => None,
+        RegistryMode::FrozenSnapshot { .. } => None,
     };
 
     InstanceSummary {
@@ -1923,7 +2130,7 @@ fn compute_summary(
         remaining_error_guards,
         remaining_trap_errors,
         remaining_promises,
-        relies_on_open_registry: false,
+        relies_on_open_registry,
         refined_at_revision,
         direct_callees,
     }
@@ -1956,27 +2163,38 @@ pub(crate) fn compute_rpo(blocks: &[BasicBlock]) -> Vec<BlockId> {
     postorder
 }
 
-fn bind_edge_args(target_bb: &BasicBlock, args: &[ValId], env: &mut [Value]) {
-    let vals: Vec<Value> = args.iter().map(|a| env[a.0 as usize].clone()).collect();
-    for (p, v) in target_bb.params.iter().zip(vals) {
-        env[p.val.0 as usize] = v;
+fn bind_edge_args(target_bb: &BasicBlock, args: &[ValId], env: &mut AbsEnv) {
+    let vals: Vec<(Value, bool)> = args
+        .iter()
+        .map(|a| (env.vals[a.0 as usize].clone(), env.may_be_no_value[a.0 as usize]))
+        .collect();
+    for (p, (v, nv)) in target_bb.params.iter().zip(vals) {
+        env.vals[p.val.0 as usize] = v;
+        env.may_be_no_value[p.val.0 as usize] = nv;
     }
 }
 
-fn merge_envs(envs: &[Vec<Value>]) -> Vec<Value> {
+fn merge_envs(envs: &[AbsEnv]) -> AbsEnv {
     if envs.len() == 1 {
         return envs[0].clone();
     }
-    let len = envs[0].len();
-    let mut out = Vec::with_capacity(len);
+    let len = envs[0].vals.len();
+    let mut out_vals = Vec::with_capacity(len);
+    let mut out_nv = Vec::with_capacity(len);
     for i in 0..len {
-        let mut acc = envs[0][i].clone();
+        let mut acc = envs[0].vals[i].clone();
+        let mut nv = envs[0].may_be_no_value[i];
         for other in &envs[1..] {
-            acc = quick_union(acc, other[i].clone());
+            acc = quick_union(acc, other.vals[i].clone());
+            nv |= other.may_be_no_value[i];
         }
-        out.push(acc);
+        out_vals.push(acc);
+        out_nv.push(nv);
     }
-    out
+    AbsEnv {
+        vals: out_vals,
+        may_be_no_value: out_nv,
+    }
 }
 
 pub(crate) fn quick_union(a: Value, b: Value) -> Value {
@@ -2103,52 +2321,55 @@ pub(crate) fn subtract_sets(a: &Value, b: &Value) -> Value {
         }
     }
     // Integer interval minus one-sided/two-sided range or singleton at boundary
-    if let (
-        IntInterval::Range { lo: a_lo, hi: a_hi },
-        IntInterval::Range { lo: b_lo, hi: b_hi },
-    ) = (IntInterval::from_set(a), IntInterval::from_set(b))
-    {
-        let one = ChirpInt::from_i64(1);
-        // If `b` covers `a` completely -> empty
-        let covers_lo = match (&b_lo, &a_lo) {
-            (None, _) => true,
-            (Some(bl), Some(al)) => bl <= al,
-            (Some(_), None) => false,
-        };
-        let covers_hi = match (&b_hi, &a_hi) {
-            (None, _) => true,
-            (Some(bu), Some(au)) => bu >= au,
-            (Some(_), None) => false,
-        };
-        if covers_lo && covers_hi {
-            return empty_set();
-        }
-        // If `b` cuts off the lower prefix of `a`: `a \ (..=bu)` -> `(bu+1)..=a_hi`
-        if covers_lo {
-            if let Some(bu) = b_hi {
-                let new_lo = bu.add(&one);
-                return IntInterval::Range {
-                    lo: Some(match a_lo {
-                        Some(al) => al.max(new_lo),
-                        None => new_lo,
-                    }),
-                    hi: a_hi,
-                }
-                .to_set();
+    // (only when `b` is exact as an interval, avoiding unsound pruning like `(1..=3) \ {1, 3}`).
+    if is_exact_int_interval(b) {
+        if let (
+            IntInterval::Range { lo: a_lo, hi: a_hi },
+            IntInterval::Range { lo: b_lo, hi: b_hi },
+        ) = (IntInterval::from_set(a), IntInterval::from_set(b))
+        {
+            let one = ChirpInt::from_i64(1);
+            // If `b` covers `a` completely -> empty
+            let covers_lo = match (&b_lo, &a_lo) {
+                (None, _) => true,
+                (Some(bl), Some(al)) => bl <= al,
+                (Some(_), None) => false,
+            };
+            let covers_hi = match (&b_hi, &a_hi) {
+                (None, _) => true,
+                (Some(bu), Some(au)) => bu >= au,
+                (Some(_), None) => false,
+            };
+            if covers_lo && covers_hi {
+                return empty_set();
             }
-        }
-        // If `b` cuts off the upper suffix of `a`: `a \ (bl..)` -> `a_lo..=(bl-1)`
-        if covers_hi {
-            if let Some(bl) = b_lo {
-                let new_hi = bl.sub(&one);
-                return IntInterval::Range {
-                    lo: a_lo,
-                    hi: Some(match a_hi {
-                        Some(au) => au.min(new_hi),
-                        None => new_hi,
-                    }),
+            // If `b` cuts off the lower prefix of `a`: `a \ (..=bu)` -> `(bu+1)..=a_hi`
+            if covers_lo {
+                if let Some(bu) = b_hi {
+                    let new_lo = bu.add(&one);
+                    return IntInterval::Range {
+                        lo: Some(match a_lo {
+                            Some(al) => al.max(new_lo),
+                            None => new_lo,
+                        }),
+                        hi: a_hi,
+                    }
+                    .to_set();
                 }
-                .to_set();
+            }
+            // If `b` cuts off the upper suffix of `a`: `a \ (bl..)` -> `a_lo..=(bl-1)`
+            if covers_hi {
+                if let Some(bl) = b_lo {
+                    let new_hi = bl.sub(&one);
+                    return IntInterval::Range {
+                        lo: a_lo,
+                        hi: Some(match a_hi {
+                            Some(au) => au.min(new_hi),
+                            None => new_hi,
+                        }),
+                    }
+                    .to_set();
+                }
             }
         }
     }
@@ -2314,7 +2535,54 @@ fn native_result_constraint(id: crate::model::NativeId) -> Value {
     }
 }
 
-fn const_fold_binary(eval: &mut Evaluator, op: BinaryOp, lv: &Value, rv: &Value) -> Option<Value> {
+fn is_exact_int_interval(v: &Value) -> bool {
+    match v {
+        Value::Nature(Nature::Int) => true,
+        Value::EnumeratedSet(es) => es.0.len() == 1 && matches!(es.0[0], Value::Int(_)),
+        Value::RangeSet(rs) => matches!(rs.bound_nature(), Nature::Int),
+        _ => false,
+    }
+}
+
+fn is_pure_builtin_set_for_fold(v: &Value, eval: &Evaluator, frozen_mode: bool) -> bool {
+    match v {
+        Value::Nature(_)
+        | Value::UniversalSet
+        | Value::EnumeratedSet(_)
+        | Value::RangeSet(_)
+        | Value::LabelSet(_) => true,
+        Value::TupleShape(ts) => ts
+            .0
+            .iter()
+            .all(|c| is_pure_builtin_set_for_fold(c, eval, frozen_mode)),
+        Value::SeqOfSet(s) => is_pure_builtin_set_for_fold(&s.0, eval, frozen_mode),
+        Value::DerefSet(d) => is_pure_builtin_set_for_fold(&d.0, eval, frozen_mode),
+        Value::Shape(sh) => {
+            sh.predicate.is_none()
+                && sh
+                    .fields
+                    .values()
+                    .all(|c| is_pure_builtin_set_for_fold(c, eval, frozen_mode))
+        }
+        Value::ComposedSet(cs) => match cs.as_ref() {
+            ComposedSet::Union(a, b) | ComposedSet::Intersection(a, b) => {
+                is_pure_builtin_set_for_fold(a, eval, frozen_mode)
+                    && is_pure_builtin_set_for_fold(b, eval, frozen_mode)
+            }
+            ComposedSet::Complement(a) => is_pure_builtin_set_for_fold(a, eval, frozen_mode),
+        },
+        Value::Trait(tr) => frozen_mode || eval.registry.is_trait_sealed(tr),
+        _ => false,
+    }
+}
+
+fn const_fold_binary(
+    eval: &mut Evaluator,
+    op: BinaryOp,
+    lv: &Value,
+    rv: &Value,
+    frozen_mode: bool,
+) -> Option<Value> {
     if let (Value::Int(a), Value::Int(b)) = (lv, rv) {
         return match op {
             BinaryOp::Add => Some(Value::Int(a.add(b))),
@@ -2360,7 +2628,10 @@ fn const_fold_binary(eval: &mut Evaluator, op: BinaryOp, lv: &Value, rv: &Value)
             ))))
         }
         BinaryOp::In | BinaryOp::NotIn => {
-            if sets::require_set(eval, rv, None).is_ok() {
+            if sets::require_set(eval, rv, None).is_ok()
+                && is_pure_builtin_set_for_fold(rv, eval, frozen_mode)
+                && !(!frozen_mode && analysis::constraint_depends_on_open_trait(eval, rv))
+            {
                 if let Ok(b) = sets::belongs(eval, lv, rv, None) {
                     return Some(Value::Bool(if op == BinaryOp::In { b } else { !b }));
                 }

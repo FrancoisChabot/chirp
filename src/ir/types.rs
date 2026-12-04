@@ -33,12 +33,14 @@ pub enum RegistryMode {
     },
     /// Snapshot-frozen Static Chirp compilation: closed-world trait facts hold permanently
     /// within the snapshot while leaving the live staging environment open.
-    FrozenSnapshot,
+    FrozenSnapshot {
+        revision: (usize, usize, usize, bool),
+    },
 }
 
 impl RegistryMode {
     pub fn is_frozen(self) -> bool {
-        matches!(self, RegistryMode::FrozenSnapshot)
+        matches!(self, RegistryMode::FrozenSnapshot { .. })
     }
 }
 

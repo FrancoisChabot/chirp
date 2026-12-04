@@ -1,6 +1,6 @@
 use crate::eval::{sets, Evaluator};
-use crate::ir::refine::{as_singleton, refine_instance, single_nature_of};
-use crate::ir::types::{InstanceId, RegistryMode, SpecializationKey, TemplateId};
+use crate::ir::refine::{as_singleton, compute_rpo, refine_instance, single_nature_of};
+use crate::ir::types::{InstanceId, Op, RegistryMode, SpecializationKey, TemplateId};
 use crate::ir::IrStore;
 use crate::model::Value;
 
@@ -34,14 +34,49 @@ pub fn get_or_specialize(
     }
 
     // 2. Active specialization stack check (recursive functions / mutual groups).
-    if let Some((_, active_id)) = store
+    let active_for_template: Vec<InstanceId> = store
         .active_specializations
         .iter()
         .rev()
-        .find(|(tid, _)| *tid == template_id)
-        .copied()
-    {
-        return active_id;
+        .filter(|(tid, _)| *tid == template_id)
+        .map(|(_, iid)| *iid)
+        .collect();
+    if !active_for_template.is_empty() {
+        for active_id in active_for_template {
+            let active_key = store.instance(active_id).key.clone();
+            if key_subsumes(eval, &active_key, &key) {
+                return active_id;
+            }
+        }
+        let widened = widen_key(store, &key);
+        if let Some(existing) = find_exact_match(store, &widened) {
+            return existing;
+        }
+        if let Some((_, active_id)) = store
+            .active_specializations
+            .iter()
+            .rev()
+            .filter(|(tid, _)| *tid == template_id)
+            .find(|(_, iid)| key_subsumes(eval, &store.instance(*iid).key.clone(), &widened))
+            .copied()
+        {
+            return active_id;
+        }
+        if let Some(subsumer) = find_subsuming_instance(store, eval, &widened) {
+            return subsumer;
+        }
+        let declared_result = store
+            .template(template_id)
+            .declared_result_constraint
+            .clone();
+        let iid = store.materialize(widened);
+        if let Some(rc) = declared_result {
+            store.instance_mut(iid).summary.result_constraint = rc;
+        }
+        store.active_specializations.push((template_id, iid));
+        refine_instance(store, eval, iid);
+        store.active_specializations.pop();
+        return iid;
     }
 
     // 3. Budget check -> widen if too many instances already exist for this template.
@@ -105,47 +140,79 @@ fn find_subsuming_instance(
         if !inst.refined || inst.key.registry_mode != key.registry_mode {
             continue;
         }
-        // Only subsume-reuse if the wider instance is already error-free.
+        // Only subsume-reuse if the wider instance is already error-free and has no unresolved calls.
         if inst.summary.remaining_error_guards > 0 || inst.summary.remaining_trap_errors > 0 {
             continue;
         }
-        if inst.key.capture_constraints.len() != key.capture_constraints.len()
-            || inst.key.arg_constraints.len() != key.arg_constraints.len()
-        {
+        let has_unresolved = compute_rpo(&inst.blocks).into_iter().any(|bb_id| {
+            inst.blocks[bb_id.0 as usize].insts.iter().any(|i| {
+                matches!(
+                    i.op,
+                    Op::DynamicCall { .. } | Op::SpreadCall { .. } | Op::TraitDispatch { .. }
+                )
+            })
+        });
+        if has_unresolved {
             continue;
         }
-        let existing_caps = inst.key.capture_constraints.clone();
-        let existing_args = inst.key.arg_constraints.clone();
-        let caps_ok = key
-            .capture_constraints
-            .iter()
-            .zip(&existing_caps)
-            .all(|(req, ex)| {
-                sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok()
-                    == Some(Some(true))
-            });
-        if !caps_ok {
-            continue;
-        }
-        let args_ok = key
-            .arg_constraints
-            .iter()
-            .zip(&existing_args)
-            .all(|(req, ex)| {
-                sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok()
-                    == Some(Some(true))
-            });
-        if args_ok {
+        if key_subsumes(eval, &inst.key.clone(), key) {
             return Some(iid);
         }
     }
     None
 }
 
+fn key_subsumes(
+    eval: &mut Evaluator,
+    wider: &SpecializationKey,
+    narrower: &SpecializationKey,
+) -> bool {
+    if wider.registry_mode != narrower.registry_mode
+        || wider.capture_constraints.len() != narrower.capture_constraints.len()
+        || wider.arg_constraints.len() != narrower.arg_constraints.len()
+    {
+        return false;
+    }
+    let caps_ok = narrower
+        .capture_constraints
+        .iter()
+        .zip(&wider.capture_constraints)
+        .all(|(req, ex)| {
+            sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok() == Some(Some(true))
+        });
+    if !caps_ok {
+        return false;
+    }
+    narrower
+        .arg_constraints
+        .iter()
+        .zip(&wider.arg_constraints)
+        .all(|(req, ex)| {
+            sets::try_subset(eval, req, ex, eval.config.proof_budget, None).ok() == Some(Some(true))
+        })
+}
+
 /// Widens a `SpecializationKey` by collapsing narrow/singleton argument constraints to the
-/// template's declared parameter constraint (or intrinsic nature).
+/// template's declared parameter constraint (or intrinsic nature) and widening non-callable/non-trait/non-nature captures.
 fn widen_key(store: &IrStore, key: &SpecializationKey) -> SpecializationKey {
     let tpl = store.template(key.template);
+    let widened_caps = key
+        .capture_constraints
+        .iter()
+        .map(|c| {
+            if matches!(
+                as_singleton(c),
+                Some(Value::Computation(_) | Value::Trait(_) | Value::Nature(_))
+            ) {
+                return c.clone();
+            }
+            if let Some(nat) = single_nature_of(c) {
+                Value::Nature(nat)
+            } else {
+                Value::UniversalSet
+            }
+        })
+        .collect();
     let widened_args = key
         .arg_constraints
         .iter()
@@ -165,7 +232,7 @@ fn widen_key(store: &IrStore, key: &SpecializationKey) -> SpecializationKey {
         .collect();
     SpecializationKey {
         template: key.template,
-        capture_constraints: key.capture_constraints.clone(),
+        capture_constraints: widened_caps,
         arg_constraints: widened_args,
         registry_mode: key.registry_mode,
     }

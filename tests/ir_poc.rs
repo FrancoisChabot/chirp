@@ -1542,3 +1542,309 @@ fn sec1_mutual_in_loop_does_not_grow_ir_store() {
         "ir_store grew unexpectedly: {count_after_10} -> {count_after_30}"
     );
 }
+
+#[test]
+fn sec2_loop_header_widens_unconstrained_param() {
+    use chirp::ir::{BasicBlock, BlockId, BlockParam, Inst, Op, Template, TemplateId, Terminator, ValId};
+    let mut engine = make_engine();
+    let mut store = IrStore::new();
+    // Construct a minimal loop where block 1 is a loop header with `declared_constraint: None`
+    // entered with `Const(1)` from block 0 and back-edge `Const("str")` from block 1, then returned.
+    let v0 = ValId(0);
+    let v1 = ValId(1);
+    let v2 = ValId(2);
+    let v3 = ValId(3);
+    let tpl = Template {
+        id: TemplateId(0),
+        name: "unconstrained_loop_param".to_string(),
+        origin: None,
+        capture_names: Vec::new(),
+        param_names: vec!["cond".to_string()],
+        param_order: vec!["cond".to_string()],
+        declared_param_constraints: Default::default(),
+        declared_result_constraint: None,
+        blocks: vec![
+            BasicBlock {
+                id: BlockId(0),
+                params: vec![BlockParam {
+                    val: v0,
+                    name: Some("cond".to_string()),
+                    declared_constraint: None,
+                }],
+                insts: vec![Inst {
+                    result: Some(v1),
+                    span: None,
+                    op: Op::Const(Value::Int(chirp::model::ChirpInt::Small(1))),
+                }],
+                term: Terminator::Jump {
+                    target: BlockId(1),
+                    args: vec![v1],
+                },
+                is_loop_header: false,
+            },
+            BasicBlock {
+                id: BlockId(1),
+                params: vec![BlockParam {
+                    val: v2,
+                    name: Some("p".to_string()),
+                    declared_constraint: None,
+                }],
+                insts: vec![Inst {
+                    result: Some(v3),
+                    span: None,
+                    op: Op::Const(Value::String(chirp::model::ChirpString::from_str("str"))),
+                }],
+                term: Terminator::Branch {
+                    cond: v0,
+                    then_bb: BlockId(1),
+                    then_args: vec![v3],
+                    else_bb: BlockId(2),
+                    else_args: Vec::new(),
+                },
+                is_loop_header: true,
+            },
+            BasicBlock {
+                id: BlockId(2),
+                params: Vec::new(),
+                insts: Vec::new(),
+                term: Terminator::Return(Some(v2)),
+                is_loop_header: false,
+            },
+        ],
+        next_val: 4,
+    };
+    let tid = store.add_template(tpl);
+    let iid = store.materialize(SpecializationKey {
+        template: tid,
+        capture_constraints: Vec::new(),
+        arg_constraints: vec![Value::Nature(chirp::model::Nature::Bool)],
+        registry_mode: RegistryMode::Open {
+            revision: engine.evaluator.registry.revision(),
+        },
+    });
+    chirp::ir::refine_instance(&mut store, &mut engine.evaluator, iid);
+    assert!(
+        matches!(store.instance(iid).summary.result_constraint, Value::UniversalSet),
+        "expected UniversalSet for unconstrained loop param, got {}",
+        store.instance(iid).summary.result_constraint
+    );
+}
+
+#[test]
+fn sec2_novalue_not_modeled_as_empty_set_across_joins() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<sec2-novalue>",
+            r#"
+            let f(pos b: bool): int {
+                let x = if (b) { 10 } else { do { 1; } };
+                x + 1
+            }
+            "#,
+        )
+        .expect("stage");
+    let f_val = engine.evaluator.env.get("f").unwrap().value.clone();
+    let mut store = IrStore::new();
+    let report = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "f", &f_val, None)
+        .expect("compile");
+    assert!(
+        !report.is_error_free(),
+        "GuardValue must NOT be eliminated when one arm yields NoValue"
+    );
+    assert!(
+        report.violations.iter().any(|v| matches!(
+            v.kind,
+            chirp::ir::StaticViolationKind::UndischargedGuard("GuardValue")
+        )),
+        "expected GuardValue violation, got {:?}",
+        report.violations
+    );
+}
+
+#[test]
+fn sec2_subtract_sets_and_complement_intersection_soundness() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<sec2-sets>",
+            r#"
+            // (1..=3) \ {1, 3} must NOT fold to empty and falsely prune `x == 2`!
+            let check_sub(pos x: 1..=3): bool {
+                if (x ∈ {1, 3}) { false } else { x == 2 }
+            }
+            // ~(<=5) ∩ string must NOT resolve to >=6!
+            let check_comp(pos x: (~(<=5)) ∩ string): bool => x == "hi";
+            "#,
+        )
+        .expect("stage");
+
+    let sub_val = engine.evaluator.env.get("check_sub").unwrap().value.clone();
+    let mut store = IrStore::new();
+    let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_sub", &sub_val, None)
+        .expect("compile check_sub");
+    assert!(r1.is_error_free());
+    // Must not fold `else { x == 2 }` to unreachable or constant false.
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let out = vm
+        .exec_instance(r1.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(2))])
+        .expect("exec check_sub(2)");
+    assert!(matches!(out, Completion::Value(Value::Bool(true))));
+
+    let comp_val = engine.evaluator.env.get("check_comp").unwrap().value.clone();
+    let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_comp", &comp_val, None)
+        .expect("compile check_comp");
+    assert!(r2.is_error_free());
+    let mut vm2 = IrVm::new(&store, &mut engine.evaluator);
+    let out2 = vm2
+        .exec_instance(
+            r2.entry,
+            &[],
+            &[Value::String(chirp::model::ChirpString::from_str("hi"))],
+        )
+        .expect("exec check_comp(\"hi\")");
+    assert!(matches!(out2, Completion::Value(Value::Bool(true))));
+}
+
+#[test]
+fn sec2_try_devirtualize_call_soundness_gaps() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<sec2-devirt>",
+            r#"
+            let id(pos x: int): int => x;
+            let call_bad_named(): int => id(1, bogus=2);
+            let bad_panic(): int => _panic(123);
+            let bad_seq_len(): int => _seq_len(123);
+            let promise_res(): bool {
+                let p = _promise(true);
+                p
+            }
+            let dep_fn(pos x: int): { y: int | y == x } => x + 1;
+            let call_dep(): int => dep_fn(5);
+            "#,
+        )
+        .expect("stage");
+
+    let mut store = IrStore::new();
+    for name in ["call_bad_named", "bad_panic", "bad_seq_len", "promise_res"] {
+        let v = engine.evaluator.env.get(name).unwrap().value.clone();
+        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, name, &v, None)
+            .expect("compile");
+        assert!(
+            !rep.is_error_free(),
+            "{name} must NOT be proved error-free"
+        );
+    }
+
+    // Dependent result constraint must not be bypassed by devirtualization.
+    let call_dep = engine.evaluator.env.get("call_dep").unwrap().value.clone();
+    let rep_dep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_dep", &call_dep, None)
+        .expect("compile call_dep");
+    let mut vm = IrVm::new(&store, &mut engine.evaluator);
+    let res = vm.exec_instance(rep_dep.entry, &[], &[]);
+    assert!(res.is_err(), "dep_fn(5) returning 6 must still fail dependent result check");
+}
+
+fn singleton_of(v: &Value) -> Option<&Value> {
+    match v {
+        Value::EnumeratedSet(es) if es.0.len() == 1 => Some(&es.0[0]),
+        _ => None,
+    }
+}
+
+#[test]
+fn sec2_promise_false_open_vs_frozen_and_const_fold_binary_open_trait() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<sec2-open-frozen>",
+            r#"
+            let OpenT = trait(Self) { m: (pos self: Self) -> int };
+            let p_false() { _promise(false); }
+            let open_in(): bool => 1 ∈ OpenT;
+            "#,
+        )
+        .expect("stage");
+
+    let mut store = IrStore::new();
+    // In Open mode, `_promise(false)` must remain a panic, not fold to TrapError.
+    let pf_val = engine.evaluator.env.get("p_false").unwrap().value.clone();
+    let open_pf = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
+        .expect("refine_open");
+    assert_eq!(store.instance(open_pf).summary.remaining_trap_errors, 0);
+    assert_eq!(store.instance(open_pf).summary.remaining_promises, 1);
+
+    // In FrozenSnapshot mode, `_promise(false)` folds to TrapError.
+    let frozen_pf = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
+        .expect("compile_snapshot");
+    assert!(!frozen_pf.is_error_free());
+    assert!(frozen_pf.violations.iter().any(|v| matches!(
+        v.kind,
+        chirp::ir::StaticViolationKind::ProvableTrapError(_)
+    )));
+
+    // In Open mode, `1 ∈ OpenT` must NOT constant-fold to `false`.
+    let open_in_val = engine.evaluator.env.get("open_in").unwrap().value.clone();
+    let open_in_inst = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "open_in", &open_in_val, None)
+        .expect("refine_open open_in");
+    assert!(
+        !matches!(
+            singleton_of(&store.instance(open_in_inst).summary.result_constraint),
+            Some(Value::Bool(false))
+        ),
+        "open-trait membership must not fold to false in Open mode"
+    );
+}
+
+#[test]
+fn sec2_frozen_snapshot_revision_invalidation_and_store_default_and_entry_checks() {
+    // 1. IrStore::default() aligns with IrStore::new()
+    assert_eq!(
+        IrStore::default().max_instances_per_template,
+        IrStore::new().max_instances_per_template
+    );
+    assert!(IrStore::default().max_instances_per_template > 0);
+
+    // 2. prepare_entry validates arg_constraints.len() == param_names.len()
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<sec2-rev>",
+            r#"
+            let T = trait(Self) { m: (pos self: Self) -> int };
+            let use_t(pos x: int): bool => x ∈ T;
+            "#,
+        )
+        .expect("stage");
+    let use_t = engine.evaluator.env.get("use_t").unwrap().value.clone();
+    let mut store = IrStore::new();
+    let bad_len = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "use_t",
+        &use_t,
+        Some(vec![]),
+    );
+    assert!(bad_len.is_err(), "expected arg_constraints length mismatch error");
+
+    // 3. FrozenSnapshot revision invalidation after registering new `impl`
+    let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_t", &use_t, None)
+        .expect("compile_snapshot 1");
+    assert!(matches!(
+        singleton_of(&store.instance(r1.entry).summary.result_constraint),
+        Some(Value::Bool(false))
+    ));
+
+    engine
+        .eval_source("<sec2-impl>", "impl T for int { m(pos self: int): int => self }")
+        .expect("impl T for int");
+    let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_t", &use_t, None)
+        .expect("compile_snapshot 2");
+    assert_ne!(r1.entry, r2.entry, "snapshot after new impl must not reuse stale cache");
+    assert!(matches!(
+        singleton_of(&store.instance(r2.entry).summary.result_constraint),
+        Some(Value::Bool(true))
+    ));
+}

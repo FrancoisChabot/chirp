@@ -29,7 +29,7 @@ pub use vm::{IrVm, VmStats};
 ///
 /// Templates are lowered once per lexical lambda or module body; multiple [`Instance`]s
 /// may be materialized from the same [`TemplateId`] under distinct [`SpecializationKey`]s.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct IrStore {
     pub templates: Vec<Template>,
     pub instances: Vec<Rc<Instance>>,
@@ -43,6 +43,12 @@ pub struct IrStore {
     pub max_instances_per_template: usize,
     /// Active `(TemplateId, InstanceId)` stack to detect recursive specialization cycles.
     pub active_specializations: Vec<(TemplateId, InstanceId)>,
+}
+
+impl Default for IrStore {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl IrStore {
