@@ -564,7 +564,9 @@ impl Evaluator {
         let saved_globals = self.modules.bootstrapping.then(|| {
             let mut visible = self.env.globals.clone();
             visible.extend(self.env.bootstrap_pub_bindings());
-            std::mem::replace(&mut self.env.globals, visible)
+            let prev = std::mem::replace(&mut self.env.globals, visible);
+            self.env.bump_revision();
+            prev
         });
         self.env.push_frame();
         let result = self
@@ -582,6 +584,7 @@ impl Evaluator {
         self.env.pop_frame();
         if let Some(globals) = saved_globals {
             self.env.globals = globals;
+            self.env.bump_revision();
         }
         self.modules.active.remove(cache_key);
         let initialized = result.map_err(|signal| match signal {

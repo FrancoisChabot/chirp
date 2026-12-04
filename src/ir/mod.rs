@@ -149,6 +149,22 @@ impl IrStore {
         self.origin_to_template.get(&origin).copied()
     }
 
+    /// Returns an existing unspecialized `Open`-mode instance of `tid`, if one has been materialized.
+    pub fn default_open_instance(&self, tid: TemplateId) -> Option<InstanceId> {
+        self.instances_of(tid).iter().copied().find(|&iid| {
+            let key = &self.instance(iid).key;
+            !key.registry_mode.is_frozen()
+                && key
+                    .capture_constraints
+                    .iter()
+                    .all(|c| matches!(c, crate::model::Value::UniversalSet))
+                && key
+                    .arg_constraints
+                    .iter()
+                    .all(|c| matches!(c, crate::model::Value::UniversalSet))
+        })
+    }
+
     pub fn materialize(&mut self, key: SpecializationKey) -> InstanceId {
         let tid = key.template;
         let id = InstanceId(self.instances.len() as u32);

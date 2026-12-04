@@ -461,6 +461,7 @@ impl Evaluator {
                 },
             );
         }
+        self.env.bump_revision();
     }
 
     pub fn mint_finite(

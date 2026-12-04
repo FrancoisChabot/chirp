@@ -301,7 +301,11 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                         op: crate::syntax::ast::BinaryOp::In | crate::syntax::ast::BinaryOp::NotIn,
                         right,
                         ..
-                    } if !flow_ok && !is_pure_builtin_set_val(inst.constraint_of(*right)) => {
+                    } if !flow_ok
+                        && !is_pure_builtin_set_val(
+                            inst.constraint_of(*right),
+                            inst.key.registry_mode.is_frozen(),
+                        ) => {
                         violations.push(StaticViolation {
                             instance: iid,
                             instance_name: inst.name.clone(),
@@ -448,35 +452,43 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
     }
 }
 
-pub(crate) fn is_pure_builtin_set_val(constraint: &Value) -> bool {
+pub(crate) fn is_pure_builtin_set_val(constraint: &Value, allow_traits: bool) -> bool {
     let Some(set_val) = crate::ir::refine::as_singleton(constraint) else {
         return false;
     };
-    is_pure_builtin_set_value(set_val)
+    is_pure_builtin_set_value(set_val, allow_traits)
 }
 
-fn is_pure_builtin_set_value(v: &Value) -> bool {
+fn is_pure_builtin_set_value(v: &Value, allow_traits: bool) -> bool {
     match v {
         Value::Nature(_)
         | Value::UniversalSet
         | Value::EnumeratedSet(_)
-        | Value::LabelSet(_)
-        | Value::Trait(_) => true,
+        | Value::LabelSet(_) => true,
+        Value::Trait(_) => allow_traits,
         Value::RangeSet(rs) => matches!(
             rs.bound_nature(),
             crate::model::Nature::Int | crate::model::Nature::Char | crate::model::Nature::String
         ),
-        Value::SeqOfSet(ss) => is_pure_builtin_set_value(&ss.0),
-        Value::TupleShape(ts) => ts.0.iter().all(is_pure_builtin_set_value),
+        Value::SeqOfSet(ss) => is_pure_builtin_set_value(&ss.0, allow_traits),
+        Value::TupleShape(ts) => ts
+            .0
+            .iter()
+            .all(|elem| is_pure_builtin_set_value(elem, allow_traits)),
         Value::Shape(sh) => {
-            sh.predicate.is_none() && sh.fields.values().all(is_pure_builtin_set_value)
+            sh.predicate.is_none()
+                && sh
+                    .fields
+                    .values()
+                    .all(|field| is_pure_builtin_set_value(field, allow_traits))
         }
         Value::ComposedSet(cs) => match cs.as_ref() {
             crate::model::ComposedSet::Union(a, b)
             | crate::model::ComposedSet::Intersection(a, b) => {
-                is_pure_builtin_set_value(a) && is_pure_builtin_set_value(b)
+                is_pure_builtin_set_value(a, allow_traits)
+                    && is_pure_builtin_set_value(b, allow_traits)
             }
-            crate::model::ComposedSet::Complement(s) => is_pure_builtin_set_value(s),
+            crate::model::ComposedSet::Complement(s) => is_pure_builtin_set_value(s, allow_traits),
         },
         _ => false,
     }

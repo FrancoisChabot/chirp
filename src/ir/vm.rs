@@ -48,18 +48,7 @@ impl<'a> IrStoreRef<'a> {
         match self {
             IrStoreRef::Borrowed(s) => {
                 let tid = s.template_for_origin(origin)?;
-                s.instances_of(tid).iter().copied().find(|&iid| {
-                    let key = &s.instance(iid).key;
-                    !key.registry_mode.is_frozen()
-                        && key
-                            .capture_constraints
-                            .iter()
-                            .all(|c| matches!(c, Value::UniversalSet))
-                        && key
-                            .arg_constraints
-                            .iter()
-                            .all(|c| matches!(c, Value::UniversalSet))
-                })
+                s.default_open_instance(tid)
             }
             IrStoreRef::Shared(_) => None,
         }

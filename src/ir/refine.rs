@@ -615,7 +615,7 @@ fn run_single_pass(
                 val_constraints[res.0 as usize] = out_c;
                 val_may_be_no_value[res.0 as usize] = out_nv;
             }
-            if is_op_flow_verified(&inst.op, &env.vals) {
+            if is_op_flow_verified(&inst.op, &env.vals, key.registry_mode.is_frozen()) {
                 flow_verified_insts.insert((bb_id, new_insts.len()));
             }
             new_insts.push(inst);
@@ -758,7 +758,7 @@ fn run_single_pass(
     }
 }
 
-fn is_op_flow_verified(op: &Op, env_vals: &[Value]) -> bool {
+fn is_op_flow_verified(op: &Op, env_vals: &[Value], is_frozen: bool) -> bool {
     let c_of = |v: ValId| env_vals.get(v.0 as usize).unwrap_or(&Value::UniversalSet);
     match op {
         Op::Binary {
@@ -775,7 +775,7 @@ fn is_op_flow_verified(op: &Op, env_vals: &[Value]) -> bool {
             op: BinaryOp::In | BinaryOp::NotIn,
             right,
             ..
-        } => crate::ir::check::is_pure_builtin_set_val(c_of(*right)),
+        } => crate::ir::check::is_pure_builtin_set_val(c_of(*right), is_frozen),
         Op::Unary {
             op: UnaryOp::Neg,
             operand,
@@ -1873,6 +1873,7 @@ fn inline_trivial_direct_calls(store: &mut IrStore, caller_id: InstanceId) -> us
                                             ..
                                         }
                                         | Op::MakeMutual { .. }
+                                        | Op::Guard(GuardOp::PromiseBelongs { .. })
                                 )
                             });
                             if !disqualified {

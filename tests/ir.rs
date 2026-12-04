@@ -3022,3 +3022,192 @@ fn audit_fix_lowering_edge_cases_enum_path_assign_decls_and_continue() {
         .expect_err("continue #a targeting shadowing do #a must trap Error");
     assert_eq!(err.kind, TrapKind::Error);
 }
+
+#[test]
+fn while_condition_break_and_continue_target_inner_while() {
+    assert_ir_value(
+        r#"
+        let mut outer_runs: int = 0;
+        let mut inner_steps: int = 0;
+        for (i ∈ 1..=2) {
+            outer_runs += 1;
+            let mut k: int = 0;
+            while (do {
+                k += 1;
+                if (k == 2) { continue; }
+                if (k >= 4) { break; }
+                true
+            }) {
+                inner_steps += 1;
+            }
+        }
+        outer_runs * 10 + inner_steps
+        "#,
+        "24",
+    );
+}
+
+#[test]
+fn open_trait_detection_handles_recursive_knots_and_indirect_captures() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<open-trait-recursive-and-indirect>",
+            r#"
+            let OpenT = trait(Self) { tag: (pos self: Self) -> int };
+            let box_t = { t = OpenT };
+            let IndirectPred = { x: int | x ∈ box_t.t };
+            let check_indirect(pos x: int): bool => x ∈ IndirectPred;
+
+            let m = mutual {
+                S = { x: int | pred(x) },
+                pred = fn(pos x: int): bool => if (x <= 0) { false } else { x ∉ S && false },
+            };
+            let check_rec(pos x: int): bool => x ∈ m.S;
+            "#,
+        )
+        .expect("setup must succeed");
+
+    let mut store = chirp::ir::IrStore::new();
+    let check_rec_val = engine.evaluator.env.get("check_rec").unwrap().value.clone();
+    // Must not stack-overflow when refining over a cyclic RecursiveKnot predicate.
+    let _rec_iid = chirp::ir::refine_open(
+        &mut store,
+        &mut engine.evaluator,
+        "check_rec",
+        &check_rec_val,
+        None,
+    )
+    .expect("refine_open on recursive knot predicate must succeed without stack overflow");
+
+    let check_ind_val = engine
+        .evaluator
+        .env
+        .get("check_indirect")
+        .unwrap()
+        .value
+        .clone();
+    let ind_iid = chirp::ir::refine_open(
+        &mut store,
+        &mut engine.evaluator,
+        "check_indirect",
+        &check_ind_val,
+        None,
+    )
+    .expect("refine_open on indirect open-trait predicate must succeed");
+    // In open mode, `x ∈ IndirectPred` must NOT be folded to `false` (an impl could be added later).
+    let has_in_op = store.instance(ind_iid).blocks.iter().any(|bb| {
+        bb.insts.iter().any(|inst| {
+            matches!(
+                inst.op,
+                chirp::ir::Op::Binary {
+                    op: chirp::syntax::ast::BinaryOp::In,
+                    ..
+                }
+            )
+        })
+    });
+    assert!(
+        has_in_op,
+        "indirect open-trait predicate must not be folded away in Open mode"
+    );
+}
+
+#[test]
+fn env_revision_bumps_on_frame_switches_and_open_verify_rejects_open_trait_in() {
+    let mut engine = make_engine();
+    let rev0 = engine.evaluator.env.env_revision();
+    engine.evaluator.env.push_frame();
+    let rev1 = engine.evaluator.env.env_revision();
+    engine.evaluator.env.pop_frame();
+    let rev2 = engine.evaluator.env.env_revision();
+    assert_ne!(rev0, rev1, "push_frame must bump env_revision");
+    assert_ne!(rev1, rev2, "pop_frame must bump env_revision");
+
+    engine
+        .eval_source(
+            "<open-verify-trait>",
+            r#"
+            let T = trait(Self) { id: (pos self: Self) -> int };
+            let f(pos x: int): bool => x ∈ ~T;
+            "#,
+        )
+        .expect("setup must succeed");
+
+    let f_val = engine.evaluator.env.get("f").unwrap().value.clone();
+    let mut store = chirp::ir::IrStore::new();
+    let open_iid = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "f", &f_val, None)
+        .expect("refine_open must succeed");
+    let open_report = chirp::ir::verify_reachable_instances(&store, open_iid);
+    assert!(
+        open_report.violations.iter().any(|v| matches!(
+            v.kind,
+            chirp::ir::StaticViolationKind::UnresolvedTraitDispatch
+        )),
+        "Open-mode verify_reachable_instances must not accept `x ∈ ~OpenTrait` as error-free"
+    );
+
+    let frozen_report =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "f", &f_val, None)
+            .expect("compile_snapshot must succeed");
+    assert!(
+        frozen_report.is_error_free(),
+        "Frozen-snapshot compile_snapshot must accept `x ∈ ~T`, got: {:?}",
+        frozen_report.violations
+    );
+}
+
+#[test]
+fn inline_direct_call_does_not_inline_promise_belongs_and_runtime_picks_open_instance() {
+    let mut engine = make_engine();
+    engine
+        .eval_source(
+            "<promise-belongs-no-inline>",
+            r#"
+            let helper(pos x: int): int {
+                _promise(x ∈ int);
+                x + 1
+            }
+            let caller(pos x: int): int => helper(x);
+            "#,
+        )
+        .expect("setup must succeed");
+
+    let caller_val = engine.evaluator.env.get("caller").unwrap().value.clone();
+    let mut store = chirp::ir::IrStore::new();
+    let report =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "caller", &caller_val, None)
+            .expect("compile_snapshot must succeed");
+    assert!(report.is_error_free());
+    // `helper` contains `PromiseBelongs`, so `caller` must retain `DirectCall` rather than inlining it.
+    let caller_has_direct_call = store.instance(report.entry).blocks.iter().any(|bb| {
+        bb.insts
+            .iter()
+            .any(|i| matches!(i.op, chirp::ir::Op::DirectCall { .. }))
+    });
+    assert!(
+        caller_has_direct_call,
+        "callee containing PromiseBelongs must not be inlined across call frames"
+    );
+
+    // Verify `default_open_instance` ignores frozen/specialized instances on the same template.
+    let helper_val = engine.evaluator.env.get("helper").unwrap().value.clone();
+    let Value::Computation(helper_comp) = &helper_val else {
+        panic!("expected computation");
+    };
+    let tid = chirp::ir::Lowerer::lower_user_lambda(&mut store, "helper", helper_comp)
+        .expect("lowering helper must succeed");
+    let frozen_iid = store.materialize(chirp::ir::SpecializationKey {
+        template: tid,
+        capture_constraints: vec![],
+        arg_constraints: vec![Value::Nature(chirp::model::Nature::Int)],
+        registry_mode: chirp::ir::RegistryMode::FrozenSnapshot {
+            revision: (0, 0, 0, true),
+            env_revision: 0,
+        },
+    });
+    assert!(
+        store.default_open_instance(tid) != Some(frozen_iid),
+        "default_open_instance must not return a frozen/specialized instance"
+    );
+}

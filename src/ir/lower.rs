@@ -443,7 +443,7 @@ impl<'a> Lowerer<'a> {
             l.store.add_template(template)
         };
 
-        if let Some(&existing_inst) = store.instances_of(tid).first() {
+        if let Some(existing_inst) = store.default_open_instance(tid) {
             return Ok(existing_inst);
         }
         let num_caps = store.template(tid).capture_names.len();
@@ -529,7 +529,7 @@ impl<'a> Lowerer<'a> {
             l.store.add_template(template)
         };
 
-        if let Some(&existing_inst) = store.instances_of(tid).first() {
+        if let Some(existing_inst) = store.default_open_instance(tid) {
             return Ok(existing_inst);
         }
         let num_caps = store.template(tid).capture_names.len();
@@ -1252,6 +1252,13 @@ impl<'a> Lowerer<'a> {
                 });
 
                 // Header block
+                self.targets.push(ControlTarget::Loop {
+                    label: label.clone(),
+                    continue_bb: header_bb,
+                    break_bb: exit_bb,
+                    carried_vars: carried_vars.clone(),
+                    stability_depth: self.stability_depth,
+                });
                 self.switch_to(header_bb);
                 for (cv, hv) in carried.iter().zip(&header_vals) {
                     self.set_var_val_at(cv.scope_depth, &cv.name, *hv);
@@ -1272,13 +1279,6 @@ impl<'a> Lowerer<'a> {
                     });
 
                     // Body block
-                    self.targets.push(ControlTarget::Loop {
-                        label: label.clone(),
-                        continue_bb: header_bb,
-                        break_bb: exit_bb,
-                        carried_vars: carried_vars.clone(),
-                        stability_depth: self.stability_depth,
-                    });
                     self.switch_to(body_bb);
                     self.push_scope();
                     let _ = self.lower_stmt(body)?;
@@ -1290,8 +1290,8 @@ impl<'a> Lowerer<'a> {
                             args: back_args,
                         });
                     }
-                    self.targets.pop();
                 }
+                self.targets.pop();
 
                 let exit_reachable = self.blocks.iter().any(|b| match &b.term {
                     Terminator::Jump { target, .. } => *target == exit_bb,

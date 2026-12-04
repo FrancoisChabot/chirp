@@ -60,8 +60,13 @@ impl Env {
         self.env_revision
     }
 
+    pub fn bump_revision(&mut self) {
+        self.env_revision = self.env_revision.wrapping_add(1);
+    }
+
     pub fn push_frame(&mut self) {
         self.frames.push(vec![Scope::default()]);
+        self.bump_revision();
     }
 
     pub fn push_lexical_frame(&mut self, finals: Rc<BTreeSet<String>>) {
@@ -69,6 +74,7 @@ impl Env {
             inherited_finals: finals,
             ..Scope::default()
         }]);
+        self.bump_revision();
     }
 
     pub fn lexical_finals(&self) -> Rc<BTreeSet<String>> {
@@ -90,6 +96,7 @@ impl Env {
 
     pub fn pop_frame(&mut self) {
         self.frames.pop();
+        self.bump_revision();
     }
 
     pub fn push_block(&mut self) {
