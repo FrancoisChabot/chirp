@@ -86,8 +86,7 @@ pub fn refine_open(
     entry_val: &Value,
     arg_constraints: Option<Vec<Value>>,
 ) -> Result<InstanceId, LowerError> {
-    let (tid, cap_constraints, eff_args) =
-        prepare_entry(store, name, entry_val, arg_constraints)?;
+    let (tid, cap_constraints, eff_args) = prepare_entry(store, name, entry_val, arg_constraints)?;
     let mode = RegistryMode::Open {
         revision: eval.registry.revision(),
     };
@@ -111,8 +110,7 @@ pub fn compile_snapshot(
     entry_val: &Value,
     arg_constraints: Option<Vec<Value>>,
 ) -> Result<StaticCheckReport, LowerError> {
-    let (tid, cap_constraints, eff_args) =
-        prepare_entry(store, name, entry_val, arg_constraints)?;
+    let (tid, cap_constraints, eff_args) = prepare_entry(store, name, entry_val, arg_constraints)?;
 
     // Snapshot-freeze: clone the live registry, freeze the working copy, and always restore
     // the live open registry before returning!
@@ -282,12 +280,16 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                                 crate::ir::refine::single_nature_of(inst.constraint_of(*left)),
                                 crate::ir::refine::single_nature_of(inst.constraint_of(*right)),
                             ),
-                            (Some(crate::model::Nature::Int), Some(crate::model::Nature::Int))
-                                | (Some(crate::model::Nature::Char), Some(crate::model::Nature::Char))
-                                | (
-                                    Some(crate::model::Nature::String),
-                                    Some(crate::model::Nature::String)
-                                )
+                            (
+                                Some(crate::model::Nature::Int),
+                                Some(crate::model::Nature::Int)
+                            ) | (
+                                Some(crate::model::Nature::Char),
+                                Some(crate::model::Nature::Char)
+                            ) | (
+                                Some(crate::model::Nature::String),
+                                Some(crate::model::Nature::String)
+                            )
                         ) =>
                     {
                         violations.push(StaticViolation {
@@ -305,7 +307,8 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                         && !is_pure_builtin_set_val(
                             inst.constraint_of(*right),
                             inst.key.registry_mode.is_frozen(),
-                        ) => {
+                        ) =>
+                    {
                         violations.push(StaticViolation {
                             instance: iid,
                             instance_name: inst.name.clone(),
@@ -381,8 +384,8 @@ pub fn verify_reachable_instances(store: &IrStore, entry: InstanceId) -> StaticC
                     Op::UpdateRecord { base, overrides } => {
                         let mut seen = HashSet::with_capacity(overrides.len());
                         let has_dup = overrides.iter().any(|(k, _)| !seen.insert(k.as_str()));
-                        let is_valid_base = flow_ok
-                            || is_record_or_struct_constraint(inst.constraint_of(*base));
+                        let is_valid_base =
+                            flow_ok || is_record_or_struct_constraint(inst.constraint_of(*base));
                         if has_dup {
                             violations.push(StaticViolation {
                                 instance: iid,
@@ -461,20 +464,19 @@ pub(crate) fn is_pure_builtin_set_val(constraint: &Value, allow_traits: bool) ->
 
 fn is_pure_builtin_set_value(v: &Value, allow_traits: bool) -> bool {
     match v {
-        Value::Nature(_)
-        | Value::UniversalSet
-        | Value::EnumeratedSet(_)
-        | Value::LabelSet(_) => true,
+        Value::Nature(_) | Value::UniversalSet | Value::EnumeratedSet(_) | Value::LabelSet(_) => {
+            true
+        }
         Value::Trait(_) => allow_traits,
         Value::RangeSet(rs) => matches!(
             rs.bound_nature(),
             crate::model::Nature::Int | crate::model::Nature::Char | crate::model::Nature::String
         ),
         Value::SeqOfSet(ss) => is_pure_builtin_set_value(&ss.0, allow_traits),
-        Value::TupleShape(ts) => ts
-            .0
-            .iter()
-            .all(|elem| is_pure_builtin_set_value(elem, allow_traits)),
+        Value::TupleShape(ts) => {
+            ts.0.iter()
+                .all(|elem| is_pure_builtin_set_value(elem, allow_traits))
+        }
         Value::Shape(sh) => {
             sh.predicate.is_none()
                 && sh

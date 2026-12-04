@@ -596,10 +596,7 @@ impl Computation {
             Computation::UserLambda {
                 result_constraint, ..
             } => result_constraint.clone(),
-            Computation::Ffi(ffi) => ffi
-                .result_constraint
-                .clone()
-                .map(ResultConstraint::Fixed),
+            Computation::Ffi(ffi) => ffi.result_constraint.clone().map(ResultConstraint::Fixed),
             Computation::PredicateLambda { .. } | Computation::Native { .. } => None,
             Computation::RecursiveKnot { .. } => {
                 self.try_target().and_then(|t| t.result_constraint())

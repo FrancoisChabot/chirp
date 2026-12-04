@@ -52,7 +52,13 @@ fn assert_ir_value(body: &str, expected: &str) {
     unrefined_engine
         .eval_source("<unrefined-stage>", &wrapped)
         .unwrap_or_else(|t| panic!("stage failed on:\n{wrapped}\ntrap: {t}"));
-    let entry_val = unrefined_engine.evaluator.env.get("entry").unwrap().value.clone();
+    let entry_val = unrefined_engine
+        .evaluator
+        .env
+        .get("entry")
+        .unwrap()
+        .value
+        .clone();
     let Value::Computation(comp) = &entry_val else {
         panic!("expected computation");
     };
@@ -80,13 +86,24 @@ fn assert_ir_value(body: &str, expected: &str) {
     let mut vm_unrefined = IrVm::new(&unrefined_store, &mut unrefined_engine.evaluator);
     let unrefined_val = vm_unrefined
         .exec_instance(iid, &cap_vals, &[])
-        .unwrap_or_else(|sig| panic!("unrefined IR VM failed: {}", unrefined_engine.evaluator.finish_trap(sig)));
+        .unwrap_or_else(|sig| {
+            panic!(
+                "unrefined IR VM failed: {}",
+                unrefined_engine.evaluator.finish_trap(sig)
+            )
+        });
 
     let mut refined_engine = make_engine();
     refined_engine
         .eval_source("<refined-stage>", &wrapped)
         .expect("refined stage");
-    let refined_entry = refined_engine.evaluator.env.get("entry").unwrap().value.clone();
+    let refined_entry = refined_engine
+        .evaluator
+        .env
+        .get("entry")
+        .unwrap()
+        .value
+        .clone();
     let mut refined_store = IrStore::new();
     let refined_iid = chirp::ir::refine_open(
         &mut refined_store,
@@ -99,7 +116,12 @@ fn assert_ir_value(body: &str, expected: &str) {
     let mut vm_refined = IrVm::new(&refined_store, &mut refined_engine.evaluator);
     let refined_val = vm_refined
         .exec_instance(refined_iid, &[], &[])
-        .unwrap_or_else(|sig| panic!("refined IR VM failed: {}", refined_engine.evaluator.finish_trap(sig)));
+        .unwrap_or_else(|sig| {
+            panic!(
+                "refined IR VM failed: {}",
+                refined_engine.evaluator.finish_trap(sig)
+            )
+        });
 
     let to_opt_str = |c: Completion| match c {
         Completion::Value(v) => Some(v.to_string()),
@@ -338,10 +360,21 @@ fn refine_loop_header_widening_proof_floor() {
         .expect("stage");
 
     let mut store = IrStore::new();
-    let safe_fn = engine.evaluator.env.get("safe_count").unwrap().value.clone();
-    let safe_report =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "safe_count", &safe_fn, None)
-            .expect("compile safe_count");
+    let safe_fn = engine
+        .evaluator
+        .env
+        .get("safe_count")
+        .unwrap()
+        .value
+        .clone();
+    let safe_report = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "safe_count",
+        &safe_fn,
+        None,
+    )
+    .expect("compile safe_count");
     assert!(
         safe_report.is_error_free(),
         "safe_count should be proved error-free, got violations: {:?}\n{}",
@@ -418,7 +451,13 @@ fn refine_match_exhaustiveness_and_enum_labels() {
 
     let mut store = IrStore::new();
 
-    let color_code = engine.evaluator.env.get("color_code").unwrap().value.clone();
+    let color_code = engine
+        .evaluator
+        .env
+        .get("color_code")
+        .unwrap()
+        .value
+        .clone();
     let r1 = chirp::ir::compile_snapshot(
         &mut store,
         &mut engine.evaluator,
@@ -543,14 +582,9 @@ fn refine_division_guard_and_promises() {
     assert_eq!(store.instance(r_prom.entry).summary.remaining_promises, 1);
 
     let bad_div = engine.evaluator.env.get("bad_div").unwrap().value.clone();
-    let r_bad = chirp::ir::compile_snapshot(
-        &mut store,
-        &mut engine.evaluator,
-        "bad_div",
-        &bad_div,
-        None,
-    )
-    .expect("compile bad_div");
+    let r_bad =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_div", &bad_div, None)
+            .expect("compile bad_div");
     assert!(!r_bad.is_error_free(), "div by zero must fail Static Chirp");
 
     let bad_prom = engine
@@ -692,14 +726,9 @@ fn specialize_recursion_and_snapshot_staging_independence() {
         panic!("expected record");
     };
     let sum_fn = rec_map.0.get("sum").unwrap().clone();
-    let r_sum = chirp::ir::compile_snapshot(
-        &mut store,
-        &mut engine.evaluator,
-        "rec.sum",
-        &sum_fn,
-        None,
-    )
-    .expect("compile rec.sum");
+    let r_sum =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "rec.sum", &sum_fn, None)
+            .expect("compile rec.sum");
     assert!(
         r_sum.is_error_free(),
         "recursive sum should be proved error-free: {:?}\n{}",
@@ -718,18 +747,16 @@ fn specialize_recursion_and_snapshot_staging_independence() {
         panic!("expected value");
     };
     assert!(same(&v, &Value::Int(chirp::model::ChirpInt::from_i64(55))));
-    assert!(vm.stats.direct_calls >= 10, "recursive calls should be DirectCall");
+    assert!(
+        vm.stats.direct_calls >= 10,
+        "recursive calls should be DirectCall"
+    );
 
     // 2. Snapshot 1: `Tag` implemented for `int` only -> `tag_int` succeeds, `tag_str` fails.
     let tag_int = engine.evaluator.env.get("tag_int").unwrap().value.clone();
-    let r_ti = chirp::ir::compile_snapshot(
-        &mut store,
-        &mut engine.evaluator,
-        "tag_int",
-        &tag_int,
-        None,
-    )
-    .expect("compile tag_int");
+    let r_ti =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "tag_int", &tag_int, None)
+            .expect("compile tag_int");
     assert!(
         r_ti.is_error_free(),
         "tag_int should be devirtualized & error-free: {:?}",
@@ -807,7 +834,13 @@ fn refined_ir_eliminates_guards_and_inlines_helper() {
         .expect("stage bench");
 
     let n_val = Value::Int(chirp::model::ChirpInt::from_i64(5_000));
-    let bench_fn = engine.evaluator.env.get("bench_loop").unwrap().value.clone();
+    let bench_fn = engine
+        .evaluator
+        .env
+        .get("bench_loop")
+        .unwrap()
+        .value
+        .clone();
 
     // 1. Unrefined IR VM
     let mut unrefined_store = IrStore::new();
@@ -1213,9 +1246,7 @@ fn sec1_do_block_bare_break_in_constrained_and_valued_do() {
     assert_eq!(err.kind, TrapKind::Error);
 
     // Unconstrained do with a valued break and a bare break: bare break yields NoValue, not `false`.
-    let err2 = eval_source_err(
-        "let x = do #lbl { if (true) { break #lbl; } break #lbl 42; };",
-    );
+    let err2 = eval_source_err("let x = do #lbl { if (true) { break #lbl; } break #lbl 42; };");
     assert_eq!(err2.kind, TrapKind::Error);
     assert!(
         err2.message.contains("without yielding a value"),
@@ -1243,7 +1274,9 @@ fn sec1_break_continue_from_shadowing_scope_preserves_outer_mut() {
         "#,
     )
     .expect("do break from shadowing scope");
-    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10)));
+    assert!(
+        matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10))
+    );
 
     let mut engine2 = make_engine();
     let res2 = run_ir_module(
@@ -1261,7 +1294,9 @@ fn sec1_break_continue_from_shadowing_scope_preserves_outer_mut() {
         "#,
     )
     .expect("while continue from shadowing scope");
-    assert!(matches!(res2, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10)));
+    assert!(
+        matches!(res2, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(10))
+    );
 }
 
 #[test]
@@ -1279,7 +1314,9 @@ fn sec1_short_circuit_mut_updates_and_non_local_exit_stability() {
         "#,
     )
     .expect("short circuit mut updates");
-    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(40)));
+    assert!(
+        matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(40))
+    );
 
     // Non-local return/break inside && / || must not leak stability frames.
     eval_source_ok(
@@ -1307,11 +1344,14 @@ fn sec1_short_circuit_mut_updates_and_non_local_exit_stability() {
 #[test]
 fn sec1_local_final_enforced_in_nested_lambdas_traits_predicates_and_dependent_results() {
     // Nested lambda parameter
-    let err = eval_source_err("let outer() { let final x = 1; let inner(pos x: int) => x; } outer();");
+    let err =
+        eval_source_err("let outer() { let final x = 1; let inner(pos x: int) => x; } outer();");
     assert_eq!(err.kind, TrapKind::Error);
 
     // Nested lambda local let
-    let err = eval_source_err("let outer() { let final x = 1; let inner() { let x = 2; x }; inner(); } outer();");
+    let err = eval_source_err(
+        "let outer() { let final x = 1; let inner() { let x = 2; x }; inner(); } outer();",
+    );
     assert_eq!(err.kind, TrapKind::Error);
 
     // Nested trait self_param
@@ -1319,11 +1359,14 @@ fn sec1_local_final_enforced_in_nested_lambdas_traits_predicates_and_dependent_r
     assert_eq!(err.kind, TrapKind::Error);
 
     // Nested predicate set var
-    let err = eval_source_err("let outer() { let final x = 1; let S = { x: int | x > 0 }; } outer();");
+    let err =
+        eval_source_err("let outer() { let final x = 1; let S = { x: int | x > 0 }; } outer();");
     assert_eq!(err.kind, TrapKind::Error);
 
     // Dependent result constraint
-    let err = eval_source_err("let outer() { let final x = 1; let f(pos a: int): { x: int | x > 0 } => a; } outer();");
+    let err = eval_source_err(
+        "let outer() { let final x = 1; let f(pos a: int): { x: int | x > 0 } => a; } outer();",
+    );
     assert_eq!(err.kind, TrapKind::Error);
 }
 
@@ -1339,7 +1382,9 @@ fn sec1_while_carries_mut_modified_only_in_cond() {
         "#,
     )
     .expect("while cond mut");
-    assert!(matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(4)));
+    assert!(
+        matches!(res, Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(4))
+    );
 }
 
 #[test]
@@ -1408,7 +1453,10 @@ fn sec1_inline_lambda_bare_return_traps_and_staged_origin_cache_respects_result_
 
     let tid1 = Lowerer::lower_user_lambda(&mut store, "f_int", &comp1).expect("lower int");
     let tid2 = Lowerer::lower_user_lambda(&mut store, "f_str", &comp2).expect("lower str");
-    assert_ne!(tid1, tid2, "templates with distinct result constraints must not alias");
+    assert_ne!(
+        tid1, tid2,
+        "templates with distinct result constraints must not alias"
+    );
 }
 
 #[test]
@@ -1512,7 +1560,9 @@ fn sec1_mutual_in_loop_does_not_grow_ir_store() {
 
 #[test]
 fn sec2_loop_header_widens_unconstrained_param() {
-    use chirp::ir::{BasicBlock, BlockId, BlockParam, Inst, Op, Template, TemplateId, Terminator, ValId};
+    use chirp::ir::{
+        BasicBlock, BlockId, BlockParam, Inst, Op, Template, TemplateId, Terminator, ValId,
+    };
     let mut engine = make_engine();
     let mut store = IrStore::new();
     // Construct a minimal loop where block 1 is a loop header with `declared_constraint: None`
@@ -1592,7 +1642,10 @@ fn sec2_loop_header_widens_unconstrained_param() {
     });
     chirp::ir::refine_instance(&mut store, &mut engine.evaluator, iid);
     assert!(
-        matches!(store.instance(iid).summary.result_constraint, Value::UniversalSet),
+        matches!(
+            store.instance(iid).summary.result_constraint,
+            Value::UniversalSet
+        ),
         "expected UniversalSet for unconstrained loop param, got {}",
         store.instance(iid).summary.result_constraint
     );
@@ -1649,19 +1702,41 @@ fn sec2_subtract_sets_and_complement_intersection_soundness() {
 
     let sub_val = engine.evaluator.env.get("check_sub").unwrap().value.clone();
     let mut store = IrStore::new();
-    let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_sub", &sub_val, None)
-        .expect("compile check_sub");
+    let r1 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "check_sub",
+        &sub_val,
+        None,
+    )
+    .expect("compile check_sub");
     assert!(r1.is_error_free());
     // Must not fold `else { x == 2 }` to unreachable or constant false.
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let out = vm
-        .exec_instance(r1.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(2))])
+        .exec_instance(
+            r1.entry,
+            &[],
+            &[Value::Int(chirp::model::ChirpInt::Small(2))],
+        )
         .expect("exec check_sub(2)");
     assert!(matches!(out, Completion::Value(Value::Bool(true))));
 
-    let comp_val = engine.evaluator.env.get("check_comp").unwrap().value.clone();
-    let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_comp", &comp_val, None)
-        .expect("compile check_comp");
+    let comp_val = engine
+        .evaluator
+        .env
+        .get("check_comp")
+        .unwrap()
+        .value
+        .clone();
+    let r2 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "check_comp",
+        &comp_val,
+        None,
+    )
+    .expect("compile check_comp");
     assert!(r2.is_error_free());
     let mut vm2 = IrVm::new(&store, &mut engine.evaluator);
     let out2 = vm2
@@ -1700,19 +1775,25 @@ fn sec2_try_devirtualize_call_soundness_gaps() {
         let v = engine.evaluator.env.get(name).unwrap().value.clone();
         let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, name, &v, None)
             .expect("compile");
-        assert!(
-            !rep.is_error_free(),
-            "{name} must NOT be proved error-free"
-        );
+        assert!(!rep.is_error_free(), "{name} must NOT be proved error-free");
     }
 
     // Dependent result constraint must not be bypassed by devirtualization.
     let call_dep = engine.evaluator.env.get("call_dep").unwrap().value.clone();
-    let rep_dep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_dep", &call_dep, None)
-        .expect("compile call_dep");
+    let rep_dep = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "call_dep",
+        &call_dep,
+        None,
+    )
+    .expect("compile call_dep");
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let res = vm.exec_instance(rep_dep.entry, &[], &[]);
-    assert!(res.is_err(), "dep_fn(5) returning 6 must still fail dependent result check");
+    assert!(
+        res.is_err(),
+        "dep_fn(5) returning 6 must still fail dependent result check"
+    );
 }
 
 fn singleton_of(v: &Value) -> Option<&Value> {
@@ -1739,24 +1820,32 @@ fn sec2_promise_false_open_vs_frozen_and_const_fold_binary_open_trait() {
     let mut store = IrStore::new();
     // In Open mode, `_promise(false)` must remain a panic, not fold to TrapError.
     let pf_val = engine.evaluator.env.get("p_false").unwrap().value.clone();
-    let open_pf = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
-        .expect("refine_open");
+    let open_pf =
+        chirp::ir::refine_open(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
+            .expect("refine_open");
     assert_eq!(store.instance(open_pf).summary.remaining_trap_errors, 0);
     assert_eq!(store.instance(open_pf).summary.remaining_promises, 1);
 
     // In FrozenSnapshot mode, `_promise(false)` folds to TrapError.
-    let frozen_pf = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
-        .expect("compile_snapshot");
+    let frozen_pf =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "p_false", &pf_val, None)
+            .expect("compile_snapshot");
     assert!(!frozen_pf.is_error_free());
-    assert!(frozen_pf.violations.iter().any(|v| matches!(
-        v.kind,
-        chirp::ir::StaticViolationKind::ProvableTrapError(_)
-    )));
+    assert!(frozen_pf
+        .violations
+        .iter()
+        .any(|v| matches!(v.kind, chirp::ir::StaticViolationKind::ProvableTrapError(_))));
 
     // In Open mode, `1 ∈ OpenT` must NOT constant-fold to `false`.
     let open_in_val = engine.evaluator.env.get("open_in").unwrap().value.clone();
-    let open_in_inst = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "open_in", &open_in_val, None)
-        .expect("refine_open open_in");
+    let open_in_inst = chirp::ir::refine_open(
+        &mut store,
+        &mut engine.evaluator,
+        "open_in",
+        &open_in_val,
+        None,
+    )
+    .expect("refine_open open_in");
     assert!(
         !matches!(
             singleton_of(&store.instance(open_in_inst).summary.result_constraint),
@@ -1795,7 +1884,10 @@ fn sec2_frozen_snapshot_revision_invalidation_and_store_default_and_entry_checks
         &use_t,
         Some(vec![]),
     );
-    assert!(bad_len.is_err(), "expected arg_constraints length mismatch error");
+    assert!(
+        bad_len.is_err(),
+        "expected arg_constraints length mismatch error"
+    );
 
     // 3. FrozenSnapshot revision invalidation after registering new `impl`
     let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_t", &use_t, None)
@@ -1806,11 +1898,17 @@ fn sec2_frozen_snapshot_revision_invalidation_and_store_default_and_entry_checks
     ));
 
     engine
-        .eval_source("<sec2-impl>", "impl T for int { m(pos self: int): int => self }")
+        .eval_source(
+            "<sec2-impl>",
+            "impl T for int { m(pos self: int): int => self }",
+        )
         .expect("impl T for int");
     let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_t", &use_t, None)
         .expect("compile_snapshot 2");
-    assert_ne!(r1.entry, r2.entry, "snapshot after new impl must not reuse stale cache");
+    assert_ne!(
+        r1.entry, r2.entry,
+        "snapshot after new impl must not reuse stale cache"
+    );
     assert!(matches!(
         singleton_of(&store.instance(r2.entry).summary.result_constraint),
         Some(Value::Bool(true))
@@ -1828,10 +1926,22 @@ fn edge_unresolved_dynamic_call_and_trait_dispatch() {
             "#,
         )
         .expect("stage");
-    let fn_val = engine.evaluator.env.get("invoke_opaque").unwrap().value.clone();
+    let fn_val = engine
+        .evaluator
+        .env
+        .get("invoke_opaque")
+        .unwrap()
+        .value
+        .clone();
     let mut store = IrStore::new();
-    let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "invoke_opaque", &fn_val, None)
-        .expect("compile");
+    let rep = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "invoke_opaque",
+        &fn_val,
+        None,
+    )
+    .expect("compile");
     assert!(
         rep.violations.iter().any(|v| matches!(
             v.kind,
@@ -1865,11 +1975,17 @@ fn edge_open_mode_registry_barriers_and_revision() {
     let rev1 = store.instance(iid1).summary.refined_at_revision;
 
     engine
-        .eval_source("<edge-open-impl>", "impl T for int { m(pos self: int): int => self }")
+        .eval_source(
+            "<edge-open-impl>",
+            "impl T for int { m(pos self: int): int => self }",
+        )
         .expect("impl");
     let iid2 = chirp::ir::refine_open(&mut store, &mut engine.evaluator, "test_open", &f_val, None)
         .expect("refine_open 2");
-    assert_ne!(iid1, iid2, "new impl must advance revision and materialize new instance");
+    assert_ne!(
+        iid1, iid2,
+        "new impl must advance revision and materialize new instance"
+    );
     assert_ne!(rev1, store.instance(iid2).summary.refined_at_revision);
 }
 
@@ -1898,16 +2014,23 @@ fn edge_guards_has_field_can_index_can_deref() {
     );
 
     let idx_bad = engine.evaluator.env.get("idx_bad").unwrap().value.clone();
-    let r_idx = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "idx_bad", &idx_bad, None)
-        .expect("compile idx_bad");
+    let r_idx =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "idx_bad", &idx_bad, None)
+            .expect("compile idx_bad");
     assert!(r_idx.violations.iter().any(|v| matches!(
         v.kind,
         chirp::ir::StaticViolationKind::UndischargedGuard("GuardCanIndex")
     )));
 
     let deref_bad = engine.evaluator.env.get("deref_bad").unwrap().value.clone();
-    let r_deref = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "deref_bad", &deref_bad, None)
-        .expect("compile deref_bad");
+    let r_deref = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "deref_bad",
+        &deref_bad,
+        None,
+    )
+    .expect("compile deref_bad");
     assert!(r_deref.violations.iter().any(|v| matches!(
         v.kind,
         chirp::ir::StaticViolationKind::UndischargedGuard("GuardCanDeref")
@@ -1933,10 +2056,22 @@ fn edge_mutual_recursion_is_even_is_odd_compile_snapshot() {
             "#,
         )
         .expect("stage");
-    let check_even = engine.evaluator.env.get("check_even").unwrap().value.clone();
+    let check_even = engine
+        .evaluator
+        .env
+        .get("check_even")
+        .unwrap()
+        .value
+        .clone();
     let mut store = IrStore::new();
-    let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "check_even", &check_even, None)
-        .expect("compile check_even");
+    let rep = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "check_even",
+        &check_even,
+        None,
+    )
+    .expect("compile check_even");
     assert!(
         rep.is_error_free(),
         "check_even should verify cleanly, violations: {:?}",
@@ -1944,11 +2079,19 @@ fn edge_mutual_recursion_is_even_is_odd_compile_snapshot() {
     );
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let out6 = vm
-        .exec_instance(rep.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(6))])
+        .exec_instance(
+            rep.entry,
+            &[],
+            &[Value::Int(chirp::model::ChirpInt::Small(6))],
+        )
         .expect("exec 6");
     assert!(matches!(out6, Completion::Value(Value::Bool(true))));
     let out7 = vm
-        .exec_instance(rep.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(7))])
+        .exec_instance(
+            rep.entry,
+            &[],
+            &[Value::Int(chirp::model::ChirpInt::Small(7))],
+        )
         .expect("exec 7");
     assert!(matches!(out7, Completion::Value(Value::Bool(false))));
 }
@@ -1973,7 +2116,11 @@ fn edge_inline_closure_with_captures_and_prepare_entry_errors() {
     assert!(rep.is_error_free(), "violations: {:?}", rep.violations);
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let out = vm
-        .exec_instance(rep.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(10))])
+        .exec_instance(
+            rep.entry,
+            &[],
+            &[Value::Int(chirp::model::ChirpInt::Small(10))],
+        )
         .expect("exec run(10)");
     assert!(matches!(
         out,
@@ -2118,17 +2265,25 @@ fn audit_soundness_recursive_novalue_promise_belongs_and_check_ops() {
 
     // 1. `rec_nv` must NOT be accepted as error-free (GuardValue on recursive call must remain).
     let rec_nv = engine.evaluator.env.get("rec_nv").unwrap().value.clone();
-    let r_rec = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "rec_nv", &rec_nv, None)
-        .expect("compile rec_nv");
+    let r_rec =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "rec_nv", &rec_nv, None)
+            .expect("compile rec_nv");
     assert!(
         !r_rec.is_error_free(),
         "recursive function returning NoValue on base case must not verify as error-free"
     );
 
     // 2. Provably false `_promise(x ∈ {2})` for `x: {1}` must be rejected.
-    let bad_pb = engine.evaluator.env.get("bad_promise_belongs").unwrap().value.clone();
-    let r_pb = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_pb", &bad_pb, None)
-        .expect("compile bad_pb");
+    let bad_pb = engine
+        .evaluator
+        .env
+        .get("bad_promise_belongs")
+        .unwrap()
+        .value
+        .clone();
+    let r_pb =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_pb", &bad_pb, None)
+            .expect("compile bad_pb");
     assert!(
         !r_pb.is_error_free(),
         "provably false PromiseBelongs must fail static check"
@@ -2136,30 +2291,68 @@ fn audit_soundness_recursive_novalue_promise_belongs_and_check_ops() {
 
     // 3. `impl` inside frozen function must be rejected.
     let bad_impl = engine.evaluator.env.get("bad_impl").unwrap().value.clone();
-    let r_impl = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_impl", &bad_impl, None)
-        .expect("compile bad_impl");
-    assert!(!r_impl.is_error_free(), "Op::ImplTrait must fail static check");
+    let r_impl = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "bad_impl",
+        &bad_impl,
+        None,
+    )
+    .expect("compile bad_impl");
+    assert!(
+        !r_impl.is_error_free(),
+        "Op::ImplTrait must fail static check"
+    );
 
     // 4. Duplicate fields in record literal must be rejected.
-    let bad_dup = engine.evaluator.env.get("bad_dup_rec").unwrap().value.clone();
-    let r_dup = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dup", &bad_dup, None)
-        .expect("compile bad_dup");
-    assert!(!r_dup.is_error_free(), "duplicate record field must fail static check");
+    let bad_dup = engine
+        .evaluator
+        .env
+        .get("bad_dup_rec")
+        .unwrap()
+        .value
+        .clone();
+    let r_dup =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dup", &bad_dup, None)
+            .expect("compile bad_dup");
+    assert!(
+        !r_dup.is_error_free(),
+        "duplicate record field must fail static check"
+    );
 
     // 5. Staged factory closures with distinct param constraints verify cleanly.
     let use_both = engine.evaluator.env.get("use_both").unwrap().value.clone();
-    let r_both = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "use_both", &use_both, None)
-        .expect("compile use_both");
-    assert!(r_both.is_error_free(), "violations: {:?}", r_both.violations);
+    let r_both = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "use_both",
+        &use_both,
+        None,
+    )
+    .expect("compile use_both");
+    assert!(
+        r_both.is_error_free(),
+        "violations: {:?}",
+        r_both.violations
+    );
 
     // 6. Recursive closure capturing a data value devirtualizes and verifies cleanly.
     let add3 = engine.evaluator.env.get("add3").unwrap().value.clone();
-    let r_add3 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "add3", &add3, None)
-        .expect("compile add3");
-    assert!(r_add3.is_error_free(), "violations: {:?}", r_add3.violations);
+    let r_add3 =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "add3", &add3, None)
+            .expect("compile add3");
+    assert!(
+        r_add3.is_error_free(),
+        "violations: {:?}",
+        r_add3.violations
+    );
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
     let out = vm
-        .exec_instance(r_add3.entry, &[], &[Value::Int(chirp::model::ChirpInt::Small(4))])
+        .exec_instance(
+            r_add3.entry,
+            &[],
+            &[Value::Int(chirp::model::ChirpInt::Small(4))],
+        )
         .expect("exec add3(4)");
     assert!(matches!(
         out,
@@ -2216,7 +2409,9 @@ fn regression_long_copy_chain_refinement() {
     });
     chirp::ir::refine_instance(&mut store, &mut engine.evaluator, iid);
     let mut vm = IrVm::new(&store, &mut engine.evaluator);
-    let out = vm.exec_instance(iid, &[], &[]).expect("exec long copy chain");
+    let out = vm
+        .exec_instance(iid, &[], &[])
+        .expect("exec long copy chain");
     assert!(matches!(
         out,
         Completion::Value(Value::Int(ref i)) if i == &chirp::model::ChirpInt::Small(42)
@@ -2368,8 +2563,9 @@ fn static_checker_record_ops_and_rejections() {
         "bad_spread",
     ] {
         let f = engine.evaluator.env.get(bad_name).unwrap().value.clone();
-        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, bad_name, &f, None)
-            .expect("compile bad");
+        let rep =
+            chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, bad_name, &f, None)
+                .expect("compile bad");
         assert!(
             !rep.is_error_free(),
             "{bad_name} must be rejected by static checker"
@@ -2395,13 +2591,20 @@ fn specialize_non_singleton_subsumption_reuses_instance() {
     let call_int = engine.evaluator.env.get("call_int").unwrap().value.clone();
     let call_u8 = engine.evaluator.env.get("call_u8").unwrap().value.clone();
 
-    let r1 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_int", &call_int, None)
-        .expect("compile call_int");
+    let r1 = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "call_int",
+        &call_int,
+        None,
+    )
+    .expect("compile call_int");
     assert!(r1.is_error_free(), "violations: {:?}", r1.violations);
     let count_after_int = store.instances.len();
 
-    let r2 = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_u8", &call_u8, None)
-        .expect("compile call_u8");
+    let r2 =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "call_u8", &call_u8, None)
+            .expect("compile call_u8");
     assert!(r2.is_error_free(), "violations: {:?}", r2.violations);
     // `call_u8` adds its own entry instance, but should subsume-reuse `inc(int)` instead of
     // materializing a second `inc(u8)` instance.
@@ -2430,17 +2633,23 @@ fn premerge_dependent_result_and_direct_call_lexical_finals() {
         .expect("stage");
     let mut store = IrStore::new();
     let bad_dep = engine.evaluator.env.get("bad_dep").unwrap().value.clone();
-    let r_bad = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dep", &bad_dep, None)
-        .expect("compile bad_dep");
+    let r_bad =
+        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_dep", &bad_dep, None)
+            .expect("compile bad_dep");
     assert!(
         !r_bad.is_error_free(),
         "dependent result violation must not pass compile_snapshot"
     );
 
     let noval_dep = engine.evaluator.env.get("noval_dep").unwrap().value.clone();
-    let r_noval =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "noval_dep", &noval_dep, None)
-            .expect("compile noval_dep");
+    let r_noval = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "noval_dep",
+        &noval_dep,
+        None,
+    )
+    .expect("compile noval_dep");
     assert!(
         !r_noval.is_error_free(),
         "dependent result NoValue fallthrough must not pass compile_snapshot"
@@ -2487,10 +2696,18 @@ fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
 
     // _panic(non-string) must fail compile_snapshot (missing string belonging proof).
     let bad_panic = engine.evaluator.env.get("bad_panic").unwrap().value.clone();
-    let r_panic =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "bad_panic", &bad_panic, None)
-            .expect("compile bad_panic");
-    assert!(!r_panic.is_error_free(), "_panic(int) must not be error-free");
+    let r_panic = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "bad_panic",
+        &bad_panic,
+        None,
+    )
+    .expect("compile bad_panic");
+    assert!(
+        !r_panic.is_error_free(),
+        "_panic(int) must not be error-free"
+    );
 
     // Undefined LoadGlobal must fold to ProvableTrapError in FrozenSnapshot.
     let v0 = chirp::ir::ValId(0);
@@ -2539,9 +2756,14 @@ fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
 
     // Duplicate enum symbols must fail compile_snapshot.
     let dup_enum = engine.evaluator.env.get("dup_enum").unwrap().value.clone();
-    let r_enum =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "dup_enum", &dup_enum, None)
-            .expect("compile dup_enum");
+    let r_enum = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "dup_enum",
+        &dup_enum,
+        None,
+    )
+    .expect("compile dup_enum");
     assert!(!r_enum.is_error_free(), "duplicate enum symbols must fail");
 
     // PredicateSet belonging must not be silently folded away and is flagged as unresolved user code.
@@ -2549,13 +2771,27 @@ fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
     let r_pred =
         chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "pred_in", &pred_in, None)
             .expect("compile pred_in");
-    assert!(!r_pred.is_error_free(), "PredicateSet belonging must not fold away");
+    assert!(
+        !r_pred.is_error_free(),
+        "PredicateSet belonging must not fold away"
+    );
 
     // UpdateRecord on a struct base is permitted in compile_snapshot.
-    let upd_struct = engine.evaluator.env.get("upd_struct").unwrap().value.clone();
-    let r_upd =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "upd_struct", &upd_struct, None)
-            .expect("compile upd_struct");
+    let upd_struct = engine
+        .evaluator
+        .env
+        .get("upd_struct")
+        .unwrap()
+        .value
+        .clone();
+    let r_upd = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "upd_struct",
+        &upd_struct,
+        None,
+    )
+    .expect("compile upd_struct");
     assert!(
         r_upd.is_error_free(),
         "UpdateRecord on struct base should be error-free: {:?}",
@@ -2599,10 +2835,10 @@ fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
     chirp::ir::refine_instance(&mut store, &mut engine.evaluator, mut_g_iid);
     let r_mut_g = chirp::ir::verify_reachable_instances(&store, mut_g_iid);
     assert!(
-        r_mut_g
-            .violations
-            .iter()
-            .any(|v| matches!(v.kind, chirp::ir::StaticViolationKind::UndischargedGuard("LoadGlobal"))),
+        r_mut_g.violations.iter().any(|v| matches!(
+            v.kind,
+            chirp::ir::StaticViolationKind::UndischargedGuard("LoadGlobal")
+        )),
         "mutable LoadGlobal must be flagged, got {:?}",
         r_mut_g.violations
     );
@@ -2672,7 +2908,10 @@ fn premerge_panic_non_string_load_global_and_snapshot_env_invalidation() {
         Vec::new(),
         mode2,
     );
-    assert_ne!(k_iid1, k_iid2, "shadowing K must invalidate frozen snapshot cache");
+    assert_ne!(
+        k_iid1, k_iid2,
+        "shadowing K must invalidate frozen snapshot cache"
+    );
     let mut vm2 = IrVm::new(&store, &mut engine.evaluator);
     let v2 = match vm2.exec_instance(k_iid2, &[], &[]).unwrap() {
         Completion::Value(v) => v,
@@ -2735,13 +2974,23 @@ fn premerge_open_registry_barrier_and_negative_subsumption_and_top_level_immut()
     let mut store2 = IrStore::new();
     let call_int = engine2.evaluator.env.get("call_int").unwrap().value.clone();
     let call_pos = engine2.evaluator.env.get("call_pos").unwrap().value.clone();
-    let r_int =
-        chirp::ir::compile_snapshot(&mut store2, &mut engine2.evaluator, "call_int", &call_int, None)
-            .expect("compile call_int");
+    let r_int = chirp::ir::compile_snapshot(
+        &mut store2,
+        &mut engine2.evaluator,
+        "call_int",
+        &call_int,
+        None,
+    )
+    .expect("compile call_int");
     assert!(!r_int.is_error_free(), "inv(int) has div-by-zero guard");
-    let r_pos =
-        chirp::ir::compile_snapshot(&mut store2, &mut engine2.evaluator, "call_pos", &call_pos, None)
-            .expect("compile call_pos");
+    let r_pos = chirp::ir::compile_snapshot(
+        &mut store2,
+        &mut engine2.evaluator,
+        "call_pos",
+        &call_pos,
+        None,
+    )
+    .expect("compile call_pos");
     assert!(
         r_pos.is_error_free(),
         "inv(>0) must materialize a fresh error-free instance instead of reusing unclean inv(int): {:?}",
@@ -2797,7 +3046,13 @@ fn audit_fix_native_call_checking_and_custom_range_deref_sets() {
         "_seq_slice can raise an error and must not be reported error-free"
     );
 
-    let bad_rec_get = engine.evaluator.env.get("bad_rec_get").unwrap().value.clone();
+    let bad_rec_get = engine
+        .evaluator
+        .env
+        .get("bad_rec_get")
+        .unwrap()
+        .value
+        .clone();
     let r2 = chirp::ir::compile_snapshot(
         &mut store,
         &mut engine.evaluator,
@@ -2848,7 +3103,13 @@ fn audit_fix_native_call_checking_and_custom_range_deref_sets() {
         )
         .expect("stage custom sets");
     let mut store2 = IrStore::new();
-    let check_range = engine2.evaluator.env.get("check_range").unwrap().value.clone();
+    let check_range = engine2
+        .evaluator
+        .env
+        .get("check_range")
+        .unwrap()
+        .value
+        .clone();
     let rr = chirp::ir::compile_snapshot(
         &mut store2,
         &mut engine2.evaluator,
@@ -2861,7 +3122,13 @@ fn audit_fix_native_call_checking_and_custom_range_deref_sets() {
         !rr.is_error_free(),
         "custom _Orderable RangeSet membership invokes user le and must not be marked error-free"
     );
-    let check_deref = engine2.evaluator.env.get("check_deref").unwrap().value.clone();
+    let check_deref = engine2
+        .evaluator
+        .env
+        .get("check_deref")
+        .unwrap()
+        .value
+        .clone();
     let rd = chirp::ir::compile_snapshot(
         &mut store2,
         &mut engine2.evaluator,
@@ -2902,8 +3169,9 @@ fn audit_fix_flow_sensitive_check_and_predicate_set_and_open_loop_barrier() {
     let mut store = IrStore::new();
     for name in ["narrow_cmp", "narrow_ret", "narrow_rec", "pred_cmp"] {
         let f_val = engine.evaluator.env.get(name).unwrap().value.clone();
-        let rep = chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, name, &f_val, None)
-            .expect("compile");
+        let rep =
+            chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, name, &f_val, None)
+                .expect("compile");
         assert!(
             rep.is_error_free(),
             "{name} should be error-free, got violations: {:?}",
@@ -2996,13 +3264,19 @@ fn audit_fix_lowering_edge_cases_enum_path_assign_decls_and_continue() {
     // 4. Lambda and PredicateSet `_`-prefix check must run before subexpressions.
     let mut engine5 = make_engine();
     let err = engine5
-        .eval_source("<lambda-underscore>", r#"let f = fn(_x: _panic("boom")) => 1;"#)
+        .eval_source(
+            "<lambda-underscore>",
+            r#"let f = fn(_x: _panic("boom")) => 1;"#,
+        )
         .expect_err("lambda param _x must trap Error before constraint panic");
     assert_eq!(err.kind, TrapKind::Error);
 
     let mut engine6 = make_engine();
     let err = engine6
-        .eval_source("<pred-underscore>", r#"let s = { _x: _panic("boom") | true };"#)
+        .eval_source(
+            "<pred-underscore>",
+            r#"let s = { _x: _panic("boom") | true };"#,
+        )
         .expect_err("predicate set var _x must trap Error before domain panic");
     assert_eq!(err.kind, TrapKind::Error);
 
@@ -3175,9 +3449,14 @@ fn inline_direct_call_does_not_inline_promise_belongs_and_runtime_picks_open_ins
 
     let caller_val = engine.evaluator.env.get("caller").unwrap().value.clone();
     let mut store = chirp::ir::IrStore::new();
-    let report =
-        chirp::ir::compile_snapshot(&mut store, &mut engine.evaluator, "caller", &caller_val, None)
-            .expect("compile_snapshot must succeed");
+    let report = chirp::ir::compile_snapshot(
+        &mut store,
+        &mut engine.evaluator,
+        "caller",
+        &caller_val,
+        None,
+    )
+    .expect("compile_snapshot must succeed");
     assert!(report.is_error_free());
     // `helper` contains `PromiseBelongs`, so `caller` must retain `DirectCall` rather than inlining it.
     let caller_has_direct_call = store.instance(report.entry).blocks.iter().any(|bb| {

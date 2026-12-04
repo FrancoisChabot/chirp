@@ -10,7 +10,10 @@ fn fmt_val(v: ValId) -> String {
 }
 
 fn fmt_vals(vs: &[ValId]) -> String {
-    vs.iter().map(|v| fmt_val(*v)).collect::<Vec<_>>().join(", ")
+    vs.iter()
+        .map(|v| fmt_val(*v))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn fmt_binop(op: BinaryOp) -> &'static str {
@@ -109,7 +112,11 @@ fn fmt_guard(g: &GuardOp) -> String {
             fmt_val(*loop_id)
         ),
         GuardOp::PromiseBelongs { val, set } => {
-            format!("guard_promise_belongs({}, {})", fmt_val(*val), fmt_val(*set))
+            format!(
+                "guard_promise_belongs({}, {})",
+                fmt_val(*val),
+                fmt_val(*set)
+            )
         }
         GuardOp::Promise { cond } => format!("guard_promise({})", fmt_val(*cond)),
     }
@@ -144,7 +151,11 @@ fn fmt_op(op: &Op) -> String {
                 format!("{} ", mods.join(" "))
             };
             match constraint {
-                Some(c) => format!("define_global {m}{name}: {} = {}", fmt_val(*c), fmt_val(*value)),
+                Some(c) => format!(
+                    "define_global {m}{name}: {} = {}",
+                    fmt_val(*c),
+                    fmt_val(*value)
+                ),
                 None => format!("define_global {m}{name} = {}", fmt_val(*value)),
             }
         }
@@ -174,7 +185,11 @@ fn fmt_op(op: &Op) -> String {
             format!("record {{ ...{}, {inner} }}", fmt_val(*base))
         }
         Op::SetField { base, field, value } => {
-            format!("set_field({}.{field} = {})", fmt_val(*base), fmt_val(*value))
+            format!(
+                "set_field({}.{field} = {})",
+                fmt_val(*base),
+                fmt_val(*value)
+            )
         }
         Op::SetIndex { base, index, value } => {
             format!(
@@ -210,7 +225,12 @@ fn fmt_op(op: &Op) -> String {
                 .map(|s| {
                     let pos = if s.is_pos { "pos " } else { "" };
                     match s.default {
-                        Some(d) => format!("{pos}{}: {} = {}", s.name, fmt_val(s.constraint), fmt_val(d)),
+                        Some(d) => format!(
+                            "{pos}{}: {} = {}",
+                            s.name,
+                            fmt_val(s.constraint),
+                            fmt_val(d)
+                        ),
                         None => format!("{pos}{}: {}", s.name, fmt_val(s.constraint)),
                     }
                 })
@@ -301,7 +321,11 @@ fn fmt_op(op: &Op) -> String {
             if *pure_eval {
                 suffix.push_str(" [pure]");
             }
-            format!("dyn_call {}({}){suffix}", fmt_val(*callee), parts.join(", "))
+            format!(
+                "dyn_call {}({}){suffix}",
+                fmt_val(*callee),
+                parts.join(", ")
+            )
         }
         Op::SpreadCall {
             callee,
@@ -317,7 +341,11 @@ fn fmt_op(op: &Op) -> String {
                 Some(recv) => format!(" [belongs_range={}]", fmt_val(*recv)),
                 None => String::new(),
             };
-            format!("spread_call {}({}){suffix}", fmt_val(*callee), parts.join(", "))
+            format!(
+                "spread_call {}({}){suffix}",
+                fmt_val(*callee),
+                parts.join(", ")
+            )
         }
         Op::EnumStart { source, check_set } => {
             format!("enum_start({}, check_set={check_set})", fmt_val(*source))

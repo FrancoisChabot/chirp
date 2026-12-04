@@ -137,8 +137,7 @@ fn manifest_validation_errors_are_trapped() {
     for (filename, content, expected_substr) in cases {
         fs::write(dir.join(filename), content).expect("write manifest");
         let src = format!(r#"let m = _import("./{filename}", format="ffi");"#);
-        let err = eval_in_dir(&dir, &src)
-            .expect_err(&format!("{filename} should fail validation"));
+        let err = eval_in_dir(&dir, &src).expect_err(&format!("{filename} should fail validation"));
         assert_eq!(err.kind, TrapKind::Error);
         assert!(
             err.message.contains(expected_substr),

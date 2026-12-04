@@ -451,10 +451,7 @@ pub(super) fn invoke_native(
         | NativeId::UnicodeIsUppercase
         | NativeId::UnicodeIsControl => {
             let Some(Value::Char(cp)) = rec.0.get("c") else {
-                return Err(eval.trap_error(
-                    format!("invalid argument for `{}`", id.name()),
-                    span,
-                ));
+                return Err(eval.trap_error(format!("invalid argument for `{}`", id.name()), span));
             };
             let result = cp.as_char().is_some_and(|ch| match id {
                 NativeId::UnicodeIsXidStart => unicode_ident::is_xid_start(ch),

@@ -164,14 +164,7 @@ impl<'a> IrVm<'a> {
         };
         if sets::is_set(self.eval, self_arg) {
             let br = sets::BelongsRange::from_value(self.eval, br_val, span)?;
-            sets::verify_belongs_range_obligation(
-                self.eval,
-                self_arg,
-                cands_arg,
-                br,
-                b_fn,
-                span,
-            )?;
+            sets::verify_belongs_range_obligation(self.eval, self_arg, cands_arg, br, b_fn, span)?;
         }
         Ok(())
     }
@@ -446,10 +439,7 @@ impl<'a> IrVm<'a> {
                                 let mut members = sv.members.clone();
                                 members.insert(field.clone(), new_val);
                                 let new_sv = call::construct_struct_from_fields(
-                                    self.eval,
-                                    &sv.def,
-                                    &members,
-                                    span,
+                                    self.eval, &sv.def, &members, span,
                                 )?;
                                 Value::StructValue(new_sv)
                             }
@@ -491,10 +481,9 @@ impl<'a> IrVm<'a> {
                             ));
                         };
                         let Some(idx) = idx_int.to_usize_checked() else {
-                            return Err(self.eval.trap_error(
-                                format!("index {idx_int} out of bounds"),
-                                span,
-                            ));
+                            return Err(self
+                                .eval
+                                .trap_error(format!("index {idx_int} out of bounds"), span));
                         };
                         if idx >= items.len() {
                             return Err(self.eval.trap_error(
@@ -536,8 +525,7 @@ impl<'a> IrVm<'a> {
 
                     Op::MakeLabelSet(name) => {
                         if let Some(res) = instruction.result {
-                            regs[res.0 as usize] =
-                                Value::LabelSet(Rc::new(LabelSet(name.clone())));
+                            regs[res.0 as usize] = Value::LabelSet(Rc::new(LabelSet(name.clone())));
                         }
                     }
 
@@ -545,10 +533,9 @@ impl<'a> IrVm<'a> {
                         let mut set = BTreeSet::new();
                         for sym in symbols {
                             if !set.insert(sym.clone()) {
-                                return Err(self.eval.trap_error(
-                                    format!("duplicate enum symbol `{sym}`"),
-                                    span,
-                                ));
+                                return Err(self
+                                    .eval
+                                    .trap_error(format!("duplicate enum symbol `{sym}`"), span));
                             }
                         }
                         if let Some(res) = instruction.result {
@@ -779,11 +766,9 @@ impl<'a> IrVm<'a> {
                             ));
                         }
                         let rc = match result {
-                            Some(ir_rc) => Some(self.build_ir_result_constraint(
-                                ir_rc,
-                                &ps.shape,
-                                &regs,
-                            )?),
+                            Some(ir_rc) => {
+                                Some(self.build_ir_result_constraint(ir_rc, &ps.shape, &regs)?)
+                            }
                             None => None,
                         };
                         if let Some(res) = instruction.result {
@@ -878,11 +863,9 @@ impl<'a> IrVm<'a> {
                             predicate: pred_comp,
                         });
                         let rc = match result_constraint {
-                            Some(ir_rc) => Some(self.build_ir_result_constraint(
-                                ir_rc,
-                                &param_space,
-                                &regs,
-                            )?),
+                            Some(ir_rc) => {
+                                Some(self.build_ir_result_constraint(ir_rc, &param_space, &regs)?)
+                            }
                             None => None,
                         };
                         let caps: Vec<(String, Value)> = cap_specs
@@ -914,8 +897,7 @@ impl<'a> IrVm<'a> {
                     } => {
                         self.stats.dynamic_calls += 1;
                         let callee_val = regs[callee.0 as usize].clone();
-                        let call_args =
-                            self.build_resolved_args(&regs, unnamed, named, span)?;
+                        let call_args = self.build_resolved_args(&regs, unnamed, named, span)?;
                         let br_args = belongs_range_receiver.map(|_| call_args.clone());
                         if *pure_eval {
                             self.eval.pure_eval_depth += 1;
@@ -1052,19 +1034,18 @@ impl<'a> IrVm<'a> {
                         let iface = self.eval.resolve_interface(&tr, &nat, span)?;
                         let mut fields = BTreeMap::new();
                         for (name, v) in entries {
-                            if fields.insert(name.clone(), regs[v.0 as usize].clone()).is_some() {
+                            if fields
+                                .insert(name.clone(), regs[v.0 as usize].clone())
+                                .is_some()
+                            {
                                 return Err(self.eval.trap_error(
                                     format!("duplicate field `{name}` in `impl` block"),
                                     span,
                                 ));
                             }
                         }
-                        let sv = call::construct_struct_from_fields(
-                            self.eval,
-                            &iface,
-                            &fields,
-                            span,
-                        )?;
+                        let sv =
+                            call::construct_struct_from_fields(self.eval, &iface, &fields, span)?;
                         self.eval
                             .implement_trait(&tr, &nat, Value::StructValue(sv), span)?;
                     }
@@ -1080,7 +1061,9 @@ impl<'a> IrVm<'a> {
                     Op::CheckLabel { label } => {
                         if label.starts_with('_') && !self.eval.modules.is_boot_site(span) {
                             return Err(self.eval.trap_error(
-                                format!("cannot define reserved label `#{label}` outside bootstrap"),
+                                format!(
+                                    "cannot define reserved label `#{label}` outside bootstrap"
+                                ),
                                 span,
                             ));
                         }
@@ -1154,7 +1137,10 @@ impl<'a> IrVm<'a> {
                         }
                     }
 
-                    Op::NativeCall { id, args: arg_pairs } => {
+                    Op::NativeCall {
+                        id,
+                        args: arg_pairs,
+                    } => {
                         self.stats.native_calls += 1;
                         let mut map = BTreeMap::new();
                         for (k, v) in arg_pairs {
@@ -1172,7 +1158,8 @@ impl<'a> IrVm<'a> {
                             param_order: Vec::new(),
                             captures: Vec::new(),
                         }));
-                        let comp = call::invoke_value_direct(self.eval, &native_val, arg_rec, span)?;
+                        let comp =
+                            call::invoke_value_direct(self.eval, &native_val, arg_rec, span)?;
                         if let Some(res) = instruction.result {
                             match comp {
                                 Completion::Value(v) => {
@@ -1297,9 +1284,7 @@ impl<'a> IrVm<'a> {
                 }
 
                 Terminator::Unreachable => {
-                    return Err(self
-                        .eval
-                        .trap_error("entered unreachable IR block", None));
+                    return Err(self.eval.trap_error("entered unreachable IR block", None));
                 }
             }
         }
@@ -1378,26 +1363,26 @@ impl<'a> IrVm<'a> {
                 } = rc.as_ref()
                 {
                     if let Some(default_inst) = self.store.default_instance_for_origin(*origin) {
-                            if self.eval.call_stack.len() >= self.eval.config.max_call_depth {
-                                return Err(self.eval.trap_error(
-                                    format!(
-                                        "maximum call depth ({}) exceeded",
-                                        self.eval.config.max_call_depth
-                                    ),
-                                    span,
-                                ));
-                            }
-                            let supplied = match args {
-                                ResolvedCallArgs::Empty => BTreeMap::new(),
-                                ResolvedCallArgs::Named(m) => m,
-                                ResolvedCallArgs::Positional { unnamed, mut named } => {
-                                    let avail: Vec<String> = param_order
-                                        .iter()
-                                        .filter(|p| !named.contains_key(*p))
-                                        .cloned()
-                                        .collect();
-                                    if unnamed.len() > avail.len() {
-                                        return Err(self.eval.trap_error(
+                        if self.eval.call_stack.len() >= self.eval.config.max_call_depth {
+                            return Err(self.eval.trap_error(
+                                format!(
+                                    "maximum call depth ({}) exceeded",
+                                    self.eval.config.max_call_depth
+                                ),
+                                span,
+                            ));
+                        }
+                        let supplied = match args {
+                            ResolvedCallArgs::Empty => BTreeMap::new(),
+                            ResolvedCallArgs::Named(m) => m,
+                            ResolvedCallArgs::Positional { unnamed, mut named } => {
+                                let avail: Vec<String> = param_order
+                                    .iter()
+                                    .filter(|p| !named.contains_key(*p))
+                                    .cloned()
+                                    .collect();
+                                if unnamed.len() > avail.len() {
+                                    return Err(self.eval.trap_error(
                                             format!(
                                                 "too many positional arguments: expected at most {}, got {}",
                                                 avail.len(),
@@ -1405,109 +1390,109 @@ impl<'a> IrVm<'a> {
                                             ),
                                             span,
                                         ));
-                                    }
-                                    for (u, pname) in unnamed.into_iter().zip(avail) {
-                                        named.insert(pname, u);
-                                    }
-                                    named
                                 }
-                            };
-                            let completed = call::record_completion(
-                                self.eval,
-                                param_space,
-                                param_defaults,
-                                &supplied,
-                                span,
-                            )?;
-                            let cap_vals: Vec<Value> = captures
-                                .iter()
-                                .map(|(_, v)| crate::model::upgrade_value_knots(v))
-                                .collect();
-                            let arg_vals: Vec<Value> = param_names
-                                .iter()
-                                .map(|n| completed.0.get(n).cloned().unwrap_or(Value::Bool(false)))
-                                .collect();
-                            self.eval.call_stack.push(StackFrame {
-                                name: format!("lambda@{origin}"),
-                                span,
-                            });
-                            self.eval.env.push_lexical_frame(lexical_finals.clone());
-                            let exec_res = self.exec_instance(default_inst, &cap_vals, &arg_vals);
-                            self.eval.env.pop_frame();
-                            let checked = (|| -> Result<Completion, Signal> {
-                                let out = exec_res?;
-                                if let Some(res_c) = result_constraint {
-                                    let expected_set = match res_c {
-                                        ResultConstraint::Fixed(s) => s.clone(),
-                                        ResultConstraint::Dependent(dep) => {
-                                            let arg_rec = Value::Record(Rc::new(completed.clone()));
-                                            self.eval.pure_eval_depth += 1;
-                                            let dep_res = call::invoke_value_direct(
-                                                self.eval,
-                                                &Value::Computation(dep.computation.clone()),
-                                                arg_rec,
-                                                span,
-                                            );
-                                            self.eval.pure_eval_depth -= 1;
-                                            match dep_res? {
-                                                Completion::Value(s) => {
-                                                    sets::require_set(self.eval, &s, span)?;
-                                                    s
-                                                }
-                                                Completion::NoValue => {
-                                                    return Err(self.eval.trap_error(
+                                for (u, pname) in unnamed.into_iter().zip(avail) {
+                                    named.insert(pname, u);
+                                }
+                                named
+                            }
+                        };
+                        let completed = call::record_completion(
+                            self.eval,
+                            param_space,
+                            param_defaults,
+                            &supplied,
+                            span,
+                        )?;
+                        let cap_vals: Vec<Value> = captures
+                            .iter()
+                            .map(|(_, v)| crate::model::upgrade_value_knots(v))
+                            .collect();
+                        let arg_vals: Vec<Value> = param_names
+                            .iter()
+                            .map(|n| completed.0.get(n).cloned().unwrap_or(Value::Bool(false)))
+                            .collect();
+                        self.eval.call_stack.push(StackFrame {
+                            name: format!("lambda@{origin}"),
+                            span,
+                        });
+                        self.eval.env.push_lexical_frame(lexical_finals.clone());
+                        let exec_res = self.exec_instance(default_inst, &cap_vals, &arg_vals);
+                        self.eval.env.pop_frame();
+                        let checked = (|| -> Result<Completion, Signal> {
+                            let out = exec_res?;
+                            if let Some(res_c) = result_constraint {
+                                let expected_set = match res_c {
+                                    ResultConstraint::Fixed(s) => s.clone(),
+                                    ResultConstraint::Dependent(dep) => {
+                                        let arg_rec = Value::Record(Rc::new(completed.clone()));
+                                        self.eval.pure_eval_depth += 1;
+                                        let dep_res = call::invoke_value_direct(
+                                            self.eval,
+                                            &Value::Computation(dep.computation.clone()),
+                                            arg_rec,
+                                            span,
+                                        );
+                                        self.eval.pure_eval_depth -= 1;
+                                        match dep_res? {
+                                            Completion::Value(s) => {
+                                                sets::require_set(self.eval, &s, span)?;
+                                                s
+                                            }
+                                            Completion::NoValue => {
+                                                return Err(self.eval.trap_error(
                                                         "dependent result constraint completed without a value",
                                                         span,
                                                     ));
-                                                }
                                             }
                                         }
-                                    };
-                                    match &out {
-                                        Completion::Value(v) => {
-                                            let is_transient = self.eval.stability.mode()
-                                                == StabilityMode::TransientPredicate;
-                                            if !is_transient {
-                                                self.eval.stability.push(StabilityMode::Strict);
-                                            }
-                                            let ok = sets::validate_belonging(
-                                                self.eval,
-                                                v,
-                                                &expected_set,
-                                                span,
-                                            );
-                                            if !is_transient {
-                                                let stab = self.eval.stability.finish_strict(span);
-                                                if !ok? {
-                                                    return Err(self.eval.trap_error(
+                                    }
+                                };
+                                match &out {
+                                    Completion::Value(v) => {
+                                        let is_transient = self.eval.stability.mode()
+                                            == StabilityMode::TransientPredicate;
+                                        if !is_transient {
+                                            self.eval.stability.push(StabilityMode::Strict);
+                                        }
+                                        let ok = sets::validate_belonging(
+                                            self.eval,
+                                            v,
+                                            &expected_set,
+                                            span,
+                                        );
+                                        if !is_transient {
+                                            let stab = self.eval.stability.finish_strict(span);
+                                            if !ok? {
+                                                return Err(self.eval.trap_error(
                                                         format!(
                                                             "return value {v} does not belong to result constraint {expected_set}"
                                                         ),
                                                         span,
                                                     ));
-                                                }
-                                                stab?;
-                                            } else if !ok? {
-                                                return Err(self.eval.trap_error(
+                                            }
+                                            stab?;
+                                        } else if !ok? {
+                                            return Err(self.eval.trap_error(
                                                     format!(
                                                         "return value {v} does not belong to result constraint {expected_set}"
                                                     ),
                                                     span,
                                                 ));
-                                            }
-                                        }
-                                        Completion::NoValue => {
-                                            return Err(self.eval.trap_error(
-                                                "result-constrained lambda completed without a value",
-                                                span,
-                                            ));
                                         }
                                     }
+                                    Completion::NoValue => {
+                                        return Err(self.eval.trap_error(
+                                            "result-constrained lambda completed without a value",
+                                            span,
+                                        ));
+                                    }
                                 }
-                                Ok(out)
-                            })();
-                            self.eval.call_stack.pop();
-                            return checked;
+                            }
+                            Ok(out)
+                        })();
+                        self.eval.call_stack.pop();
+                        return checked;
                     }
                 }
             }
@@ -1557,7 +1542,9 @@ impl<'a> IrVm<'a> {
                 Ok(())
             }
 
-            GuardOp::RequireSet { val } => sets::require_set(self.eval, &regs[val.0 as usize], span),
+            GuardOp::RequireSet { val } => {
+                sets::require_set(self.eval, &regs[val.0 as usize], span)
+            }
 
             GuardOp::RequireBool { val } => {
                 let _ = sets::check_is_bool(self.eval, &regs[val.0 as usize], span)?;
@@ -1600,7 +1587,9 @@ impl<'a> IrVm<'a> {
             GuardOp::CanDeref { val } => {
                 let v = &regs[val.0 as usize];
                 let Some(deref_tr) = self.eval.registry.dereferenceable_trait.clone() else {
-                    return Err(self.eval.trap_error("`_Dereferenceable` trait not registered", span));
+                    return Err(self
+                        .eval
+                        .trap_error("`_Dereferenceable` trait not registered", span));
                 };
                 let nat = v.nature();
                 let Some(impl_sv) = self.eval.registry.get_implementation(&deref_tr, &nat) else {
@@ -1651,10 +1640,9 @@ impl<'a> IrVm<'a> {
                         if self.eval.registry.implements(tr, nat) {
                             Ok(())
                         } else {
-                            Err(self.eval.trap_error(
-                                format!("nature {nat} does not implement trait"),
-                                span,
-                            ))
+                            Err(self
+                                .eval
+                                .trap_error(format!("nature {nat} does not implement trait"), span))
                         }
                     }
                     _ => {
@@ -1673,10 +1661,11 @@ impl<'a> IrVm<'a> {
                                 span,
                             ));
                         };
-                        let can_fn = impl_sv.members.get("can_index").cloned().ok_or_else(|| {
-                            self.eval
-                                .trap_error("`_Indexable` missing `can_index`", span)
-                        })?;
+                        let can_fn =
+                            impl_sv.members.get("can_index").cloned().ok_or_else(|| {
+                                self.eval
+                                    .trap_error("`_Indexable` missing `can_index`", span)
+                            })?;
                         let mut m = BTreeMap::new();
                         m.insert("self".to_string(), bv.clone());
                         m.insert("index".to_string(), iv.clone());
@@ -1747,18 +1736,14 @@ impl<'a> IrVm<'a> {
                 };
                 let Value::Int(idx_int) = idx_val else {
                     return Err(self.eval.trap_error(
-                        format!(
-                            "sequence index must be an `int`, got {}",
-                            idx_val.nature()
-                        ),
+                        format!("sequence index must be an `int`, got {}", idx_val.nature()),
                         span,
                     ));
                 };
                 let Some(idx) = idx_int.to_usize_checked() else {
-                    return Err(self.eval.trap_error(
-                        format!("index {idx_int} out of bounds"),
-                        span,
-                    ));
+                    return Err(self
+                        .eval
+                        .trap_error(format!("index {idx_int} out of bounds"), span));
                 };
                 if idx >= items.len() {
                     return Err(self.eval.trap_error(
@@ -1779,16 +1764,9 @@ impl<'a> IrVm<'a> {
             } => {
                 let src_val = &regs[source.0 as usize];
                 let item_val = &regs[item.0 as usize];
-                let seen_opt = enum_seen
-                    .get_mut(loop_id)
-                    .and_then(|opt| opt.as_mut());
-                let fact = enumeration::check_set_item(
-                    self.eval,
-                    src_val,
-                    item_val,
-                    seen_opt,
-                    span,
-                )?;
+                let seen_opt = enum_seen.get_mut(loop_id).and_then(|opt| opt.as_mut());
+                let fact =
+                    enumeration::check_set_item(self.eval, src_val, item_val, seen_opt, span)?;
                 self.eval.env.remember_loop_fact(loop_id.0, fact);
                 Ok(())
             }
@@ -1814,9 +1792,14 @@ impl<'a> IrVm<'a> {
 
             GuardOp::Promise { cond } => match &regs[cond.0 as usize] {
                 Value::Bool(true) => Ok(()),
-                Value::Bool(false) => Err(self.eval.trap_panic("`_promise` condition failed", span)),
+                Value::Bool(false) => {
+                    Err(self.eval.trap_panic("`_promise` condition failed", span))
+                }
                 other => Err(self.eval.trap_error(
-                    format!("`_promise` condition must be `bool`, got {}", other.nature()),
+                    format!(
+                        "`_promise` condition must be `bool`, got {}",
+                        other.nature()
+                    ),
                     span,
                 )),
             },
@@ -1925,16 +1908,12 @@ impl<'a> IrVm<'a> {
                         span,
                     ));
                 };
-                let op_fn = impl_sv
-                    .members
-                    .get(method_name)
-                    .cloned()
-                    .ok_or_else(|| {
-                        self.eval.trap_error(
-                            format!("`{trait_name}` implementation missing `{method_name}`"),
-                            span,
-                        )
-                    })?;
+                let op_fn = impl_sv.members.get(method_name).cloned().ok_or_else(|| {
+                    self.eval.trap_error(
+                        format!("`{trait_name}` implementation missing `{method_name}`"),
+                        span,
+                    )
+                })?;
                 let mut m = BTreeMap::new();
                 m.insert("self".to_string(), lv.clone());
                 m.insert("rhs".to_string(), rv.clone());
@@ -1959,10 +1938,9 @@ impl<'a> IrVm<'a> {
         match op {
             UnaryOp::Not => match v {
                 Value::Bool(b) => Ok(Value::Bool(!b)),
-                other => Err(self.eval.trap_error(
-                    format!("`!` requires `bool`, got {}", other.nature()),
-                    span,
-                )),
+                other => Err(self
+                    .eval
+                    .trap_error(format!("`!` requires `bool`, got {}", other.nature()), span)),
             },
             UnaryOp::Neg => match v {
                 Value::Int(i) => Ok(Value::Int(i.neg())),
@@ -1975,13 +1953,13 @@ impl<'a> IrVm<'a> {
                     };
                     let nat = other.nature();
                     let Some(impl_sv) = self.eval.registry.get_implementation(&neg_tr, &nat) else {
-                        return Err(self.eval.trap_error(
-                            format!("unary `-` not implemented for {nat}"),
-                            span,
-                        ));
+                        return Err(self
+                            .eval
+                            .trap_error(format!("unary `-` not implemented for {nat}"), span));
                     };
                     let neg_fn = impl_sv.members.get("neg").cloned().ok_or_else(|| {
-                        self.eval.trap_error("`_Neg` implementation missing `neg`", span)
+                        self.eval
+                            .trap_error("`_Neg` implementation missing `neg`", span)
                     })?;
                     let mut m = BTreeMap::new();
                     m.insert("self".to_string(), other.clone());
@@ -1999,9 +1977,9 @@ impl<'a> IrVm<'a> {
                     }
                 }
             },
-            UnaryOp::Complement => {
-                Ok(Value::ComposedSet(Rc::new(ComposedSet::Complement(v.clone()))))
-            }
+            UnaryOp::Complement => Ok(Value::ComposedSet(Rc::new(ComposedSet::Complement(
+                v.clone(),
+            )))),
             UnaryOp::DerefSet => Ok(Value::DerefSet(Rc::new(DerefSet(v.clone())))),
             UnaryOp::Deref => {
                 let Some(deref_tr) = self.eval.registry.dereferenceable_trait.clone() else {
@@ -2034,7 +2012,9 @@ impl<'a> IrVm<'a> {
                         .trap_error("`deref` completed without a value", span)),
                 }
             }
-            UnaryOp::CmpEq => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()])))),
+            UnaryOp::CmpEq => Ok(Value::EnumeratedSet(Rc::new(EnumeratedSet(
+                vec![v.clone()],
+            )))),
             UnaryOp::CmpNe => {
                 let single = Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()])));
                 Ok(Value::ComposedSet(Rc::new(ComposedSet::Complement(single))))
@@ -2105,10 +2085,8 @@ impl<'a> IrVm<'a> {
                     .eval
                     .get_trait_implementation(tr, nat, span)?
                     .ok_or_else(|| {
-                        self.eval.trap_error(
-                            format!("nature {nat} does not implement trait"),
-                            span,
-                        )
+                        self.eval
+                            .trap_error(format!("nature {nat} does not implement trait"), span)
                     })?;
                 Ok(Value::StructValue(impl_sv))
             }
@@ -2126,9 +2104,10 @@ impl<'a> IrVm<'a> {
                         span,
                     ));
                 };
-                let idx_fn = impl_sv.members.get("index").cloned().ok_or_else(|| {
-                    self.eval.trap_error("`_Indexable` missing `index`", span)
-                })?;
+                let idx_fn =
+                    impl_sv.members.get("index").cloned().ok_or_else(|| {
+                        self.eval.trap_error("`_Indexable` missing `index`", span)
+                    })?;
                 let mut m = BTreeMap::new();
                 m.insert("self".to_string(), base.clone());
                 m.insert("index".to_string(), index.clone());

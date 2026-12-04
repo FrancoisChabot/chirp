@@ -105,7 +105,10 @@ pub fn get_or_specialize(
         widened
     } else {
         // Also reuse an existing non-singleton proven-safe instance if it subsumes a non-singleton key.
-        let has_singleton_arg = key.arg_constraints.iter().any(|c| as_singleton(c).is_some());
+        let has_singleton_arg = key
+            .arg_constraints
+            .iter()
+            .any(|c| as_singleton(c).is_some());
         if !has_singleton_arg {
             if let Some(subsumer) = find_subsuming_instance(store, eval, &key) {
                 return subsumer;
@@ -192,7 +195,9 @@ fn key_subsumes(
         .capture_constraints
         .iter()
         .zip(&wider.capture_constraints)
-        .all(|(req, ex)| crate::model::same(req, ex) || safe_try_subset(eval, req, ex, frozen_mode));
+        .all(|(req, ex)| {
+            crate::model::same(req, ex) || safe_try_subset(eval, req, ex, frozen_mode)
+        });
     if !caps_ok {
         return false;
     }

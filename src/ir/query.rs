@@ -57,9 +57,14 @@ pub(crate) fn ensure_computation_template(
             }
             let cap_names: Vec<String> = captures.iter().map(|(k, _)| k.clone()).collect();
             let param_names: Vec<String> = param_space.fields.keys().cloned().collect();
-            let iid =
-                Lowerer::lower_predicate_lambda(&mut store, *origin, &cap_names, &param_names, expr)
-                    .ok()?;
+            let iid = Lowerer::lower_predicate_lambda(
+                &mut store,
+                *origin,
+                &cap_names,
+                &param_names,
+                expr,
+            )
+            .ok()?;
             Some(store.instance(iid).key.template)
         }
         _ => None,
@@ -104,7 +109,10 @@ fn seed_known_vals(
 }
 
 fn is_origin_known(kv: &KnownVal) -> bool {
-    matches!(kv, KnownVal::OriginParam | KnownVal::Value(Value::Origin(_)))
+    matches!(
+        kv,
+        KnownVal::OriginParam | KnownVal::Value(Value::Origin(_))
+    )
 }
 
 fn is_interface_of_callee(kv: &KnownVal) -> bool {
@@ -220,11 +228,7 @@ fn is_comp_pure_inner(
     }
 }
 
-fn is_callee_value_pure(
-    eval: &Evaluator,
-    v: &Value,
-    visited: &mut Vec<RecursiveKey>,
-) -> bool {
+fn is_callee_value_pure(eval: &Evaluator, v: &Value, visited: &mut Vec<RecursiveKey>) -> bool {
     match v {
         Value::Computation(c) => is_comp_pure_inner(eval, c, visited),
         Value::Nature(_) => true,
@@ -373,8 +377,7 @@ fn mutual_def_is_pure(
     let check_expr = |expr: &crate::syntax::ast::Expr, visited: &mut Vec<RecursiveKey>| -> bool {
         let tid = {
             let mut store = eval.ir_store.borrow_mut();
-            let Ok(tid) =
-                Lowerer::lower_expr_uncached(&mut store, &cap_names, &param_names, expr)
+            let Ok(tid) = Lowerer::lower_expr_uncached(&mut store, &cap_names, &param_names, expr)
             else {
                 return false;
             };
@@ -932,7 +935,12 @@ fn classify_template_value_producer(
                         VpStatus::DefiniteNoValue
                     }),
                     Op::DirectCall { instance, .. } => {
-                        let pv = eval.ir_store.borrow().instance(*instance).summary.produces_value;
+                        let pv = eval
+                            .ir_store
+                            .borrow()
+                            .instance(*instance)
+                            .summary
+                            .produces_value;
                         Some(if pv {
                             VpStatus::DefiniteValue
                         } else {
@@ -969,18 +977,19 @@ fn classify_template_value_producer(
                     }
                 }
             }
-            let propagate_edge = |target: BlockId, args: &[ValId], status: &mut [VpStatus]| -> bool {
-                let mut edge_changed = false;
-                let tbb = &template.blocks[target.0 as usize];
-                for (bp, arg) in tbb.params.iter().zip(args.iter()) {
-                    let merged = status[bp.val.0 as usize].join(status[arg.0 as usize]);
-                    if merged != status[bp.val.0 as usize] {
-                        status[bp.val.0 as usize] = merged;
-                        edge_changed = true;
+            let propagate_edge =
+                |target: BlockId, args: &[ValId], status: &mut [VpStatus]| -> bool {
+                    let mut edge_changed = false;
+                    let tbb = &template.blocks[target.0 as usize];
+                    for (bp, arg) in tbb.params.iter().zip(args.iter()) {
+                        let merged = status[bp.val.0 as usize].join(status[arg.0 as usize]);
+                        if merged != status[bp.val.0 as usize] {
+                            status[bp.val.0 as usize] = merged;
+                            edge_changed = true;
+                        }
                     }
-                }
-                edge_changed
-            };
+                    edge_changed
+                };
             match &bb.term {
                 Terminator::Jump { target, args } => {
                     if propagate_edge(*target, args, &mut status) {
@@ -1037,11 +1046,7 @@ fn classify_template_value_producer(
 
 /// A finiteness certificate for a filter needs normal completion, including
 /// the Boolean check. Termination alone also admits panic and error.
-pub(crate) fn normal_belonging_over(
-    eval: &Evaluator,
-    test: &Value,
-    candidates: &Value,
-) -> bool {
+pub(crate) fn normal_belonging_over(eval: &Evaluator, test: &Value, candidates: &Value) -> bool {
     normally_belongs(eval, test, candidates, 24)
 }
 
@@ -1145,10 +1150,8 @@ fn normal_predicate(
         return false;
     };
     let template = eval.ir_store.borrow().template(tid).clone();
-    let arg_map: HashMap<String, Value> = args
-        .iter()
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    let arg_map: HashMap<String, Value> =
+        args.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     template_normally_yields(eval, &template, captures, &arg_map, budget)
         .is_some_and(|range| matches!(candidate_nature(&range), Some(Nature::Bool)))
 }
@@ -1156,9 +1159,8 @@ fn normal_predicate(
 fn range_satisfies_constraint(range: &Value, constraint: &Value) -> bool {
     match constraint {
         Value::UniversalSet => true,
-        Value::Nature(expected) => {
-            candidate_nature(range).is_some_and(|actual| crate::model::same_nature(&actual, expected))
-        }
+        Value::Nature(expected) => candidate_nature(range)
+            .is_some_and(|actual| crate::model::same_nature(&actual, expected)),
         _ => crate::model::same(range, constraint),
     }
 }
@@ -1212,12 +1214,14 @@ fn template_normally_yields(
     for (i, cap_name) in template.capture_names.iter().enumerate() {
         if let Some(bp) = entry_params.get(i) {
             if let Some((_, v)) = captures.iter().find(|(k, _)| k == cap_name) {
-                val_range[bp.val.0 as usize] =
-                    Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()]))));
-            } else if let Some(b) = eval.env.globals.get(cap_name) {
                 val_range[bp.val.0 as usize] = Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(
-                    vec![b.value.clone()],
+                    vec![v.clone()],
                 ))));
+            } else if let Some(b) = eval.env.globals.get(cap_name) {
+                val_range[bp.val.0 as usize] =
+                    Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![b
+                        .value
+                        .clone()]))));
             }
         }
     }
@@ -1245,8 +1249,9 @@ fn template_normally_yields(
             match &inst.op {
                 Op::Const(v) => {
                     if let Some(res) = inst.result {
-                        val_range[res.0 as usize] =
-                            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()]))));
+                        val_range[res.0 as usize] = Some(Value::EnumeratedSet(Rc::new(
+                            EnumeratedSet(vec![v.clone()]),
+                        )));
                     }
                 }
                 Op::Copy(src) => {
@@ -1257,9 +1262,10 @@ fn template_normally_yields(
                 Op::LoadGlobal(name) => {
                     let b = eval.env.globals.get(name)?;
                     if let Some(res) = inst.result {
-                        val_range[res.0 as usize] = Some(Value::EnumeratedSet(Rc::new(
-                            EnumeratedSet(vec![b.value.clone()]),
-                        )));
+                        val_range[res.0 as usize] =
+                            Some(Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![b
+                                .value
+                                .clone()]))));
                     }
                 }
                 Op::Unary { op, operand } => {
@@ -1348,14 +1354,8 @@ fn template_normally_yields(
                     let Value::Computation(comp) = singleton_value(callee_r)? else {
                         return None;
                     };
-                    let out = normally_yields_ir_call(
-                        eval,
-                        comp,
-                        unnamed,
-                        named,
-                        &val_range,
-                        budget,
-                    )?;
+                    let out =
+                        normally_yields_ir_call(eval, comp, unnamed, named, &val_range, budget)?;
                     if let Some(res) = inst.result {
                         val_range[res.0 as usize] = Some(out);
                     }
@@ -1785,9 +1785,7 @@ fn lambda_result_space_inner(
             {
                 let cap_constraints: Vec<Value> = captures
                     .iter()
-                    .map(|(_, v)| {
-                        Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()])))
-                    })
+                    .map(|(_, v)| Value::EnumeratedSet(Rc::new(EnumeratedSet(vec![v.clone()]))))
                     .collect();
                 let arg_constraints: Vec<Value> = param_names
                     .iter()

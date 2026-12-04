@@ -1551,10 +1551,7 @@ impl<'a> Lowerer<'a> {
                 for (cv, hv) in carried.iter().zip(&header_mut_vals) {
                     self.set_var_val_at(cv.scope_depth, &cv.name, *hv);
                 }
-                let is_live = self.emit(
-                    Op::EnumLive { cursor: cursor_cur },
-                    Some(source.span),
-                );
+                let is_live = self.emit(Op::EnumLive { cursor: cursor_cur }, Some(source.span));
                 let header_exit_args = self.current_vals_for(&carried_vars);
                 self.terminate(Terminator::Branch {
                     cond: is_live,
@@ -1573,10 +1570,7 @@ impl<'a> Lowerer<'a> {
                     stability_depth: self.stability_depth,
                 });
                 self.switch_to(body_bb);
-                let item_val = self.emit(
-                    Op::EnumRead { cursor: cursor_cur },
-                    Some(source.span),
-                );
+                let item_val = self.emit(Op::EnumRead { cursor: cursor_cur }, Some(source.span));
                 if *check_set {
                     self.emit_void(
                         Op::Guard(GuardOp::EnumSetItem {
@@ -1621,10 +1615,7 @@ impl<'a> Lowerer<'a> {
                     });
                     latch_mut_vals.push(pv);
                 }
-                let cursor_next = self.emit(
-                    Op::EnumNext { cursor: cursor_cur },
-                    Some(source.span),
-                );
+                let cursor_next = self.emit(Op::EnumNext { cursor: cursor_cur }, Some(source.span));
                 back_args.push(cursor_next);
                 back_args.extend(latch_mut_vals);
                 self.terminate(Terminator::Jump {
@@ -2012,12 +2003,14 @@ impl<'a> Lowerer<'a> {
 
             ExprKind::StringLit(s) => {
                 let cs = ChirpString::from_str(s);
-                Ok(Some(self.emit(Op::Const(Value::String(cs)), Some(expr.span))))
+                Ok(Some(
+                    self.emit(Op::Const(Value::String(cs)), Some(expr.span)),
+                ))
             }
 
-            ExprKind::LabelSet(name) => {
-                Ok(Some(self.emit(Op::MakeLabelSet(name.clone()), Some(expr.span))))
-            }
+            ExprKind::LabelSet(name) => Ok(Some(
+                self.emit(Op::MakeLabelSet(name.clone()), Some(expr.span)),
+            )),
 
             ExprKind::Unary { op, expr: inner } => {
                 let v = self.lower_value_expr(inner)?;
@@ -2029,16 +2022,10 @@ impl<'a> Lowerer<'a> {
                         );
                     }
                     UnaryOp::Complement | UnaryOp::DerefSet => {
-                        self.emit_void(
-                            Op::Guard(GuardOp::RequireSet { val: v }),
-                            Some(inner.span),
-                        );
+                        self.emit_void(Op::Guard(GuardOp::RequireSet { val: v }), Some(inner.span));
                     }
                     UnaryOp::Deref => {
-                        self.emit_void(
-                            Op::Guard(GuardOp::CanDeref { val: v }),
-                            Some(expr.span),
-                        );
+                        self.emit_void(Op::Guard(GuardOp::CanDeref { val: v }), Some(expr.span));
                     }
                     UnaryOp::CmpLt | UnaryOp::CmpLe | UnaryOp::CmpGt | UnaryOp::CmpGe => {
                         self.emit_void(
@@ -2059,10 +2046,14 @@ impl<'a> Lowerer<'a> {
 
             ExprKind::Binary { op, left, right } => {
                 if *op == BinaryOp::And {
-                    return self.lower_short_circuit_and(left, right, expr.span).map(Some);
+                    return self
+                        .lower_short_circuit_and(left, right, expr.span)
+                        .map(Some);
                 }
                 if *op == BinaryOp::Or {
-                    return self.lower_short_circuit_or(left, right, expr.span).map(Some);
+                    return self
+                        .lower_short_circuit_or(left, right, expr.span)
+                        .map(Some);
                 }
                 let lv = self.lower_value_expr(left)?;
                 let rv = self.lower_value_expr(right)?;
@@ -2099,10 +2090,9 @@ impl<'a> Lowerer<'a> {
                     Op::Guard(GuardOp::CanIndex { base, index: idx }),
                     Some(expr.span),
                 );
-                Ok(Some(self.emit(
-                    Op::Index { base, index: idx },
-                    Some(expr.span),
-                )))
+                Ok(Some(
+                    self.emit(Op::Index { base, index: idx }, Some(expr.span)),
+                ))
             }
 
             ExprKind::RecordLit(fields) => {
@@ -2475,9 +2465,7 @@ impl<'a> Lowerer<'a> {
                     }
                 }
 
-                let lowered_pred = param_predicate
-                    .as_ref()
-                    .map(|p| self.lower_predicate(p));
+                let lowered_pred = param_predicate.as_ref().map(|p| self.lower_predicate(p));
 
                 let rc_val = match result_constraint {
                     Some(rc) => Some(self.lower_result_clause(rc)?),
@@ -2776,9 +2764,7 @@ impl<'a> Lowerer<'a> {
                         default: dv,
                     });
                 }
-                let lowered_pred = param_predicate
-                    .as_ref()
-                    .map(|p| self.lower_predicate(p));
+                let lowered_pred = param_predicate.as_ref().map(|p| self.lower_predicate(p));
                 Ok(Some(self.emit(
                     Op::MakeParamSpace {
                         params: lowered_params,
@@ -3197,10 +3183,11 @@ impl<'a> Lowerer<'a> {
                         carried_vars.clone(),
                         *stability_depth,
                     )),
-                    (
-                        ControlTarget::DoBlock { label: tl, .. },
-                        Some(l),
-                    ) if tl.as_deref() == Some(l.as_str()) => Some(ContinueLookup::DoBlock),
+                    (ControlTarget::DoBlock { label: tl, .. }, Some(l))
+                        if tl.as_deref() == Some(l.as_str()) =>
+                    {
+                        Some(ContinueLookup::DoBlock)
+                    }
                     (
                         ControlTarget::Loop {
                             continue_bb,
@@ -3240,10 +3227,7 @@ impl<'a> Lowerer<'a> {
                     }
                 };
                 if self.stability_depth > target_stab_depth {
-                    self.emit_stability_merges(
-                        self.stability_depth - target_stab_depth,
-                        expr.span,
-                    );
+                    self.emit_stability_merges(self.stability_depth - target_stab_depth, expr.span);
                 }
                 let args = self.current_vals_for(&carried_vars);
                 self.terminate(Terminator::Jump {
@@ -3269,10 +3253,7 @@ impl<'a> Lowerer<'a> {
             self.stability_depth = entry_stab_depth;
             return Ok(self.alloc_val());
         }
-        self.emit_void(
-            Op::Guard(GuardOp::RequireBool { val: lv }),
-            Some(left.span),
-        );
+        self.emit_void(Op::Guard(GuardOp::RequireBool { val: lv }), Some(left.span));
         let snap = self.snapshot_mut_vars();
         let carried_vars: Vec<(usize, String)> = snap
             .iter()
@@ -3361,10 +3342,7 @@ impl<'a> Lowerer<'a> {
             self.stability_depth = entry_stab_depth;
             return Ok(self.alloc_val());
         }
-        self.emit_void(
-            Op::Guard(GuardOp::RequireBool { val: lv }),
-            Some(left.span),
-        );
+        self.emit_void(Op::Guard(GuardOp::RequireBool { val: lv }), Some(left.span));
         let snap = self.snapshot_mut_vars();
         let carried_vars: Vec<(usize, String)> = snap
             .iter()
@@ -3459,26 +3437,14 @@ impl<'a> Lowerer<'a> {
             | BinaryOp::Ge
             | BinaryOp::RangeHalf
             | BinaryOp::RangeClosed => {
-                self.emit_void(
-                    Op::Guard(GuardOp::Orderable { left, right }),
-                    Some(span),
-                );
+                self.emit_void(Op::Guard(GuardOp::Orderable { left, right }), Some(span));
             }
             BinaryOp::In | BinaryOp::NotIn => {
-                self.emit_void(
-                    Op::Guard(GuardOp::RequireSet { val: right }),
-                    Some(span),
-                );
+                self.emit_void(Op::Guard(GuardOp::RequireSet { val: right }), Some(span));
             }
             BinaryOp::Union | BinaryOp::Diff | BinaryOp::Intersect => {
-                self.emit_void(
-                    Op::Guard(GuardOp::RequireSet { val: left }),
-                    Some(span),
-                );
-                self.emit_void(
-                    Op::Guard(GuardOp::RequireSet { val: right }),
-                    Some(span),
-                );
+                self.emit_void(Op::Guard(GuardOp::RequireSet { val: left }), Some(span));
+                self.emit_void(Op::Guard(GuardOp::RequireSet { val: right }), Some(span));
             }
             BinaryOp::Eq | BinaryOp::Ne => {}
             BinaryOp::And | BinaryOp::Or => unreachable!("short-circuit ops handled in lower_expr"),
@@ -3486,10 +3452,7 @@ impl<'a> Lowerer<'a> {
         Ok(self.emit(Op::Binary { op, left, right }, Some(span)))
     }
 
-    fn lower_call_args(
-        &mut self,
-        args: &CallArgs,
-    ) -> Result<LoweredCallArgs, LowerError> {
+    fn lower_call_args(&mut self, args: &CallArgs) -> Result<LoweredCallArgs, LowerError> {
         match args {
             CallArgs::Empty => Ok((Vec::new(), Vec::new())),
             CallArgs::Named(fields) => {

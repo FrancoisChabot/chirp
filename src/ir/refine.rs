@@ -149,10 +149,7 @@ impl IntInterval {
     fn intersect(&self, other: &Self) -> Self {
         match (self, other) {
             (IntInterval::Empty, _) | (_, IntInterval::Empty) => IntInterval::Empty,
-            (
-                IntInterval::Range { lo: l1, hi: u1 },
-                IntInterval::Range { lo: l2, hi: u2 },
-            ) => {
+            (IntInterval::Range { lo: l1, hi: u1 }, IntInterval::Range { lo: l2, hi: u2 }) => {
                 let lo = match (l1, l2) {
                     (Some(a), Some(b)) => Some(a.clone().max(b.clone())),
                     (Some(a), None) | (None, Some(a)) => Some(a.clone()),
@@ -177,10 +174,7 @@ impl IntInterval {
     fn join(&self, other: &Self) -> Self {
         match (self, other) {
             (IntInterval::Empty, x) | (x, IntInterval::Empty) => x.clone(),
-            (
-                IntInterval::Range { lo: l1, hi: u1 },
-                IntInterval::Range { lo: l2, hi: u2 },
-            ) => {
+            (IntInterval::Range { lo: l1, hi: u1 }, IntInterval::Range { lo: l2, hi: u2 }) => {
                 let lo = match (l1, l2) {
                     (Some(a), Some(b)) => Some(a.clone().min(b.clone())),
                     _ => None,
@@ -213,14 +207,12 @@ impl IntInterval {
                         )))
                     }
                 }
-                (Some(l), None) => Value::RangeSet(Rc::new(RangeSet::above(
-                    Value::Int(l.clone()),
-                    true,
-                ))),
-                (None, Some(u)) => Value::RangeSet(Rc::new(RangeSet::below(
-                    Value::Int(u.clone()),
-                    true,
-                ))),
+                (Some(l), None) => {
+                    Value::RangeSet(Rc::new(RangeSet::above(Value::Int(l.clone()), true)))
+                }
+                (None, Some(u)) => {
+                    Value::RangeSet(Rc::new(RangeSet::below(Value::Int(u.clone()), true)))
+                }
                 (None, None) => Value::Nature(Nature::Int),
             },
         }
@@ -434,11 +426,11 @@ fn run_single_pass(
         vals: vec![Value::UniversalSet; next_val as usize],
         may_be_no_value: vec![false; next_val as usize],
     };
-    for (p, c) in blocks[0]
-        .params
-        .iter()
-        .zip(key.capture_constraints.iter().chain(key.arg_constraints.iter()))
-    {
+    for (p, c) in blocks[0].params.iter().zip(
+        key.capture_constraints
+            .iter()
+            .chain(key.arg_constraints.iter()),
+    ) {
         entry_env.vals[p.val.0 as usize] = c.clone();
         val_constraints[p.val.0 as usize] = c.clone();
     }
@@ -683,58 +675,56 @@ fn run_single_pass(
                     };
                     let incoming_args = block_in_args.get(&bb_id).cloned().unwrap_or_default();
 
-                    let refine_branch_side = |truth: bool,
-                                              base_env: &AbsEnv,
-                                              eval: &mut Evaluator|
-                     -> (AbsEnv, bool) {
-                        if let Some(pi) = phi_cond_idx {
-                            if incoming.len() == incoming_args.len() {
-                                let mut refined_edges = Vec::new();
-                                for (pred_env, pred_args) in
-                                    incoming.iter().zip(incoming_args.iter())
-                                {
-                                    let Some(&pred_cond) = pred_args.get(pi) else {
-                                        continue;
-                                    };
-                                    if let Some(Value::Bool(b)) =
-                                        as_singleton(&pred_env.vals[pred_cond.0 as usize])
+                    let refine_branch_side =
+                        |truth: bool, base_env: &AbsEnv, eval: &mut Evaluator| -> (AbsEnv, bool) {
+                            if let Some(pi) = phi_cond_idx {
+                                if incoming.len() == incoming_args.len() {
+                                    let mut refined_edges = Vec::new();
+                                    for (pred_env, pred_args) in
+                                        incoming.iter().zip(incoming_args.iter())
                                     {
-                                        if *b != truth {
+                                        let Some(&pred_cond) = pred_args.get(pi) else {
                                             continue;
+                                        };
+                                        if let Some(Value::Bool(b)) =
+                                            as_singleton(&pred_env.vals[pred_cond.0 as usize])
+                                        {
+                                            if *b != truth {
+                                                continue;
+                                            }
+                                        }
+                                        let mut pe = pred_env.clone();
+                                        refine_condition_in_env(
+                                            pred_cond,
+                                            truth,
+                                            &def_ops,
+                                            &mut pe.vals,
+                                            eval,
+                                            frozen_mode,
+                                        );
+                                        pe.vals[cond.0 as usize] = singleton(Value::Bool(truth));
+                                        if !env_has_contradiction(&pe.vals) {
+                                            refined_edges.push(pe);
                                         }
                                     }
-                                    let mut pe = pred_env.clone();
-                                    refine_condition_in_env(
-                                        pred_cond,
-                                        truth,
-                                        &def_ops,
-                                        &mut pe.vals,
-                                        eval,
-                                        frozen_mode,
-                                    );
-                                    pe.vals[cond.0 as usize] = singleton(Value::Bool(truth));
-                                    if !env_has_contradiction(&pe.vals) {
-                                        refined_edges.push(pe);
+                                    if refined_edges.is_empty() {
+                                        return (base_env.clone(), false);
                                     }
+                                    return (merge_envs(&refined_edges), true);
                                 }
-                                if refined_edges.is_empty() {
-                                    return (base_env.clone(), false);
-                                }
-                                return (merge_envs(&refined_edges), true);
                             }
-                        }
-                        let mut side_env = base_env.clone();
-                        refine_condition_in_env(
-                            cond,
-                            truth,
-                            &def_ops,
-                            &mut side_env.vals,
-                            eval,
-                            frozen_mode,
-                        );
-                        let feasible = !env_has_contradiction(&side_env.vals);
-                        (side_env, feasible)
-                    };
+                            let mut side_env = base_env.clone();
+                            refine_condition_in_env(
+                                cond,
+                                truth,
+                                &def_ops,
+                                &mut side_env.vals,
+                                eval,
+                                frozen_mode,
+                            );
+                            let feasible = !env_has_contradiction(&side_env.vals);
+                            (side_env, feasible)
+                        };
 
                     let (mut then_env, then_feasible) = refine_branch_side(true, &env, eval);
                     let (mut else_env, else_feasible) = refine_branch_side(false, &env, eval);
@@ -827,7 +817,10 @@ fn is_op_flow_verified(op: &Op, env_vals: &[Value], is_frozen: bool) -> bool {
             left,
             right,
         } => matches!(
-            (single_nature_of(c_of(*left)), single_nature_of(c_of(*right))),
+            (
+                single_nature_of(c_of(*left)),
+                single_nature_of(c_of(*right))
+            ),
             (Some(Nature::Int), Some(Nature::Int))
                 | (Some(Nature::Char), Some(Nature::Char))
                 | (Some(Nature::String), Some(Nature::String))
@@ -1017,7 +1010,9 @@ fn eval_guard(
                     return GuardOutcome::Eliminate;
                 }
                 if frozen_mode || eval.registry.is_pair_absence_permanent(tr, nat) {
-                    return GuardOutcome::FoldTrap(format!("nature {nat} does not implement trait"));
+                    return GuardOutcome::FoldTrap(format!(
+                        "nature {nat} does not implement trait"
+                    ));
                 }
             }
             let seq_len = match bc {
@@ -1297,18 +1292,12 @@ fn abstract_eval_op(
                         if !skip_open {
                             if safe_try_subset(eval, lc, target_set, frozen_mode) {
                                 let b = *op == BinaryOp::In;
-                                out = (
-                                    singleton(Value::Bool(b)),
-                                    Some(Op::Const(Value::Bool(b))),
-                                );
+                                out = (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))));
                             } else if is_pure_builtin_set_for_fold(target_set, eval, frozen_mode)
                                 && sets_provably_disjoint(eval, lc, target_set, frozen_mode)
                             {
                                 let b = *op == BinaryOp::NotIn;
-                                out = (
-                                    singleton(Value::Bool(b)),
-                                    Some(Op::Const(Value::Bool(b))),
-                                );
+                                out = (singleton(Value::Bool(b)), Some(Op::Const(Value::Bool(b))));
                             }
                         }
                     }
@@ -1358,8 +1347,12 @@ fn abstract_eval_op(
                     }
                     (Value::UniversalSet, false, None)
                 }
-                UnaryOp::CmpEq | UnaryOp::CmpNe | UnaryOp::CmpLt | UnaryOp::CmpLe
-                | UnaryOp::CmpGt | UnaryOp::CmpGe => (set_trait_constraint(eval), false, None),
+                UnaryOp::CmpEq
+                | UnaryOp::CmpNe
+                | UnaryOp::CmpLt
+                | UnaryOp::CmpLe
+                | UnaryOp::CmpGt
+                | UnaryOp::CmpGe => (set_trait_constraint(eval), false, None),
             }
         }
 
@@ -1798,10 +1791,8 @@ fn try_devirtualize_call(
             let cap_constraints: Vec<Value> =
                 captures.iter().map(|(_, v)| singleton(v.clone())).collect();
             let arg_vals: Vec<ValId> = param_names.iter().map(|p| arg_by_name[p]).collect();
-            let arg_constraints: Vec<Value> = arg_vals
-                .iter()
-                .map(|v| env[v.0 as usize].clone())
-                .collect();
+            let arg_constraints: Vec<Value> =
+                arg_vals.iter().map(|v| env[v.0 as usize].clone()).collect();
 
             // Specialize / lookup via reconciliation layer!
             let target_inst = crate::ir::specialize::get_or_specialize(
@@ -1986,7 +1977,9 @@ fn inline_trivial_direct_calls(store: &mut IrStore, caller_id: InstanceId) -> us
                                         | Op::MakeTrait { .. }
                                         | Op::MakeParamSpace { .. }
                                         | Op::MakeSignature {
-                                            result: Some(crate::ir::types::IrResultClause::Dependent { .. }),
+                                            result: Some(
+                                                crate::ir::types::IrResultClause::Dependent { .. }
+                                            ),
                                             ..
                                         }
                                         | Op::MakeMutual { .. }
@@ -2296,7 +2289,10 @@ fn compute_summary(
                     op: UnaryOp::Neg,
                     operand,
                 } => {
-                    if !matches!(single_nature_of(inst.constraint_of(*operand)), Some(Nature::Int)) {
+                    if !matches!(
+                        single_nature_of(inst.constraint_of(*operand)),
+                        Some(Nature::Int)
+                    ) {
                         is_pure = false;
                     }
                 }
@@ -2308,46 +2304,39 @@ fn compute_summary(
                         is_pure = false;
                     }
                 }
-                Op::Binary { op, left, right } => {
-                    match op {
-                        BinaryOp::Add
-                        | BinaryOp::Sub
-                        | BinaryOp::Mul
-                        | BinaryOp::Div
-                        | BinaryOp::Mod
-                        | BinaryOp::Lt
-                        | BinaryOp::Le
-                        | BinaryOp::Gt
-                        | BinaryOp::Ge
-                        | BinaryOp::RangeHalf
-                        | BinaryOp::RangeClosed => {
-                            let ln = single_nature_of(inst.constraint_of(*left));
-                            let rn = single_nature_of(inst.constraint_of(*right));
-                            if !matches!((ln, rn), (Some(Nature::Int), Some(Nature::Int))) {
-                                is_pure = false;
-                            }
+                Op::Binary { op, left, right } => match op {
+                    BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Mod
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+                    | BinaryOp::RangeHalf
+                    | BinaryOp::RangeClosed => {
+                        let ln = single_nature_of(inst.constraint_of(*left));
+                        let rn = single_nature_of(inst.constraint_of(*right));
+                        if !matches!((ln, rn), (Some(Nature::Int), Some(Nature::Int))) {
+                            is_pure = false;
                         }
-                        BinaryOp::In | BinaryOp::NotIn => {
-                            if let Some(target_set) = as_singleton(inst.constraint_of(*right)) {
-                                if open_mode
-                                    && sets::constraint_depends_on_open_trait(eval, target_set)
-                                {
-                                    relies_on_open_registry = true;
-                                }
-                                if !is_pure_builtin_set_for_fold(
-                                    target_set,
-                                    eval,
-                                    !open_mode,
-                                ) {
-                                    is_pure = false;
-                                }
-                            } else {
-                                is_pure = false;
-                            }
-                        }
-                        _ => {}
                     }
-                }
+                    BinaryOp::In | BinaryOp::NotIn => {
+                        if let Some(target_set) = as_singleton(inst.constraint_of(*right)) {
+                            if open_mode && sets::constraint_depends_on_open_trait(eval, target_set)
+                            {
+                                relies_on_open_registry = true;
+                            }
+                            if !is_pure_builtin_set_for_fold(target_set, eval, !open_mode) {
+                                is_pure = false;
+                            }
+                        } else {
+                            is_pure = false;
+                        }
+                    }
+                    _ => {}
+                },
                 Op::DynamicCall { .. }
                 | Op::SpreadCall { .. }
                 | Op::DefineGlobal { .. }
@@ -2401,7 +2390,11 @@ fn compute_summary(
             if return_constraints.is_empty() {
                 match opt_v {
                     Some(v) => {
-                        if val_may_be_no_value.get(v.0 as usize).copied().unwrap_or(false) {
+                        if val_may_be_no_value
+                            .get(v.0 as usize)
+                            .copied()
+                            .unwrap_or(false)
+                        {
                             produces_value = false;
                         }
                         result_ranges.push(inst.constraint_of(*v).clone());
@@ -2481,7 +2474,12 @@ pub(crate) fn compute_rpo(blocks: &[BasicBlock]) -> Vec<BlockId> {
 fn bind_edge_args(target_bb: &BasicBlock, args: &[ValId], env: &mut AbsEnv) {
     let vals: Vec<(Value, bool)> = args
         .iter()
-        .map(|a| (env.vals[a.0 as usize].clone(), env.may_be_no_value[a.0 as usize]))
+        .map(|a| {
+            (
+                env.vals[a.0 as usize].clone(),
+                env.may_be_no_value[a.0 as usize],
+            )
+        })
         .collect();
     for (p, (v, nv)) in target_bb.params.iter().zip(vals) {
         env.vals[p.val.0 as usize] = v;
@@ -2600,20 +2598,19 @@ fn subtract_sets(a: &Value, b: &Value) -> Value {
     }
     // Enumerated set subtraction
     if let Value::EnumeratedSet(ea) = a {
-        let kept: Vec<Value> = ea
-            .0
-            .iter()
-            .filter(|v| match b {
-                Value::EnumeratedSet(eb) => !eb.contains(v),
-                Value::Nature(n) => !same_nature(&v.nature(), n),
-                Value::LabelSet(ls) => match v {
-                    Value::EnumValue(ev) => ev.symbol != ls.0,
+        let kept: Vec<Value> =
+            ea.0.iter()
+                .filter(|v| match b {
+                    Value::EnumeratedSet(eb) => !eb.contains(v),
+                    Value::Nature(n) => !same_nature(&v.nature(), n),
+                    Value::LabelSet(ls) => match v {
+                        Value::EnumValue(ev) => ev.symbol != ls.0,
+                        _ => true,
+                    },
                     _ => true,
-                },
-                _ => true,
-            })
-            .cloned()
-            .collect();
+                })
+                .cloned()
+                .collect();
         return Value::EnumeratedSet(Rc::new(EnumeratedSet(kept)));
     }
     // Enum nature minus label set
@@ -2694,12 +2691,7 @@ fn subtract_sets(a: &Value, b: &Value) -> Value {
     sets::intersect_constraints(a.clone(), comp)
 }
 
-fn sets_provably_disjoint(
-    eval: &mut Evaluator,
-    a: &Value,
-    b: &Value,
-    frozen_mode: bool,
-) -> bool {
+fn sets_provably_disjoint(eval: &mut Evaluator, a: &Value, b: &Value, frozen_mode: bool) -> bool {
     if is_empty_set(a) || is_empty_set(b) {
         return true;
     }
@@ -2786,9 +2778,10 @@ fn extract_shape_field(set: &Value, field: &str) -> Option<Value> {
 fn extract_shape_fields(set: &Value) -> BTreeMap<String, Value> {
     match set {
         Value::Shape(sh) => sh.fields.clone(),
-        Value::Nature(Nature::Struct(def)) => {
-            def.try_shape().map(|s| s.fields.clone()).unwrap_or_default()
-        }
+        Value::Nature(Nature::Struct(def)) => def
+            .try_shape()
+            .map(|s| s.fields.clone())
+            .unwrap_or_default(),
         Value::ComposedSet(cs) => match cs.as_ref() {
             ComposedSet::Intersection(a, b) => {
                 let mut fields = extract_shape_fields(a);
@@ -2800,11 +2793,11 @@ fn extract_shape_fields(set: &Value) -> BTreeMap<String, Value> {
             _ => BTreeMap::new(),
         },
         _ => match as_singleton(set) {
-            Some(Value::Record(r)) => r
-                .0
-                .iter()
-                .map(|(k, v)| (k.clone(), singleton(v.clone())))
-                .collect(),
+            Some(Value::Record(r)) => {
+                r.0.iter()
+                    .map(|(k, v)| (k.clone(), singleton(v.clone())))
+                    .collect()
+            }
             Some(Value::StructValue(sv)) => sv
                 .members
                 .iter()
@@ -2958,18 +2951,17 @@ pub(crate) fn safe_try_subset(
 
 fn is_pure_builtin_set_for_fold(v: &Value, eval: &Evaluator, frozen_mode: bool) -> bool {
     match v {
-        Value::Nature(_)
-        | Value::UniversalSet
-        | Value::EnumeratedSet(_)
-        | Value::LabelSet(_) => true,
+        Value::Nature(_) | Value::UniversalSet | Value::EnumeratedSet(_) | Value::LabelSet(_) => {
+            true
+        }
         Value::RangeSet(rs) => matches!(
             rs.bound_nature(),
             Nature::Int | Nature::Char | Nature::String
         ),
-        Value::TupleShape(ts) => ts
-            .0
-            .iter()
-            .all(|c| is_pure_builtin_set_for_fold(c, eval, frozen_mode)),
+        Value::TupleShape(ts) => {
+            ts.0.iter()
+                .all(|c| is_pure_builtin_set_for_fold(c, eval, frozen_mode))
+        }
         Value::SeqOfSet(s) => is_pure_builtin_set_for_fold(&s.0, eval, frozen_mode),
         Value::Shape(sh) => {
             sh.predicate.is_none()
@@ -3083,10 +3075,7 @@ fn const_fold_unary(op: UnaryOp, v: &Value) -> Option<Value> {
 }
 
 fn eval_int_interval_cmp(op: BinaryOp, li: &IntInterval, ri: &IntInterval) -> Option<bool> {
-    let (
-        IntInterval::Range { lo: l1, hi: u1 },
-        IntInterval::Range { lo: l2, hi: u2 },
-    ) = (li, ri)
+    let (IntInterval::Range { lo: l1, hi: u1 }, IntInterval::Range { lo: l2, hi: u2 }) = (li, ri)
     else {
         return None;
     };
@@ -3362,9 +3351,7 @@ fn remap_op_vals(op: &mut Op, f: &dyn Fn(ValId) -> ValId) {
                 *r = f(*r);
             }
         }
-        Op::DirectCall {
-            captures, args, ..
-        } => {
+        Op::DirectCall { captures, args, .. } => {
             for v in captures {
                 *v = f(*v);
             }
@@ -3465,7 +3452,10 @@ fn infer_custom_arith_result(
         let impl_sv = eval.registry.get_implementation(&tr, &nat)?;
         let op_fn = impl_sv.members.get(method_name)?.clone();
         let mut fields = BTreeMap::new();
-        fields.insert("self".to_string(), sets::intersect_constraints(lc.clone(), Value::Nature(nat)));
+        fields.insert(
+            "self".to_string(),
+            sets::intersect_constraints(lc.clone(), Value::Nature(nat)),
+        );
         fields.insert("rhs".to_string(), rc.clone());
         let arg_shape = Value::Shape(Rc::new(Shape {
             fields,
@@ -3488,7 +3478,10 @@ fn infer_custom_neg_result(eval: &mut Evaluator, oc: &Value) -> Option<Value> {
         let impl_sv = eval.registry.get_implementation(&tr, &nat)?;
         let neg_fn = impl_sv.members.get("neg")?.clone();
         let mut fields = BTreeMap::new();
-        fields.insert("self".to_string(), sets::intersect_constraints(oc.clone(), Value::Nature(nat)));
+        fields.insert(
+            "self".to_string(),
+            sets::intersect_constraints(oc.clone(), Value::Nature(nat)),
+        );
         let arg_shape = Value::Shape(Rc::new(Shape {
             fields,
             predicate: None,
@@ -3510,7 +3503,10 @@ fn infer_custom_deref_result(eval: &mut Evaluator, oc: &Value) -> Option<Value> 
         let impl_sv = eval.registry.get_implementation(&tr, &nat)?;
         let deref_fn = impl_sv.members.get("deref")?.clone();
         let mut fields = BTreeMap::new();
-        fields.insert("self".to_string(), sets::intersect_constraints(oc.clone(), Value::Nature(nat)));
+        fields.insert(
+            "self".to_string(),
+            sets::intersect_constraints(oc.clone(), Value::Nature(nat)),
+        );
         let arg_shape = Value::Shape(Rc::new(Shape {
             fields,
             predicate: None,
@@ -3532,7 +3528,10 @@ fn infer_custom_index_result(eval: &mut Evaluator, bc: &Value, ic: &Value) -> Op
         let impl_sv = eval.registry.get_implementation(&tr, &nat)?;
         let idx_fn = impl_sv.members.get("index")?.clone();
         let mut fields = BTreeMap::new();
-        fields.insert("self".to_string(), sets::intersect_constraints(bc.clone(), Value::Nature(nat)));
+        fields.insert(
+            "self".to_string(),
+            sets::intersect_constraints(bc.clone(), Value::Nature(nat)),
+        );
         fields.insert("index".to_string(), ic.clone());
         let arg_shape = Value::Shape(Rc::new(Shape {
             fields,
@@ -3627,8 +3626,7 @@ fn infer_fallback_call_result(
             for nat in nats {
                 let impl_sv = eval.registry.get_implementation(tr, &nat)?;
                 let op_fn = impl_sv.members.get(field.as_ref())?.clone();
-                let (r, nv) =
-                    infer_fallback_call_result(eval, &op_fn, unnamed, named, env)?;
+                let (r, nv) = infer_fallback_call_result(eval, &op_fn, unnamed, named, env)?;
                 any_nv |= nv;
                 acc = Some(match acc {
                     None => r,
@@ -3662,9 +3660,7 @@ fn infer_fallback_call_result(
                 let res = ffi.result_constraint.clone().unwrap_or_else(empty_set);
                 Some((res, ffi.result_constraint.is_none()))
             }
-            Computation::PredicateLambda { .. } => {
-                Some((Value::Nature(Nature::Bool), false))
-            }
+            Computation::PredicateLambda { .. } => Some((Value::Nature(Nature::Bool), false)),
             Computation::RecursiveKnot { key, .. } => {
                 if let Some((_, assumed)) = eval
                     .active_recursive_ranges
@@ -3714,10 +3710,7 @@ fn infer_fallback_call_result(
         },
         other => {
             if let Some(callable_trait) = eval.registry.callable_trait.clone() {
-                if eval
-                    .registry
-                    .implements(&callable_trait, &other.nature())
-                {
+                if eval.registry.implements(&callable_trait, &other.nature()) {
                     let res = crate::ir::query::callable_value_result_space(
                         eval,
                         other,

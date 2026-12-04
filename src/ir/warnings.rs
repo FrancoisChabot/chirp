@@ -445,12 +445,12 @@ fn analyze_template_warnings(
                     let oc = &env.vals[obj.0 as usize];
                     if let Some(ov) = as_singleton(oc) {
                         match ov {
-                            Value::Record(r) => r
-                                .0
-                                .get(field)
-                                .cloned()
-                                .map(singleton)
-                                .unwrap_or(Value::UniversalSet),
+                            Value::Record(r) => {
+                                r.0.get(field)
+                                    .cloned()
+                                    .map(singleton)
+                                    .unwrap_or(Value::UniversalSet)
+                            }
                             Value::StructValue(sv) => sv
                                 .members
                                 .get(field)
@@ -496,9 +496,9 @@ fn analyze_template_warnings(
                         UnaryOp::Complement => {
                             if let Some(s) = as_singleton(oc) {
                                 if sets::is_set(eval, s) {
-                                    singleton(Value::ComposedSet(Rc::new(
-                                        ComposedSet::Complement(s.clone()),
-                                    )))
+                                    singleton(Value::ComposedSet(Rc::new(ComposedSet::Complement(
+                                        s.clone(),
+                                    ))))
                                 } else {
                                     Value::UniversalSet
                                 }
@@ -542,7 +542,10 @@ fn analyze_template_warnings(
                 Op::Binary { op, left, right } => {
                     let lc = env.vals[left.0 as usize].clone();
                     let rc = env.vals[right.0 as usize].clone();
-                    if matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn) {
+                    if matches!(
+                        op,
+                        BinaryOp::Eq | BinaryOp::Ne | BinaryOp::In | BinaryOp::NotIn
+                    ) {
                         check_disjoint_natures(eval, *op, &lc, &rc, inst.span);
                     }
                     match op {
@@ -554,10 +557,14 @@ fn analyze_template_warnings(
                                 Value::Nature(Nature::Bool)
                             }
                         }
-                        BinaryOp::In | BinaryOp::NotIn | BinaryOp::Lt | BinaryOp::Le
-                        | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::And | BinaryOp::Or => {
-                            Value::Nature(Nature::Bool)
-                        }
+                        BinaryOp::In
+                        | BinaryOp::NotIn
+                        | BinaryOp::Lt
+                        | BinaryOp::Le
+                        | BinaryOp::Gt
+                        | BinaryOp::Ge
+                        | BinaryOp::And
+                        | BinaryOp::Or => Value::Nature(Nature::Bool),
                         BinaryOp::Add
                         | BinaryOp::Sub
                         | BinaryOp::Mul
@@ -575,7 +582,9 @@ fn analyze_template_warnings(
                             if let (Some(lv), Some(rv)) = (as_singleton(&lc), as_singleton(&rc)) {
                                 if sets::is_set(eval, lv) && sets::is_set(eval, rv) {
                                     let composed = match op {
-                                        BinaryOp::Union => ComposedSet::Union(lv.clone(), rv.clone()),
+                                        BinaryOp::Union => {
+                                            ComposedSet::Union(lv.clone(), rv.clone())
+                                        }
                                         BinaryOp::Intersect => {
                                             ComposedSet::Intersection(lv.clone(), rv.clone())
                                         }
@@ -624,10 +633,9 @@ fn analyze_template_warnings(
                                 crate::model::Computation::Native { id, .. } => {
                                     sets::native_result_space(eval, *id)
                                 }
-                                crate::model::Computation::Ffi(ffi) => ffi
-                                    .result_constraint
-                                    .clone()
-                                    .unwrap_or_else(empty_set),
+                                crate::model::Computation::Ffi(ffi) => {
+                                    ffi.result_constraint.clone().unwrap_or_else(empty_set)
+                                }
                                 crate::model::Computation::PredicateLambda { .. } => {
                                     Value::Nature(Nature::Bool)
                                 }

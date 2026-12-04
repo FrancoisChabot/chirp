@@ -656,8 +656,7 @@ pub(crate) fn dependent_result_bound(
         return None;
     };
     let set = result_constant(eval, result, record)?;
-    (sets::is_set(eval, &set) && !sets::constraint_depends_on_open_trait(eval, &set))
-        .then_some(set)
+    (sets::is_set(eval, &set) && !sets::constraint_depends_on_open_trait(eval, &set)).then_some(set)
 }
 
 fn result_constant(
@@ -1135,7 +1134,12 @@ impl IrResultFacts {
             }),
             _ => false,
         };
-        if stable && !self.belonging.iter().any(|(v, s)| v == &v_alias && s == &s_alias) {
+        if stable
+            && !self
+                .belonging
+                .iter()
+                .any(|(v, s)| v == &v_alias && s == &s_alias)
+        {
             self.belonging.push((v_alias, s_alias));
         }
     }
@@ -1324,18 +1328,18 @@ fn prove_dependent_body(
                         };
                         if let Computation::Native { id, .. } = comp.as_ref() {
                             if matches!(id, NativeId::ComputePanic | NativeId::SysExit) {
-                                let Some(_) = proof_ir_call_fields(
-                                    eval, &comp, unnamed, named, &facts,
-                                ) else {
+                                let Some(_) =
+                                    proof_ir_call_fields(eval, &comp, unnamed, named, &facts)
+                                else {
                                     return false;
                                 };
                                 path_terminated = true;
                                 break;
                             }
                             if *id == NativeId::ComputePromise {
-                                let Some((_space, fields)) = proof_ir_call_fields(
-                                    eval, &comp, unnamed, named, &facts,
-                                ) else {
+                                let Some((_space, fields)) =
+                                    proof_ir_call_fields(eval, &comp, unnamed, named, &facts)
+                                else {
                                     return false;
                                 };
                                 for (_, opt_vid) in fields.values() {
@@ -1460,8 +1464,7 @@ fn merge_ir_result_facts(paths: &[IrResultFacts]) -> IrResultFacts {
                 *a = None;
             }
         }
-        base.belonging
-            .retain(|rel| other.belonging.contains(rel));
+        base.belonging.retain(|rel| other.belonging.contains(rel));
         base.exact_params
             .retain(|k, v| other.exact_params.get(k).is_some_and(|ov| same(v, ov)));
         for (i, vc) in base.val_constraints.iter_mut().enumerate() {
@@ -1495,7 +1498,9 @@ fn refine_ir_result_facts(
             if (*op == BinaryOp::Eq && truth) || (*op == BinaryOp::Ne && !truth) {
                 for (side, other) in [(*left, *right), (*right, *left)] {
                     if let Some(orig) = facts.aliases[side.0 as usize].clone() {
-                        if let Some(exact) = sole_value(&facts.val_constraints[other.0 as usize]).cloned() {
+                        if let Some(exact) =
+                            sole_value(&facts.val_constraints[other.0 as usize]).cloned()
+                        {
                             facts.val_constraints[side.0 as usize] = singleton_set(exact.clone());
                             facts.exact_params.insert(orig, exact);
                         }
@@ -1516,8 +1521,9 @@ fn verify_ir_return_val(
     // 1. Direct alias or belonging relation.
     let alias = facts.aliases[ret_v.0 as usize].as_deref();
     let directly_established = match target {
-        ResultTarget::Parameter(set) => alias
-            .is_some_and(|value| facts.belonging.iter().any(|(v, s)| v == value && s == set)),
+        ResultTarget::Parameter(set) => {
+            alias.is_some_and(|value| facts.belonging.iter().any(|(v, s)| v == value && s == set))
+        }
         ResultTarget::Singleton(value) => alias == Some(value.as_str()),
         ResultTarget::Fixed(_) => false,
     };

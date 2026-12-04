@@ -191,8 +191,8 @@ pub fn parse_run_report(report_path: &Path) -> Result<ParsedReport, String> {
             continue;
         }
 
-        let event: ReportEvent = serde_json::from_str(trimmed)
-            .map_err(|e| format!("invalid run report event: {e}"))?;
+        let event: ReportEvent =
+            serde_json::from_str(trimmed).map_err(|e| format!("invalid run report event: {e}"))?;
         match (stage, event) {
             (1, ReportEvent::Diagnostic { kind, code, .. }) => {
                 if kind == "warning" {

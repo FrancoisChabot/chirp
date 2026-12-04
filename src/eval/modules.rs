@@ -205,71 +205,70 @@ impl Evaluator {
         key: &str,
         span: Option<Span>,
     ) -> Result<Value, Signal> {
-        use std::collections::BTreeMap;
         use crate::ffi::{FfiCallable, FfiMode, FfiSymbolTarget, LoadedLibrary};
         use crate::model::Computation;
+        use std::collections::BTreeMap;
 
-        let (cache_path, manifest_id, manifest_dir, src): (PathBuf, String, Option<PathBuf>, String) =
-            if let Some(selected) = self.resolve_ffi_manifest_path(key, span) {
-                let canonical = fs::canonicalize(&selected).map_err(|e| {
-                    self.trap_error(
-                        format!(
-                            "failed to canonicalize FFI manifest `{}`: {e}",
-                            selected.display()
-                        ),
-                        span,
-                    )
-                })?;
-                let cache_key = ("ffi".to_owned(), canonical.clone());
-                if let Some(cached) = self.modules.loaded.get(&cache_key) {
-                    return Ok(cached.exports.clone());
-                }
-                let bytes = fs::read(&canonical).map_err(|e| {
-                    self.trap_error(
-                        format!("could not read FFI manifest `{}`: {e}", canonical.display()),
-                        span,
-                    )
-                })?;
-                let src = String::from_utf8(bytes).map_err(|e| {
-                    self.trap_error(
-                        format!(
-                            "invalid UTF-8 in FFI manifest `{}`: {}",
-                            canonical.display(),
-                            e.utf8_error()
-                        ),
-                        span,
-                    )
-                })?;
-                let dir = canonical.parent().map(Path::to_path_buf);
-                let id = canonical.display().to_string();
-                (canonical, id, dir, src)
-            } else if key.starts_with("std/") {
-                let Some((canonical_key, bundled_src)) = crate::boot::lookup_bundled_std_ffi(key)
-                else {
-                    return Err(
-                        self.trap_error(format!("could not locate FFI manifest `{key}`"), span)
-                    );
-                };
-                let virtual_path = PathBuf::from(format!("<bundled>/{canonical_key}"));
-                let cache_key = ("ffi".to_owned(), virtual_path.clone());
-                if let Some(cached) = self.modules.loaded.get(&cache_key) {
-                    return Ok(cached.exports.clone());
-                }
-                let id = format!("<bundled>/{canonical_key}");
-                (virtual_path, id, None, bundled_src.to_owned())
-            } else {
-                return Err(
-                    self.trap_error(format!("could not locate FFI manifest `{key}`"), span)
-                );
+        let (cache_path, manifest_id, manifest_dir, src): (
+            PathBuf,
+            String,
+            Option<PathBuf>,
+            String,
+        ) = if let Some(selected) = self.resolve_ffi_manifest_path(key, span) {
+            let canonical = fs::canonicalize(&selected).map_err(|e| {
+                self.trap_error(
+                    format!(
+                        "failed to canonicalize FFI manifest `{}`: {e}",
+                        selected.display()
+                    ),
+                    span,
+                )
+            })?;
+            let cache_key = ("ffi".to_owned(), canonical.clone());
+            if let Some(cached) = self.modules.loaded.get(&cache_key) {
+                return Ok(cached.exports.clone());
+            }
+            let bytes = fs::read(&canonical).map_err(|e| {
+                self.trap_error(
+                    format!("could not read FFI manifest `{}`: {e}", canonical.display()),
+                    span,
+                )
+            })?;
+            let src = String::from_utf8(bytes).map_err(|e| {
+                self.trap_error(
+                    format!(
+                        "invalid UTF-8 in FFI manifest `{}`: {}",
+                        canonical.display(),
+                        e.utf8_error()
+                    ),
+                    span,
+                )
+            })?;
+            let dir = canonical.parent().map(Path::to_path_buf);
+            let id = canonical.display().to_string();
+            (canonical, id, dir, src)
+        } else if key.starts_with("std/") {
+            let Some((canonical_key, bundled_src)) = crate::boot::lookup_bundled_std_ffi(key)
+            else {
+                return Err(self.trap_error(format!("could not locate FFI manifest `{key}`"), span));
             };
+            let virtual_path = PathBuf::from(format!("<bundled>/{canonical_key}"));
+            let cache_key = ("ffi".to_owned(), virtual_path.clone());
+            if let Some(cached) = self.modules.loaded.get(&cache_key) {
+                return Ok(cached.exports.clone());
+            }
+            let id = format!("<bundled>/{canonical_key}");
+            (virtual_path, id, None, bundled_src.to_owned())
+        } else {
+            return Err(self.trap_error(format!("could not locate FFI manifest `{key}`"), span));
+        };
 
         let (manifest, symbols) = crate::ffi::manifest::parse_and_validate(&src)
             .map_err(|msg| self.trap_error(msg, span))?;
 
         let needs_runtime_lib = symbols.iter().any(|s| s.mode != FfiMode::StaticOnly);
         let std_override = std::env::var_os("CHIRP_STD_LIB");
-        let use_static_std =
-            manifest.library.name == "chirp_std" && std_override.is_none();
+        let use_static_std = manifest.library.name == "chirp_std" && std_override.is_none();
 
         let loaded_lib: Option<Rc<LoadedLibrary>> = if needs_runtime_lib && !use_static_std {
             let lib_path: PathBuf = if manifest.library.name == "chirp_std" {
@@ -349,7 +348,10 @@ impl Evaluator {
                 is_terminating: sym.is_terminating,
                 target,
             };
-            exports.insert(sym.name, Value::Computation(Rc::new(Computation::Ffi(Rc::new(callable)))));
+            exports.insert(
+                sym.name,
+                Value::Computation(Rc::new(Computation::Ffi(Rc::new(callable)))),
+            );
         }
 
         let exports_val = Value::Record(Rc::new(Record(exports)));
@@ -489,7 +491,11 @@ impl Evaluator {
         display_name: &str,
         site: Option<Span>,
     ) -> Result<InitializedModule, ModuleInitError> {
-        if let Some(cached) = self.modules.loaded.get(&("chirp".to_owned(), path.to_path_buf())) {
+        if let Some(cached) = self
+            .modules
+            .loaded
+            .get(&("chirp".to_owned(), path.to_path_buf()))
+        {
             return Ok(cached.clone());
         }
         if self.modules.active.contains(path) {

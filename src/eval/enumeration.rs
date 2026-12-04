@@ -311,8 +311,7 @@ fn builtin_finite(
                 if is_finite(eval, left, span)? {
                     query::normal_belonging_over(eval, right, left)
                 } else {
-                    is_finite(eval, right, span)?
-                        && query::normal_belonging_over(eval, left, right)
+                    is_finite(eval, right, span)? && query::normal_belonging_over(eval, left, right)
                 }
             }
 

@@ -30,7 +30,12 @@ struct Cli {
     command: Option<Commands>,
 
     /// Execute inline Chirp source
-    #[arg(short = 'e', long = "eval", value_name = "CODE", conflicts_with = "file")]
+    #[arg(
+        short = 'e',
+        long = "eval",
+        value_name = "CODE",
+        conflicts_with = "file"
+    )]
     eval_expr: Option<String>,
 
     /// Enable test harness directives (`_expect*`, `_inject_stdin`, `_replace_args`)

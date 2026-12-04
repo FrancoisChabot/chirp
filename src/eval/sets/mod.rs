@@ -13,9 +13,9 @@ use ranges::{
     is_full_char_range, range_subset_range, ranges_disjoint, small_range_len,
     try_collapse_to_range, try_is_empty_range,
 };
-pub use subset::try_subset;
 pub(crate) use subset::is_set_belongs_terminating;
 pub(in crate::eval) use subset::sort_if_uniform_orderable;
+pub use subset::try_subset;
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;

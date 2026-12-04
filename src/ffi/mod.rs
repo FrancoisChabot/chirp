@@ -9,7 +9,9 @@ use std::rc::Rc;
 use crate::model::{Shape, Value};
 use crate::syntax::OriginId;
 
-pub use abi::{ChirpCtx, ChirpFfiFn, ChirpStatus, ChirpVal, ChirpValKind, CHIRP_ABI_VERSION, CHIRP_VAL_INVALID};
+pub use abi::{
+    ChirpCtx, ChirpFfiFn, ChirpStatus, ChirpVal, ChirpValKind, CHIRP_ABI_VERSION, CHIRP_VAL_INVALID,
+};
 pub use manifest::{FfiMode, Manifest};
 
 /// Keeps a dynamically loaded native library alive as long as any FFI callable references it.

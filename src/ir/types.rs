@@ -167,7 +167,10 @@ impl GuardOp {
     /// A retained `Promise` guard whose condition is already proved `∈ bool` and not provably `false`
     /// is permitted in Static Chirp (`refinable_ir.md`).
     pub fn can_raise_error(&self) -> bool {
-        !matches!(self, GuardOp::Promise { .. } | GuardOp::PromiseBelongs { .. })
+        !matches!(
+            self,
+            GuardOp::Promise { .. } | GuardOp::PromiseBelongs { .. }
+        )
     }
 
     pub fn kind_name(&self) -> &'static str {
